@@ -1,0 +1,85 @@
+{
+ "content": "CVS PHARMACY\nMillbrook\n11/19/2026  10:42\n\nToothpaste   3.29\n\nSUBTOTAL   3.29\nTAX   0.20\nTOTAL   3.49\nVISA ending in 4417",
+ "pages": [
+  {
+   "pageNumber": 1,
+   "width": 900,
+   "height": 520,
+   "lines": []
+  }
+ ],
+ "documents": [
+  {
+   "docType": "receipt.retailMeal",
+   "fields": {
+    "MerchantName": {
+     "type": "string",
+     "valueString": "CVS Pharmacy",
+     "confidence": 0.97
+    },
+    "TransactionDate": {
+     "type": "date",
+     "valueDate": "2026-11-19",
+     "confidence": 0.96
+    },
+    "Total": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 3.49,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "TotalTax": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 0.2,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "Payments": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Method": {
+         "type": "string",
+         "valueString": "Visa"
+        }
+       }
+      }
+     ]
+    },
+    "Items": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Toothpaste",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 3.29
+         },
+         "confidence": 0.95
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

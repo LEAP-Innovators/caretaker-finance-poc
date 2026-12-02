@@ -1,0 +1,85 @@
+{
+ "content": "KROGER\nMillbrook\n11/06/2026  10:42\n\nYogurt 4pk   2.89\n\nSUBTOTAL   2.89\nTAX   0.00\nTOTAL   2.89\nVISA ending in 4417",
+ "pages": [
+  {
+   "pageNumber": 1,
+   "width": 900,
+   "height": 520,
+   "lines": []
+  }
+ ],
+ "documents": [
+  {
+   "docType": "receipt.retailMeal",
+   "fields": {
+    "MerchantName": {
+     "type": "string",
+     "valueString": "Kroger",
+     "confidence": 0.97
+    },
+    "TransactionDate": {
+     "type": "date",
+     "valueDate": "2026-11-06",
+     "confidence": 0.96
+    },
+    "Total": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 2.89,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "TotalTax": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 0.0,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "Payments": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Method": {
+         "type": "string",
+         "valueString": "Visa"
+        }
+       }
+      }
+     ]
+    },
+    "Items": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Yogurt 4pk",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 2.89
+         },
+         "confidence": 0.95
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

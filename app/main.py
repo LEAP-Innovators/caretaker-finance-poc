@@ -1,0 +1,56 @@
+"""The PoC app: one FastAPI app, three parts, one page.
+
+    .venv/Scripts/python -m uvicorn app.main:app --port 8080     then open http://127.0.0.1:8080
+
+On first start the database is created and filled with the seed data (seed/seed.json), so the demo starts the same way
+every time. Delete data/poc.db to start again. Keys and settings come from .env (copy .env.example).
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import db, env, seed_loader
+from .receipts.routes import router as receipts_router
+from .reconcile.routes import router as reconcile_router
+from .summarizer.routes import router as summarizer_router
+
+WEB = Path(__file__).with_name("web")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    env.load()
+    db.init()
+    seed_loader.load_if_empty()
+    yield
+
+
+app = FastAPI(title="Caretaker Finance PoC", lifespan=lifespan)
+app.include_router(receipts_router)
+app.include_router(reconcile_router)
+app.include_router(summarizer_router)
+
+
+@app.get("/people")
+def people():
+    with db.session() as conn:
+        return conn.execute("""select p.id, p.name, p.fund_type, c.id as caretaker_id, c.name as caretaker
+                               from people p join caretakers c on c.id = p.caretaker_id order by p.name""").fetchall()
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/")
+def index():
+    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-store"})
+
+
+app.mount("/web", StaticFiles(directory=WEB), name="web")

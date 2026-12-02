@@ -1,0 +1,37 @@
+{
+ "person_id": "p_a",
+ "month": "2026-11",
+ "cases": [
+  {
+   "expect": "missing_receipt",
+   "line": {
+    "date": "2026-11-20",
+    "amount": "-23.10"
+   },
+   "why": "A card payment with no bill."
+  },
+  {
+   "expect": "amount_mismatch",
+   "bill_id": "b_0904",
+   "why": "Same shop and day, card is $2.00 more."
+  },
+  {
+   "expect": "choose_match",
+   "bill_ids": [
+    "b_0901",
+    "b_0902"
+   ],
+   "why": "Two $18.00 haircuts two days apart: each card line has two candidates."
+  },
+  {
+   "expect": "unusual_amount",
+   "bill_id": "b_0903",
+   "why": "First bill from this shop, $149.99."
+  },
+  {
+   "expect": "auto",
+   "bill_id": "demo",
+   "why": "Matches once the demo bill is uploaded and saved."
+  }
+ ]
+}

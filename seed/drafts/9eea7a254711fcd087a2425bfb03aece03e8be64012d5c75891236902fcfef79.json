@@ -1,0 +1,151 @@
+{
+ "content": "WALMART\nMillbrook\n11/16/2026  10:42\n\nRx Refill   15.00\nAcetaminophen 500mg   8.97\nShampoo   5.49\nPasta   1.49\n\nSUBTOTAL   30.95\nTAX   1.77\nTOTAL   32.72\nVISA ending in 4417",
+ "pages": [
+  {
+   "pageNumber": 1,
+   "width": 900,
+   "height": 652,
+   "lines": []
+  }
+ ],
+ "documents": [
+  {
+   "docType": "receipt.retailMeal",
+   "fields": {
+    "MerchantName": {
+     "type": "string",
+     "valueString": "Walmart",
+     "confidence": 0.97
+    },
+    "TransactionDate": {
+     "type": "date",
+     "valueDate": "2026-11-16",
+     "confidence": 0.96
+    },
+    "Total": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 32.72,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "TotalTax": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 1.77,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "Payments": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Method": {
+         "type": "string",
+         "valueString": "Visa"
+        }
+       }
+      }
+     ]
+    },
+    "Items": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Rx Refill",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 15.0
+         },
+         "confidence": 0.95
+        }
+       }
+      },
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Acetaminophen 500mg",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 8.97
+         },
+         "confidence": 0.95
+        }
+       }
+      },
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Shampoo",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 5.49
+         },
+         "confidence": 0.95
+        }
+       }
+      },
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Pasta",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 1.49
+         },
+         "confidence": 0.95
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

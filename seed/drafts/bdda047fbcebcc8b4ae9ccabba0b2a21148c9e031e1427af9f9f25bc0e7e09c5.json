@@ -1,0 +1,107 @@
+{
+ "content": "WALMART\nMillbrook\n11/10/2026  10:42\n\nYogurt 4pk   2.89\nBananas 2 lb   1.18\n\nSUBTOTAL   4.07\nTAX   0.00\nTOTAL   4.07\nVISA ending in 4417",
+ "pages": [
+  {
+   "pageNumber": 1,
+   "width": 900,
+   "height": 564,
+   "lines": []
+  }
+ ],
+ "documents": [
+  {
+   "docType": "receipt.retailMeal",
+   "fields": {
+    "MerchantName": {
+     "type": "string",
+     "valueString": "Walmart",
+     "confidence": 0.97
+    },
+    "TransactionDate": {
+     "type": "date",
+     "valueDate": "2026-11-10",
+     "confidence": 0.96
+    },
+    "Total": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 4.07,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "TotalTax": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 0.0,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "Payments": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Method": {
+         "type": "string",
+         "valueString": "Visa"
+        }
+       }
+      }
+     ]
+    },
+    "Items": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Yogurt 4pk",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 2.89
+         },
+         "confidence": 0.95
+        }
+       }
+      },
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Bananas 2 lb",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 1.18
+         },
+         "confidence": 0.95
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

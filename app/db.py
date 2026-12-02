@@ -1,0 +1,74 @@
+"""The one SQLite database all three parts share. Paths come from the environment so tests use their own copy.
+
+DB_PATH      the database file (data/poc.db)
+PHOTO_DIR    private bill photos (data/photos)
+DRAFT_CACHE  saved reader answers by photo hash (seed/drafts), so a bill read once is never sent to Azure again
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA = Path(__file__).with_name("schema.sql")
+
+
+def path(name: str, default: str) -> Path:
+    value = Path(os.environ.get(name) or default)
+    return value if value.is_absolute() else ROOT / value
+
+
+def db_path() -> Path:
+    return path("DB_PATH", "data/poc.db")
+
+
+def photo_dir() -> Path:
+    return path("PHOTO_DIR", "data/photos")
+
+
+def draft_cache() -> Path:
+    return path("DRAFT_CACHE", "seed/drafts")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
+def _row(cursor, row):
+    return {column[0]: value for column, value in zip(cursor.description, row)}
+
+
+def connect() -> sqlite3.Connection:
+    file = db_path()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(file, timeout=10)
+    conn.row_factory = _row
+    conn.execute("pragma foreign_keys = on")
+    return conn
+
+
+@contextmanager
+def session():
+    """One connection, committed when the block ends without an error, rolled back otherwise."""
+    conn = connect()
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init() -> None:
+    with session() as conn:
+        conn.executescript(SCHEMA.read_text(encoding="utf-8"))

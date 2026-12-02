@@ -1,0 +1,107 @@
+{
+ "content": "WALGREENS\nMillbrook\n11/19/2026  10:42\n\nToilet Paper 12 roll  2 x 13.49   26.98\nTrash Bags 30ct   8.99\n\nSUBTOTAL   35.97\nTAX   2.16\nTOTAL   38.13\nVISA ending in 4417",
+ "pages": [
+  {
+   "pageNumber": 1,
+   "width": 900,
+   "height": 564,
+   "lines": []
+  }
+ ],
+ "documents": [
+  {
+   "docType": "receipt.retailMeal",
+   "fields": {
+    "MerchantName": {
+     "type": "string",
+     "valueString": "Walgreens",
+     "confidence": 0.97
+    },
+    "TransactionDate": {
+     "type": "date",
+     "valueDate": "2026-11-19",
+     "confidence": 0.96
+    },
+    "Total": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 38.13,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "TotalTax": {
+     "type": "currency",
+     "valueCurrency": {
+      "amount": 2.16,
+      "currencyCode": "USD"
+     },
+     "confidence": 0.97
+    },
+    "Payments": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Method": {
+         "type": "string",
+         "valueString": "Visa"
+        }
+       }
+      }
+     ]
+    },
+    "Items": {
+     "type": "array",
+     "valueArray": [
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Toilet Paper 12 roll",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 2,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 26.98
+         },
+         "confidence": 0.95
+        }
+       }
+      },
+      {
+       "type": "object",
+       "valueObject": {
+        "Description": {
+         "type": "string",
+         "valueString": "Trash Bags 30ct",
+         "confidence": 0.95
+        },
+        "Quantity": {
+         "type": "number",
+         "valueNumber": 1,
+         "confidence": 0.93
+        },
+        "TotalPrice": {
+         "type": "currency",
+         "valueCurrency": {
+          "amount": 8.99
+         },
+         "confidence": 0.95
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

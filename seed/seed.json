@@ -1,0 +1,1798 @@
+{
+ "caretakers": [
+  {
+   "id": "c_1",
+   "name": "Caretaker 1"
+  },
+  {
+   "id": "c_2",
+   "name": "Caretaker 2"
+  },
+  {
+   "id": "c_3",
+   "name": "Caretaker 3"
+  }
+ ],
+ "people": [
+  {
+   "id": "p_a",
+   "name": "Person A",
+   "caretaker_id": "c_1",
+   "fund_type": "Family support"
+  },
+  {
+   "id": "p_b",
+   "name": "Person B",
+   "caretaker_id": "c_2",
+   "fund_type": "Government fund"
+  },
+  {
+   "id": "p_c",
+   "name": "Person C",
+   "caretaker_id": "c_3",
+   "fund_type": "Government fund"
+  },
+  {
+   "id": "p_d",
+   "name": "Person D",
+   "caretaker_id": "c_1",
+   "fund_type": "Government fund"
+  },
+  {
+   "id": "p_e",
+   "name": "Person E",
+   "caretaker_id": "c_2",
+   "fund_type": "Family support"
+  },
+  {
+   "id": "p_f",
+   "name": "Person F",
+   "caretaker_id": "c_3",
+   "fund_type": "Government fund"
+  },
+  {
+   "id": "p_g",
+   "name": "Person G",
+   "caretaker_id": "c_1",
+   "fund_type": "Government fund"
+  },
+  {
+   "id": "p_h",
+   "name": "Person H",
+   "caretaker_id": "c_2",
+   "fund_type": "Government fund"
+  },
+  {
+   "id": "p_i",
+   "name": "Person I",
+   "caretaker_id": "c_3",
+   "fund_type": "Family support"
+  },
+  {
+   "id": "p_j",
+   "name": "Person J",
+   "caretaker_id": "c_1",
+   "fund_type": "Government fund"
+  }
+ ],
+ "bills": [
+  {
+   "id": "b_0001",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Brookside Clinic",
+   "bill_date": "2026-11-01",
+   "total_cents": 2500,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2500,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "b_0002",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-03",
+   "total_cents": 549,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Rice 5 lb",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0003",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Shell",
+   "bill_date": "2026-11-04",
+   "total_cents": 3800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3800,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "b_0004",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Walmart",
+   "bill_date": "2026-11-06",
+   "total_cents": 2974,
+   "tax_cents": 149,
+   "items": [
+    {
+     "description": "Deodorant",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "personal care"
+    },
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "personal care"
+    },
+    {
+     "description": "Laundry Detergent",
+     "quantity": "1",
+     "total_cents": 1199,
+     "category": "household"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "household"
+    },
+    {
+     "description": "Whole Milk 1 gal",
+     "quantity": "1",
+     "total_cents": 349,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0005",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-07",
+   "total_cents": 1216,
+   "tax_cents": 69,
+   "items": [
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0006",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-12",
+   "total_cents": 329,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Apple Juice",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0007",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Walmart",
+   "bill_date": "2026-11-16",
+   "total_cents": 3272,
+   "tax_cents": 177,
+   "items": [
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Acetaminophen 500mg",
+     "quantity": "1",
+     "total_cents": 897,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "personal care"
+    },
+    {
+     "description": "Pasta",
+     "quantity": "1",
+     "total_cents": 149,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0008",
+   "person_id": "p_b",
+   "caretaker_id": "c_2",
+   "shop": "Brookside Clinic",
+   "bill_date": "2026-11-10",
+   "total_cents": 2500,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2500,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "b_0009",
+   "person_id": "p_b",
+   "caretaker_id": "c_2",
+   "shop": "Walmart",
+   "bill_date": "2026-11-18",
+   "total_cents": 2548,
+   "tax_cents": 114,
+   "items": [
+    {
+     "description": "Vitamin D 1000 IU",
+     "quantity": "1",
+     "total_cents": 999,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Bandages 30ct",
+     "quantity": "2",
+     "total_cents": 898,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "1",
+     "total_cents": 118,
+     "category": "groceries"
+    },
+    {
+     "description": "Large Eggs 12ct",
+     "quantity": "1",
+     "total_cents": 419,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0010",
+   "person_id": "p_b",
+   "caretaker_id": "c_2",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-19",
+   "total_cents": 3813,
+   "tax_cents": 216,
+   "items": [
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "2",
+     "total_cents": 2698,
+     "category": "household"
+    },
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0011",
+   "person_id": "p_b",
+   "caretaker_id": "c_2",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-21",
+   "total_cents": 6437,
+   "tax_cents": 364,
+   "items": [
+    {
+     "description": "Dish Soap",
+     "quantity": "2",
+     "total_cents": 498,
+     "category": "household"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "2",
+     "total_cents": 2698,
+     "category": "household"
+    },
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Vitamin D 1000 IU",
+     "quantity": "2",
+     "total_cents": 1998,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0012",
+   "person_id": "p_b",
+   "caretaker_id": "c_2",
+   "shop": "Walmart",
+   "bill_date": "2026-11-24",
+   "total_cents": 1351,
+   "tax_cents": 53,
+   "items": [
+    {
+     "description": "Large Eggs 12ct",
+     "quantity": "1",
+     "total_cents": 419,
+     "category": "groceries"
+    },
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0013",
+   "person_id": "p_b",
+   "caretaker_id": "c_2",
+   "shop": "Target",
+   "bill_date": "2026-11-26",
+   "total_cents": 8380,
+   "tax_cents": 426,
+   "items": [
+    {
+     "description": "Cotton Socks 6pk",
+     "quantity": "2",
+     "total_cents": 2198,
+     "category": "clothing"
+    },
+    {
+     "description": "Walking Shoes",
+     "quantity": "1",
+     "total_cents": 3999,
+     "category": "clothing"
+    },
+    {
+     "description": "Cereal",
+     "quantity": "2",
+     "total_cents": 858,
+     "category": "groceries"
+    },
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0014",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "Shell",
+   "bill_date": "2026-11-02",
+   "total_cents": 3800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3800,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "b_0015",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "Brookside Clinic",
+   "bill_date": "2026-11-04",
+   "total_cents": 2500,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2500,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "b_0016",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-08",
+   "total_cents": 2860,
+   "tax_cents": 162,
+   "items": [
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "2",
+     "total_cents": 2698,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0017",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "Target",
+   "bill_date": "2026-11-11",
+   "total_cents": 7128,
+   "tax_cents": 384,
+   "items": [
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    },
+    {
+     "description": "Whole Milk 1 gal",
+     "quantity": "1",
+     "total_cents": 349,
+     "category": "groceries"
+    },
+    {
+     "description": "Walking Shoes",
+     "quantity": "1",
+     "total_cents": 3999,
+     "category": "clothing"
+    },
+    {
+     "description": "Cotton Socks 6pk",
+     "quantity": "1",
+     "total_cents": 1099,
+     "category": "clothing"
+    }
+   ]
+  },
+  {
+   "id": "b_0018",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "Shell",
+   "bill_date": "2026-11-14",
+   "total_cents": 3800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3800,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "b_0019",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-16",
+   "total_cents": 1590,
+   "tax_cents": 90,
+   "items": [
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0020",
+   "person_id": "p_c",
+   "caretaker_id": "c_3",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-26",
+   "total_cents": 3070,
+   "tax_cents": 174,
+   "items": [
+    {
+     "description": "Bandages 30ct",
+     "quantity": "2",
+     "total_cents": 898,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Vitamin D 1000 IU",
+     "quantity": "2",
+     "total_cents": 1998,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0021",
+   "person_id": "p_d",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-14",
+   "total_cents": 1377,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Wheat Bread",
+     "quantity": "1",
+     "total_cents": 279,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 5 lb",
+     "quantity": "2",
+     "total_cents": 1098,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0022",
+   "person_id": "p_d",
+   "caretaker_id": "c_1",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-17",
+   "total_cents": 931,
+   "tax_cents": 53,
+   "items": [
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "personal care"
+    },
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0023",
+   "person_id": "p_d",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-22",
+   "total_cents": 298,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "GV Snack Mix",
+     "quantity": "1",
+     "total_cents": 298,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0024",
+   "person_id": "p_d",
+   "caretaker_id": "c_1",
+   "shop": "Target",
+   "bill_date": "2026-11-23",
+   "total_cents": 2646,
+   "tax_cents": 150,
+   "items": [
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    },
+    {
+     "description": "Laundry Detergent",
+     "quantity": "1",
+     "total_cents": 1199,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0025",
+   "person_id": "p_d",
+   "caretaker_id": "c_1",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-24",
+   "total_cents": 6382,
+   "tax_cents": 361,
+   "items": [
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "2",
+     "total_cents": 2698,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0026",
+   "person_id": "p_d",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-26",
+   "total_cents": 149,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Pasta",
+     "quantity": "1",
+     "total_cents": 149,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0027",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "Walmart",
+   "bill_date": "2026-11-10",
+   "total_cents": 407,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Yogurt 4pk",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "1",
+     "total_cents": 118,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0028",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "Target",
+   "bill_date": "2026-11-11",
+   "total_cents": 4239,
+   "tax_cents": 240,
+   "items": [
+    {
+     "description": "Walking Shoes",
+     "quantity": "1",
+     "total_cents": 3999,
+     "category": "clothing"
+    }
+   ]
+  },
+  {
+   "id": "b_0029",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-12",
+   "total_cents": 856,
+   "tax_cents": 48,
+   "items": [
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "personal care"
+    },
+    {
+     "description": "Deodorant",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0030",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "Brookside Clinic",
+   "bill_date": "2026-11-13",
+   "total_cents": 2500,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2500,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "b_0031",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "Walmart",
+   "bill_date": "2026-11-15",
+   "total_cents": 2432,
+   "tax_cents": 138,
+   "items": [
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "2",
+     "total_cents": 2294,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0032",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "Shell",
+   "bill_date": "2026-11-20",
+   "total_cents": 3800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3800,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "b_0033",
+   "person_id": "p_e",
+   "caretaker_id": "c_2",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-23",
+   "total_cents": 3898,
+   "tax_cents": 221,
+   "items": [
+    {
+     "description": "Allergy Relief 24hr",
+     "quantity": "2",
+     "total_cents": 3198,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Deodorant",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0034",
+   "person_id": "p_f",
+   "caretaker_id": "c_3",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-01",
+   "total_cents": 3759,
+   "tax_cents": 213,
+   "items": [
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    },
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0035",
+   "person_id": "p_f",
+   "caretaker_id": "c_3",
+   "shop": "Shell",
+   "bill_date": "2026-11-05",
+   "total_cents": 3800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3800,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "b_0036",
+   "person_id": "p_f",
+   "caretaker_id": "c_3",
+   "shop": "Kroger",
+   "bill_date": "2026-11-14",
+   "total_cents": 828,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Apple Juice",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "groceries"
+    },
+    {
+     "description": "Frozen Pizza",
+     "quantity": "1",
+     "total_cents": 499,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0037",
+   "person_id": "p_f",
+   "caretaker_id": "c_3",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-22",
+   "total_cents": 4552,
+   "tax_cents": 258,
+   "items": [
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "2",
+     "total_cents": 1798,
+     "category": "household"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "1",
+     "total_cents": 1349,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0038",
+   "person_id": "p_f",
+   "caretaker_id": "c_3",
+   "shop": "Target",
+   "bill_date": "2026-11-24",
+   "total_cents": 3350,
+   "tax_cents": 96,
+   "items": [
+    {
+     "description": "T-Shirt",
+     "quantity": "2",
+     "total_cents": 1598,
+     "category": "clothing"
+    },
+    {
+     "description": "Frozen Pizza",
+     "quantity": "2",
+     "total_cents": 998,
+     "category": "groceries"
+    },
+    {
+     "description": "Apple Juice",
+     "quantity": "2",
+     "total_cents": 658,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0039",
+   "person_id": "p_f",
+   "caretaker_id": "c_3",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-28",
+   "total_cents": 4475,
+   "tax_cents": 253,
+   "items": [
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    },
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    },
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0040",
+   "person_id": "p_g",
+   "caretaker_id": "c_1",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-13",
+   "total_cents": 2646,
+   "tax_cents": 150,
+   "items": [
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "1",
+     "total_cents": 1349,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0041",
+   "person_id": "p_g",
+   "caretaker_id": "c_1",
+   "shop": "Target",
+   "bill_date": "2026-11-14",
+   "total_cents": 2222,
+   "tax_cents": 66,
+   "items": [
+    {
+     "description": "Apple Juice",
+     "quantity": "2",
+     "total_cents": 658,
+     "category": "groceries"
+    },
+    {
+     "description": "Cheddar Cheese",
+     "quantity": "1",
+     "total_cents": 399,
+     "category": "groceries"
+    },
+    {
+     "description": "Cotton Socks 6pk",
+     "quantity": "1",
+     "total_cents": 1099,
+     "category": "clothing"
+    }
+   ]
+  },
+  {
+   "id": "b_0042",
+   "person_id": "p_g",
+   "caretaker_id": "c_1",
+   "shop": "Target",
+   "bill_date": "2026-11-16",
+   "total_cents": 3121,
+   "tax_cents": 141,
+   "items": [
+    {
+     "description": "T-Shirt",
+     "quantity": "1",
+     "total_cents": 799,
+     "category": "clothing"
+    },
+    {
+     "description": "Cheddar Cheese",
+     "quantity": "1",
+     "total_cents": 399,
+     "category": "groceries"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "2",
+     "total_cents": 236,
+     "category": "groceries"
+    },
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0043",
+   "person_id": "p_g",
+   "caretaker_id": "c_1",
+   "shop": "Walmart",
+   "bill_date": "2026-11-17",
+   "total_cents": 2755,
+   "tax_cents": 89,
+   "items": [
+    {
+     "description": "Chicken Breast 2 lb",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "groceries"
+    },
+    {
+     "description": "Yogurt 4pk",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    },
+    {
+     "description": "Deodorant",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "personal care"
+    },
+    {
+     "description": "Vitamin D 1000 IU",
+     "quantity": "1",
+     "total_cents": 999,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0044",
+   "person_id": "p_g",
+   "caretaker_id": "c_1",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-19",
+   "total_cents": 349,
+   "tax_cents": 20,
+   "items": [
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0045",
+   "person_id": "p_g",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-22",
+   "total_cents": 878,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Apple Juice",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 5 lb",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0046",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-05",
+   "total_cents": 1799,
+   "tax_cents": 102,
+   "items": [
+    {
+     "description": "Bandages 30ct",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "personal care"
+    },
+    {
+     "description": "Body Wash",
+     "quantity": "1",
+     "total_cents": 699,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0047",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "Kroger",
+   "bill_date": "2026-11-06",
+   "total_cents": 289,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Yogurt 4pk",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0048",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-07",
+   "total_cents": 3281,
+   "tax_cents": 186,
+   "items": [
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "1",
+     "total_cents": 1349,
+     "category": "household"
+    },
+    {
+     "description": "Bandages 30ct",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0049",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-14",
+   "total_cents": 3281,
+   "tax_cents": 186,
+   "items": [
+    {
+     "description": "Bandages 30ct",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "1",
+     "total_cents": 1349,
+     "category": "household"
+    },
+    {
+     "description": "Paper Towels 6 roll",
+     "quantity": "1",
+     "total_cents": 1297,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0050",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "Walmart",
+   "bill_date": "2026-11-15",
+   "total_cents": 1120,
+   "tax_cents": 63,
+   "items": [
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "household"
+    },
+    {
+     "description": "Deodorant",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "personal care"
+    },
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0051",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-16",
+   "total_cents": 7204,
+   "tax_cents": 408,
+   "items": [
+    {
+     "description": "Laundry Detergent",
+     "quantity": "1",
+     "total_cents": 1199,
+     "category": "household"
+    },
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    },
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Allergy Relief 24hr",
+     "quantity": "2",
+     "total_cents": 3198,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0052",
+   "person_id": "p_h",
+   "caretaker_id": "c_2",
+   "shop": "Walmart",
+   "bill_date": "2026-11-23",
+   "total_cents": 2339,
+   "tax_cents": 132,
+   "items": [
+    {
+     "description": "Bandages 30ct",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Cough Syrup",
+     "quantity": "2",
+     "total_cents": 1758,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0053",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-06",
+   "total_cents": 1533,
+   "tax_cents": 87,
+   "items": [
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "personal care"
+    },
+    {
+     "description": "Acetaminophen 500mg",
+     "quantity": "1",
+     "total_cents": 897,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0054",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-09",
+   "total_cents": 1408,
+   "tax_cents": 80,
+   "items": [
+    {
+     "description": "Bandages 30ct",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0055",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "Walmart",
+   "bill_date": "2026-11-13",
+   "total_cents": 3418,
+   "tax_cents": 162,
+   "items": [
+    {
+     "description": "Wheat Bread",
+     "quantity": "2",
+     "total_cents": 558,
+     "category": "groceries"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "2",
+     "total_cents": 2698,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0056",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-16",
+   "total_cents": 953,
+   "tax_cents": 54,
+   "items": [
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0057",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "CVS Pharmacy",
+   "bill_date": "2026-11-19",
+   "total_cents": 2754,
+   "tax_cents": 156,
+   "items": [
+    {
+     "description": "Shampoo",
+     "quantity": "2",
+     "total_cents": 1098,
+     "category": "personal care"
+    },
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    }
+   ]
+  },
+  {
+   "id": "b_0058",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "Target",
+   "bill_date": "2026-11-20",
+   "total_cents": 5605,
+   "tax_cents": 270,
+   "items": [
+    {
+     "description": "Dish Soap",
+     "quantity": "2",
+     "total_cents": 498,
+     "category": "household"
+    },
+    {
+     "description": "Walking Shoes",
+     "quantity": "1",
+     "total_cents": 3999,
+     "category": "clothing"
+    },
+    {
+     "description": "Rice 5 lb",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "groceries"
+    },
+    {
+     "description": "Yogurt 4pk",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0059",
+   "person_id": "p_i",
+   "caretaker_id": "c_3",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-23",
+   "total_cents": 1958,
+   "tax_cents": 111,
+   "items": [
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "1",
+     "total_cents": 1349,
+     "category": "household"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "2",
+     "total_cents": 498,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0060",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Walgreens",
+   "bill_date": "2026-11-02",
+   "total_cents": 2913,
+   "tax_cents": 165,
+   "items": [
+    {
+     "description": "Vitamin D 1000 IU",
+     "quantity": "1",
+     "total_cents": 999,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0061",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Walmart",
+   "bill_date": "2026-11-03",
+   "total_cents": 5858,
+   "tax_cents": 256,
+   "items": [
+    {
+     "description": "Chicken Breast 2 lb",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "groceries"
+    },
+    {
+     "description": "Cereal",
+     "quantity": "1",
+     "total_cents": 429,
+     "category": "groceries"
+    },
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Ibuprofen 200mg 100ct",
+     "quantity": "1",
+     "total_cents": 1147,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Trash Bags 30ct",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "household"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "1",
+     "total_cents": 1349,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0062",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Brookside Clinic",
+   "bill_date": "2026-11-04",
+   "total_cents": 4500,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Lab Work",
+     "quantity": "1",
+     "total_cents": 4500,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "b_0063",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-08",
+   "total_cents": 329,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Apple Juice",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "b_0064",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Target",
+   "bill_date": "2026-11-12",
+   "total_cents": 3697,
+   "tax_cents": 162,
+   "items": [
+    {
+     "description": "Yogurt 4pk",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 5 lb",
+     "quantity": "1",
+     "total_cents": 549,
+     "category": "groceries"
+    },
+    {
+     "description": "T-Shirt",
+     "quantity": "2",
+     "total_cents": 1598,
+     "category": "clothing"
+    },
+    {
+     "description": "Cotton Socks 6pk",
+     "quantity": "1",
+     "total_cents": 1099,
+     "category": "clothing"
+    }
+   ]
+  },
+  {
+   "id": "b_0065",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Shell",
+   "bill_date": "2026-11-21",
+   "total_cents": 3800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3800,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "b_0066",
+   "person_id": "p_j",
+   "caretaker_id": "c_1",
+   "shop": "Walmart",
+   "bill_date": "2026-11-24",
+   "total_cents": 5646,
+   "tax_cents": 320,
+   "items": [
+    {
+     "description": "Cough Syrup",
+     "quantity": "1",
+     "total_cents": 879,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Rx Refill",
+     "quantity": "1",
+     "total_cents": 1500,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "household"
+    },
+    {
+     "description": "Toilet Paper 12 roll",
+     "quantity": "2",
+     "total_cents": 2698,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "b_0901",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Great Clips",
+   "bill_date": "2026-11-10",
+   "total_cents": 1800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Haircut",
+     "quantity": "1",
+     "total_cents": 1800,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0902",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Great Clips",
+   "bill_date": "2026-11-12",
+   "total_cents": 1800,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Haircut",
+     "quantity": "1",
+     "total_cents": 1800,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "b_0903",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Millbrook Medical Supply",
+   "bill_date": "2026-11-18",
+   "total_cents": 14999,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Shower Chair",
+     "quantity": "1",
+     "total_cents": 14999,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "b_0904",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Kroger",
+   "bill_date": "2026-11-21",
+   "total_cents": 4562,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Chicken Breast 2 lb",
+     "quantity": "2",
+     "total_cents": 1798,
+     "category": "groceries"
+    },
+    {
+     "description": "Ground Coffee",
+     "quantity": "2",
+     "total_cents": 1598,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 5 lb",
+     "quantity": "2",
+     "total_cents": 1098,
+     "category": "groceries"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "1",
+     "total_cents": 68,
+     "category": "groceries"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,137 @@
+"""Receipt Scanning through the API: scan, check, save, list. Runs on the seed data and the saved reader answers."""
+import io
+
+import pytest
+from PIL import Image
+
+from app import db
+from tests.conftest import checked, scan
+
+
+def test_seed_is_loaded_once(client):
+    assert len(client.get("/people").json()) == 10
+    with db.session() as conn:
+        bills = conn.execute("select count(*) as n from bills").fetchone()["n"]
+    from app import seed_loader
+    assert bills > 50 and seed_loader.load_if_empty() == 0
+
+
+def test_a_mixed_walmart_bill_reads_into_a_draft_with_a_category_per_item(client):
+    reply = scan(client)
+    assert reply.status_code == 200, reply.text
+    draft = reply.json()
+    assert (draft["shop"], draft["bill_date"], draft["total_cents"]) == ("Walmart", "2026-11-14", 5273)
+    got = {item["description"]: item["category"] for item in draft["items"]}
+    assert got["Whole Milk 1 gal"] == "groceries" and got["Ibuprofen 200mg 100ct"] == "pharmacy"
+    assert got["Paper Towels 6 roll"] == "household" and got["Toothpaste"] == "personal care"
+    assert got["GV Snack Mix"] is None  # unknown words and no model: left for a person
+    assert draft["needs_check"] == ["items[6].category"] and draft["possible_duplicate_of"] == []
+
+
+def test_saving_writes_the_bill_and_items_and_it_shows_in_the_list(client):
+    draft = scan(client).json()
+    saved = client.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft))
+    assert saved.status_code == 200, saved.text
+    bill = saved.json()
+    assert bill["flags"] == [] and bill["duplicate_of"] is None
+    listed = client.get("/bills", params={"person_id": "p_a", "month": "2026-11", "category": "pharmacy"}).json()
+    mine = [row for row in listed if row["id"] == bill["id"]]
+    assert mine and len(mine[0]["items"]) == 7
+    assert client.get(f"/bills/{bill['id']}/photo").content[:2] == b"\xff\xd8"
+
+
+def test_the_same_bill_again_is_saved_with_a_duplicate_flag(client):
+    first = scan(client).json()
+    kept = client.post(f"/receipts/{first['draft_id']}/save", json=checked(first)).json()
+    second = scan(client).json()
+    assert second["possible_duplicate_of"] == [kept["id"]]
+    again = client.post(f"/receipts/{second['draft_id']}/save", json=checked(second)).json()
+    assert again["duplicate_of"] == kept["id"] and [f["kind"] for f in again["flags"]] == ["duplicate_bill"]
+    detail = again["flags"][0]["detail"]  # plain words for the caretaker: the shop and day, never an id
+    assert "Walmart bill from Nov 14" in detail and kept["id"] not in detail
+    listed = client.get("/bills", params={"person_id": "p_a"}).json()
+    assert [f["kind"] for row in listed if row["id"] == again["id"] for f in row["open_flags"]] == ["duplicate_bill"]
+
+
+def test_the_same_bill_for_another_person_is_not_a_duplicate(client):
+    first = scan(client).json()
+    client.post(f"/receipts/{first['draft_id']}/save", json=checked(first))
+    other = scan(client, person_id="p_b").json()
+    assert other["possible_duplicate_of"] == []
+
+
+def test_a_draft_is_saved_once(client):
+    draft = scan(client).json()
+    assert client.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft)).status_code == 200
+    again = client.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft))
+    assert (again.status_code, again.json()["detail"]) == (409, "draft_already_saved")
+
+
+@pytest.mark.parametrize("change,reason", [
+    ({"shop": "  "}, "invalid_shop"),
+    ({"bill_date": "2026-02-30"}, "invalid_bill_date"),
+    ({"bill_date": "2099-01-01"}, "bill_date_in_future"),
+    ({"total_cents": -1}, "invalid_total"),
+    ({"total_cents": 52.73}, "invalid_total"),
+    ({"tax_cents": "5"}, "invalid_tax"),
+    ({"items": []}, "invalid_items"),
+    ({"items": [{"description": "Milk", "total_cents": 349, "category": "snacks"}]}, "item_category_required"),
+    ({"items": [{"description": "Milk", "total_cents": 349, "category": None}]}, "item_category_required"),
+    ({"items": [{"description": "Milk", "quantity": "two", "category": "groceries"}]}, "invalid_item_quantity"),
+])
+def test_every_saved_field_is_checked_again(client, change, reason):
+    draft = scan(client).json()
+    reply = client.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft, **change))
+    assert (reply.status_code, reply.json()["detail"]) == (422, reason)
+    with db.session() as conn:
+        assert conn.execute("select saved_bill_id from drafts where id = ?", (draft["draft_id"],)).fetchone()[
+            "saved_bill_id"] is None
+
+
+def test_a_new_photo_needs_the_reader(client):
+    image = io.BytesIO()
+    Image.new("RGB", (300, 400), "white").save(image, "PNG")
+    reply = scan(client, image.getvalue())
+    assert (reply.status_code, reply.json()["detail"]) == (503, "reader_off")
+
+
+def test_a_file_that_is_not_a_photo_is_refused(client):
+    reply = scan(client, b"%PDF-1.4 not a photo")
+    assert (reply.status_code, reply.json()["detail"]) == (400, "receipt_image_only")
+
+
+def test_an_unknown_person_is_refused(client):
+    reply = scan(client, person_id="p_zz")
+    assert (reply.status_code, reply.json()["detail"]) == (404, "person_not_found")
+
+
+def test_a_photo_is_sent_to_the_reader_once_and_then_answered_from_the_cache(client, tmp_path):
+    from app.receipts import service
+    image = io.BytesIO()
+    Image.new("RGB", (300, 400), "white").save(image, "PNG")
+    seen = []
+
+    class Reader:
+        def analyze(self, photo):
+            seen.append(photo)
+            return {"content": "", "pages": [], "documents": [{"fields": {
+                "MerchantName": {"valueString": "Kroger", "confidence": 0.9},
+                "Total": {"valueCurrency": {"amount": 3.49, "currencyCode": "USD"}, "confidence": 0.9},
+                "Items": {"valueArray": [{"valueObject": {"Description": {"valueString": "Whole Milk 1 gal"},
+                                                          "TotalPrice": {"valueCurrency": {"amount": 3.49}}}}]}}}]}
+
+    first = service.scan(image.getvalue(), "p_c", reader=Reader())
+    second = service.scan(image.getvalue(), "p_c", reader=Reader())
+    assert len(seen) == 1 and first["total_cents"] == second["total_cents"] == 349
+    assert "bill_date" in first["needs_check"]  # nothing read for the date: a person fills it
+
+
+@pytest.mark.parametrize("query,reason", [({"month": "2026-13"}, "invalid_month"), ({"category": "snacks"}, "invalid_category")])
+def test_bad_list_filters_are_refused(client, query, reason):
+    reply = client.get("/bills", params=query)
+    assert (reply.status_code, reply.json()["detail"]) == (422, reason)
+
+
+def test_the_page_and_categories_are_served(client):
+    assert "Caretaker Finance" in client.get("/").text
+    assert client.get("/receipts/categories").json()[0] == "groceries"

@@ -1,0 +1,284 @@
+// Receipts tab: upload a bill, check the draft, save it; list the person's bills for a month.
+(() => {
+  const { api, el, money, cents, person, personName } = window.app;
+  const $ = (id) => document.getElementById(id);
+  const MESSAGES = {
+    reader_off: "The bill reader is off on this machine, and this photo has not been read before.",
+    receipt_reader_unavailable: "The bill reader did not answer. Try again in a minute.",
+    receipt_image_only: "That file is not a JPEG or PNG photo.",
+    receipt_too_large: "That photo is over 4 MB.",
+    receipt_dimensions: "That photo is too small or too large to read.",
+    receipt_one_at_a_time: "The photo shows more than one bill. Upload one bill at a time.",
+    receipt_redaction_needed: "The photo shows a full card number that could not be covered. Cover it and try again.",
+    item_category_required: "Pick a category for every item.",
+    invalid_shop: "Enter the shop name.",
+    invalid_bill_date: "Enter the bill date.",
+    bill_date_in_future: "The bill date is in the future.",
+    invalid_total: "Enter the total as an amount, for example 52.73.",
+    invalid_tax: "Enter the tax as an amount, or leave it empty.",
+    draft_already_saved: "This bill is already saved.",
+  };
+  // Which field a refusal belongs to, so the message sits under that field.
+  const FIELD = { invalid_shop: "shop", invalid_bill_date: "date", bill_date_in_future: "date", invalid_total: "total", invalid_tax: "tax" };
+  const TAX_HELP = "Leave empty if none.";
+  const say = (error) => MESSAGES[error.reason] ?? "The bill service did not answer. Try again.";
+  const METHOD = { words: "From words", history: "Learned", shop: "From shop", model: "Suggested" };
+  const ERROR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
+  const dayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const day = (iso) => dayFormat.format(new Date(`${iso}T00:00:00Z`));
+  const monthName = (value) => (value ? monthFormat.format(new Date(`${value}-01T00:00:00Z`)) : "all months");
+  const badge = (tone, text, title) => el("span", { className: `badge ${tone}`, textContent: text, ...(title ? { title } : {}) });
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let categories = [];
+  let draft = null;
+  let photoUrl = null;
+
+  api("/receipts/categories").then((list) => { categories = list; });
+
+  // Step 1: choose a photo and read it. The chosen photo shows in the well, and again beside the check step.
+  const drop = $("drop");
+  const uploadIcon = $("drop-icon").innerHTML;
+  function showChosen() {
+    const file = $("photo").files[0];
+    if (photoUrl && photoUrl !== $("d-photo").getAttribute("src")) URL.revokeObjectURL(photoUrl);
+    photoUrl = file ? URL.createObjectURL(file) : null;
+    $("photo-name").textContent = file ? file.name : "Choose a photo";
+    if (file) $("drop-icon").replaceChildren(el("img", { src: photoUrl, alt: "" }));
+    else $("drop-icon").innerHTML = uploadIcon;
+  }
+  $("photo").addEventListener("change", () => { showChosen(); status($("scan-status"), ""); });
+  ["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, () => drop.classList.add("over")));
+  ["dragleave", "drop"].forEach((type) => drop.addEventListener(type, () => drop.classList.remove("over")));
+
+  function status(node, text, tone = "") {
+    node.className = `status ${node.classList.contains("grow") ? "grow" : ""} ${tone === "error" ? "error" : ""}`;
+    node.replaceChildren();
+    if (!text) return;
+    if (tone === "error") node.insertAdjacentHTML("beforeend", ERROR_ICON);
+    if (tone === "saved") node.append(badge("positive dot", "Saved"));
+    if (tone === "flagged") node.append(badge("warning dot", "Saved, check it"));
+    node.append(el("span", { textContent: text }));
+  }
+
+  function busy(button, on, label) {
+    button.disabled = on;
+    button.replaceChildren(...(on ? [el("span", { className: "spinner", ariaHidden: "true" })] : []), label);
+  }
+
+  $("scan-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = $("photo").files[0];
+    if (!file) { status($("scan-status"), "Choose a photo of a bill first.", "error"); return; }
+    const form = new FormData();
+    form.append("photo", file);
+    form.append("person_id", person());
+    busy($("scan-button"), true, "Reading…");
+    status($("scan-status"), "Reading the bill. This can take a few seconds.");
+    try {
+      draft = await api("/receipts/scan", { method: "POST", body: form });
+      status($("scan-status"), "");
+      showDraft();
+    } catch (error) {
+      status($("scan-status"), say(error), "error");
+    } finally {
+      busy($("scan-button"), false, "Read bill");
+    }
+  });
+
+  // Step 2: check the draft.
+  function fieldMessage(name, text, invalid) {
+    $(`f-${name}`).classList.toggle("invalid", invalid);
+    const help = $(`h-${name}`);
+    help.replaceChildren();
+    if (invalid) help.insertAdjacentHTML("beforeend", ERROR_ICON);
+    if (text) help.append(el("span", { textContent: text }));
+  }
+
+  function clearErrors() {
+    ["shop", "date", "total", "tax"].forEach((name) => fieldMessage(name, name === "tax" ? TAX_HELP : "", false));
+    status($("draft-error"), "");
+    document.querySelectorAll("#d-items select").forEach((s) => s.classList.remove("invalid"));
+  }
+
+  function showDraft() {
+    const form = $("draft");
+    form.hidden = false;
+    form.classList.remove("enter", "leave");
+    $("d-photo").src = photoUrl ?? "";
+    $("scan-button").classList.replace("primary", "outline");
+    void form.offsetWidth;
+    form.classList.add("enter");
+    clearErrors();
+    $("d-shop").value = draft.shop ?? "";
+    $("d-date").value = draft.bill_date ?? "";
+    $("d-total").value = draft.total_cents == null ? "" : (draft.total_cents / 100).toFixed(2);
+    $("d-tax").value = draft.tax_cents == null ? "" : (draft.tax_cents / 100).toFixed(2);
+    const unsure = { shop: "shop", bill_date: "date", total_cents: "total", tax_cents: "tax" };
+    draft.needs_check.filter((key) => unsure[key]).forEach((key) => fieldMessage(unsure[key], "Not read clearly. Check it.", false));
+    const copies = draft.possible_duplicate_of;
+    $("duplicate-note").hidden = !copies.length;
+    $("duplicate-text").textContent = copies.length
+      ? `${personName()} already has a bill from this shop with the same total and date. You can still save it; it will be marked so it is not counted twice.`
+      : "";
+    $("d-items").replaceChildren(...draft.items.map((item, n) => {
+      const select = el("select", { className: "control sm" });
+      select.setAttribute("aria-label", `Category for ${item.description ?? "item"}`);
+      select.dataset.index = n;
+      select.append(el("option", { value: "", textContent: "Pick one" }),
+        ...categories.map((c) => el("option", { value: c, textContent: c[0].toUpperCase() + c.slice(1), selected: c === item.category })));
+      select.addEventListener("change", () => select.classList.remove("invalid"));
+      const how = item.needs_check ? badge("warning dot", "Check") : METHOD[item.method] ? badge("neutral", METHOD[item.method]) : "";
+      return el("tr", {},
+        cell("cell-main lead", "", item.description ?? "Item"),
+        cell("num", "Qty", item.quantity ?? ""),
+        cell("num lead-figure", "Amount", money(item.total_cents)),
+        cell("block", "Category", el("div", { className: "category-cell" }, select, how)));
+    }));
+    form.scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
+    $("draft-title").focus({ preventScroll: true });
+  }
+
+  // The check step leaves the way it came in, then hands the one primary action back to Step 1.
+  function closeDraft() {
+    const form = $("draft");
+    draft = null;
+    $("scan-button").classList.replace("outline", "primary");
+    if (form.hidden) return;
+    const done = () => {
+      if (!form.classList.contains("leave") && !still()) return;
+      form.hidden = true;
+      form.classList.remove("leave");
+    };
+    if (still()) { done(); return; }
+    form.classList.remove("enter");
+    form.classList.add("leave");
+    form.addEventListener("animationend", (event) => { if (event.target === form) done(); }, { once: true });
+    setTimeout(done, 400);  // a missed animationend (hidden tab, throttled frame) must not leave the card on screen
+  }
+
+  function cell(className, label, ...children) {
+    const td = el("td", { className }, ...children);
+    td.dataset.label = label;
+    return td;
+  }
+
+  $("cancel-button").addEventListener("click", () => {
+    closeDraft();
+    $("scan-button").focus({ preventScroll: true });
+  });
+
+  $("draft").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clearErrors();
+    const total = cents($("d-total").value);
+    const taxText = $("d-tax").value.trim();
+    const tax = taxText ? cents(taxText) : null;
+    const selects = [...document.querySelectorAll("#d-items select")];
+    let problem = false;
+    if (!$("d-shop").value.trim()) { fieldMessage("shop", MESSAGES.invalid_shop, true); problem = true; }
+    if (!$("d-date").value) { fieldMessage("date", MESSAGES.invalid_bill_date, true); problem = true; }
+    if (total === null) { fieldMessage("total", MESSAGES.invalid_total, true); problem = true; }
+    if (taxText && tax === null) { fieldMessage("tax", MESSAGES.invalid_tax, true); problem = true; }
+    const missing = selects.filter((s) => !s.value);
+    missing.forEach((s) => s.classList.add("invalid"));
+    if (missing.length) {
+      status($("draft-error"), missing.length === 1 ? "Pick a category for 1 item." : `Pick a category for ${missing.length} items.`, "error");
+      problem = true;
+    }
+    if (problem) { ($("draft").querySelector(".invalid input, select.invalid") ?? $("d-shop")).focus(); return; }
+    const items = draft.items.map((item, n) => ({
+      description: item.description, quantity: item.quantity, total_cents: item.total_cents,
+      category: selects[n].value || null,
+    }));
+    busy($("save-button"), true, "Saving…");
+    try {
+      const saved = await api(`/receipts/${draft.draft_id}/save`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shop: $("d-shop").value, bill_date: $("d-date").value, total_cents: total, tax_cents: tax, items }),
+      });
+      closeDraft();
+      $("scan-form").reset();
+      showChosen();
+      const text = `${saved.shop}, ${money(saved.total_cents)}, ${day(saved.bill_date)}.`;
+      status($("scan-status"), saved.flags.length ? saved.flags[0].detail : text, saved.flags.length ? "flagged" : "saved");
+      $("photo").focus({ preventScroll: true });
+      $("scan-form").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "nearest" });
+      $("month").value = saved.bill_date.slice(0, 7);
+      loadBills(saved.id);
+    } catch (error) {
+      if (FIELD[error.reason]) fieldMessage(FIELD[error.reason], say(error), true);
+      else status($("draft-error"), say(error), "error");
+    } finally {
+      busy($("save-button"), false, "Save bill");
+    }
+  });
+
+  // The ledger: the person's saved bills for a month. Waiting, empty and failed each have their own state.
+  let loading = 0;
+  function showBillsState(state) {
+    $("bills-table").hidden = state !== "rows" && state !== "loading";
+    $("bills-empty").hidden = state !== "empty";
+    $("bills-failed").hidden = state !== "failed";
+  }
+
+  function skeletonRows() {
+    const widths = [["40%", "70%", "55%", "50%"], ["35%", "60%", "40%", "45%"], ["45%", "50%", "60%", "55%"]];
+    return widths.map((row) => el("tr", { ariaHidden: "true" }, ...row.map((w, n) => {
+      const bar = el("span", { className: "skeleton" });
+      bar.style.width = w;
+      if (n === 3) bar.style.marginLeft = "auto";
+      return cell(n === 3 ? "num" : "", "", bar);
+    })));
+  }
+
+  async function loadBills(savedId = null) {
+    if (!person()) return;
+    $("month-total").replaceChildren(el("span", { className: "skeleton big" }));
+    $("month-count").replaceChildren(el("span", { className: "skeleton small" }));
+    $("month-flags").replaceChildren(el("span", { className: "skeleton small" }));
+    const ticket = ++loading;
+    const month = $("month").value;
+    $("bills-title").textContent = "Bills";
+    $("bills-caption").textContent = `${personName()}, ${monthName(month)}`;
+    $("bills").replaceChildren(...skeletonRows());
+    $("bills").setAttribute("aria-busy", "true");
+    showBillsState("loading");
+    let bills;
+    try {
+      bills = await api(`/bills?person_id=${encodeURIComponent(person())}${month ? `&month=${month}` : ""}`);
+    } catch {
+      if (ticket === loading) {
+        showBillsState("failed");
+        $("bills").removeAttribute("aria-busy");
+        ["month-total", "month-count", "month-flags"].forEach((id) => { $(id).textContent = "–"; });
+      }
+      return;
+    }
+    if (ticket !== loading) return;
+    $("bills").removeAttribute("aria-busy");
+    const flagged = bills.filter((b) => b.open_flags.length).length;
+    $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${bills.length} ${bills.length === 1 ? "bill" : "bills"}`;
+    $("month-total").textContent = money(bills.reduce((sum, b) => sum + b.total_cents, 0));
+    $("month-caption").textContent = `${personName()}, ${monthName(month)}`;
+    $("month-count").textContent = String(bills.length);
+    $("month-flags").textContent = String(flagged);
+    $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. Upload a bill to start.`;
+    showBillsState(bills.length ? "rows" : "empty");
+    $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "" },
+      cell("nowrap", "Date", day(bill.bill_date)),
+      cell("cell-main lead", "Shop", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", "Possible copy", f.detail)]).flat()),
+      cell("", "Categories", el("span", { className: "badges" },
+        ...[...new Set(bill.items.map((i) => i.category))].map((c) => badge("neutral", c[0].toUpperCase() + c.slice(1))))),
+      cell("num lead-figure", "Total", money(bill.total_cents)))));
+  }
+
+  $("bills-retry").addEventListener("click", () => loadBills());
+  $("month").addEventListener("change", () => loadBills());
+  document.addEventListener("personchange", () => {
+    const wasChecking = draft !== null;
+    closeDraft();
+    status($("scan-status"), wasChecking ? `The bill you were checking was not saved. Read it again to save it for ${personName()}.` : "");
+    loadBills();
+  });
+})();

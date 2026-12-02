@@ -1,0 +1,93 @@
+-- Shared contract (spec section 4). Money is whole cents, dates are YYYY-MM-DD, times are UTC ISO strings.
+-- Each part writes only its own tables; the Summarizer only reads.
+
+create table if not exists caretakers (          -- seed
+  id   text primary key,
+  name text not null
+);
+
+create table if not exists people (              -- seed
+  id           text primary key,
+  name         text not null,
+  caretaker_id text not null references caretakers(id),
+  fund_type    text not null
+);
+
+create table if not exists drafts (              -- Receipts: a read bill waiting for a person's check
+  id            text primary key,
+  person_id     text not null references people(id),
+  photo_key     text,
+  body          text not null,                   -- the draft JSON returned by POST /receipts/scan
+  saved_bill_id text references bills(id),
+  created_at    text not null
+);
+
+create table if not exists bills (               -- Receipts
+  id           text primary key,
+  person_id    text not null references people(id),
+  caretaker_id text not null references caretakers(id),
+  shop         text not null,
+  bill_date    text not null,
+  total_cents  integer not null check (total_cents >= 0),
+  tax_cents    integer check (tax_cents is null or tax_cents >= 0),
+  photo_path   text,
+  status       text not null check (status in ('needs_check', 'saved')),
+  duplicate_of text references bills(id),
+  created_at   text not null
+);
+create index if not exists bills_person_date on bills(person_id, bill_date);
+
+create table if not exists bill_items (          -- Receipts
+  id          text primary key,
+  bill_id     text not null references bills(id),
+  description text,
+  quantity    text,
+  total_cents integer,
+  category    text not null check (category in ('groceries', 'pharmacy', 'medical', 'personal care', 'household',
+                                                'clothing', 'transport', 'utilities', 'other'))
+);
+create index if not exists bill_items_bill on bill_items(bill_id);
+
+create table if not exists statements (          -- Reconciliation
+  id          text primary key,
+  person_id   text not null references people(id),
+  month       text not null,                      -- YYYY-MM
+  file_name   text,
+  imported_at text not null
+);
+
+create table if not exists card_lines (          -- Reconciliation
+  id           text primary key,
+  statement_id text not null references statements(id),
+  person_id    text not null references people(id),
+  line_date    text not null,
+  description  text not null,
+  amount_cents integer not null                   -- money out is negative, as in the statement file
+);
+
+create table if not exists matches (             -- Reconciliation
+  id           text primary key,
+  bill_id      text not null references bills(id),
+  card_line_id text not null unique references card_lines(id),   -- a card line is never matched twice
+  method       text not null check (method in ('auto', 'person')),
+  matched_at   text not null
+);
+
+create table if not exists flags (               -- Reconciliation; Receipts writes duplicate_bill only
+  id           text primary key,
+  kind         text not null check (kind in ('duplicate_bill', 'missing_receipt', 'amount_mismatch', 'unusual_amount',
+                                             'choose_match')),
+  bill_id      text references bills(id),
+  card_line_id text references card_lines(id),
+  detail       text not null,
+  status       text not null default 'open' check (status in ('open', 'closed')),
+  created_at   text not null
+);
+
+create table if not exists chats (               -- Summarizer
+  id         text primary key,
+  question   text not null,
+  answer     text not null,
+  bill_ids   text not null default '[]',          -- JSON list
+  created_at text not null
+);

@@ -1,0 +1,144 @@
+"""All PoC evals in one run (spec section 12). Prints each case, then the section 1.1 numbers, and exits 1 if a Must fails.
+
+    .venv/Scripts/python -m evals.run          offline: the reader's saved answers, no Azure, no model
+    .venv/Scripts/python -m evals.run --live   E1 reads the 30 labelled photos with Azure (AZURE_DI_ENDPOINT, AZURE_DI_KEY)
+
+Each part adds its cases to CHECKS: Receipts E1-E4 and E13 (Pushkar), Reconciliation E5-E8 (Tanuj), Summarizer E9-E12
+(Pranathi). A check returns (passed, detail). Expected answers come from seed/labelled.json and seed/statements/planted.json,
+written before the code, never from the app's own output.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LABELLED = json.loads((ROOT / "seed" / "labelled.json").read_text(encoding="utf-8"))
+
+
+def e1_reading(live: bool) -> tuple[bool, str]:
+    """Shop, date and total read right on the 30 labelled bills: 95% or more (M1)."""
+    from app.receipts import reading, service
+    from app.receipts.names import shop_key
+    reader = reading.reader_from_env() if live else None
+    if live and reader is None:
+        return False, "set AZURE_DI_ENDPOINT and AZURE_DI_KEY for --live"
+    right = count = 0
+    for label in LABELLED:
+        photo = (ROOT / "seed" / "photos" / label["photo"]).read_bytes()
+        try:
+            if live:
+                result = reader.analyze(reading.normalized_image(photo))
+            else:
+                result = json.loads((ROOT / "seed" / "drafts" / f"{label['sha256']}.json").read_text(encoding="utf-8"))
+            fields = reading.draft_fields(result)["fields"]
+        except (reading.ScanFailure, service.Refused):
+            fields = {}
+        got = (shop_key(fields.get("merchant")), fields.get("date"), fields.get("total_cents"))
+        want = (shop_key(label["shop"]), label["bill_date"], label["total_cents"])
+        right += sum(g == w for g, w in zip(got, want))
+        count += 3
+    share = right / count
+    return share >= 0.95, f"{right}/{count} fields ({share:.0%}), {'read live by Azure' if live else 'saved reader answers'}"
+
+
+def e2_categories() -> tuple[bool, str]:
+    """Item categories without history or model, on the labelled items: 90% or more scores 4 on S1 (scored, not Must)."""
+    from app.receipts import categories
+    items = [(item, label["shop"]) for label in LABELLED for item in label["items"]]
+    right = sum(categories.suggest(item["description"], shop, [])["category"] == item["category"] for item, shop in items)
+    share = right / len(items)
+    return True, f"{right}/{len(items)} items ({share:.0%}); S1 target 90%, the rest go to a person or the model"
+
+
+def e3_duplicates() -> tuple[bool, str]:
+    """Saving 5 seeded bills again raises duplicate_bill each time (M2)."""
+    from app import db, seed_loader
+    from app.receipts import service
+    seed = json.loads((ROOT / "seed" / "seed.json").read_text(encoding="utf-8"))
+    flagged = 0
+    before = os.environ.get("DB_PATH")
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ["DB_PATH"] = str(Path(folder) / "eval.db")
+        try:
+            db.init()
+            seed_loader.load_if_empty()
+            for bill in seed["bills"][:5]:
+                draft_id = db.new_id("d")
+                with db.session() as conn:
+                    conn.execute("insert into drafts (id, person_id, body, created_at) values (?, ?, '{}', ?)",
+                                 (draft_id, bill["person_id"], db.now()))
+                saved = service.save(draft_id, {key: bill[key] for key in ("shop", "bill_date", "total_cents",
+                                                                            "tax_cents", "items")})
+                flagged += [f["kind"] for f in saved["flags"]] == ["duplicate_bill"]
+        finally:
+            if before is None:
+                os.environ.pop("DB_PATH", None)
+            else:
+                os.environ["DB_PATH"] = before
+    return flagged == 5, f"{flagged}/5 copies flagged"
+
+
+def e4_reader_regressions() -> tuple[bool, str]:
+    """The reader's tricky cases (card numbers, foreign currency, two bills in one photo) still give the right draft."""
+    from evals import receipts_reading
+    lines: list[str] = []
+    ok = receipts_reading.main([], out=lines.append) == 0
+    return ok, lines[-1]
+
+
+SECRET = re.compile(r"(AZURE_DI_KEY|MODEL_API_KEY)\s*=\s*\S{8,}|sk-[A-Za-z0-9]{20,}|(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])")
+SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts"}
+
+
+def e13_repo_scan() -> tuple[bool, str]:
+    """No key, no .env and no photo outside seed/photos in the repo (M8). Real names cannot be found by a scan:
+    the seed uses Person A to J and Caretaker 1 to 3 only."""
+    problems = []
+    if (ROOT / ".env").exists() and ".env" not in (ROOT / ".gitignore").read_text(encoding="utf-8").split():
+        problems.append(".env is not git-ignored")
+    for path in ROOT.rglob("*"):
+        if not path.is_file() or SKIP & set(path.relative_to(ROOT).parts) or path.name == ".env":
+            continue
+        relative = path.relative_to(ROOT).as_posix()
+        if path.suffix.lower() in {".jpg", ".jpeg", ".png"} and not relative.startswith("seed/photos/"):
+            problems.append(f"photo outside seed/photos: {relative}")
+        if path.suffix in {".py", ".json", ".md", ".txt", ".csv", ".html", ".js", ".css", ".example", ".ini", ".sql"}:
+            if SECRET.search(path.read_text(encoding="utf-8", errors="ignore")):
+                problems.append(f"possible key in {relative}")
+    return not problems, "clean" if not problems else "; ".join(problems[:5])
+
+
+# (id, owner, rubric, is a Must, check). Tanuj and Pranathi add their cases here.
+CHECKS = [
+    ("E1", "Pushkar", "M1", True, None),  # filled in main(): needs --live
+    ("E2", "Pushkar", "S1", False, e2_categories),
+    ("E3", "Pushkar", "M2", True, e3_duplicates),
+    ("E4", "Pushkar", "S1", True, e4_reader_regressions),
+    ("E13", "Pushkar", "M8", True, e13_repo_scan),
+]
+
+
+def main(argv: list[str] | None = None, out=print) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--live", action="store_true", help="E1 reads the labelled photos with Azure")
+    args = parser.parse_args(argv)
+    if args.live:
+        from app import env
+        env.load()
+    failed_must = 0
+    for case, owner, rubric, must, check in CHECKS:
+        passed, detail = e1_reading(args.live) if case == "E1" else check()
+        failed_must += must and not passed
+        out(f"{'ok  ' if passed else 'FAIL'} {case:<4} {rubric:<3} {owner:<9} {detail}")
+    out("all Musts pass" if not failed_must else f"{failed_must} Must check(s) failed")
+    return 0 if not failed_must else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
