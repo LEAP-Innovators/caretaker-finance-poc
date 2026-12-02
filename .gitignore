@@ -5,5 +5,4 @@ __pycache__/
 data/
 *.db
 *.pyc
-.claude/
 .DS_Store
