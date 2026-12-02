@@ -40,15 +40,30 @@ photos are saved in `seed/drafts`.
 | Temporal | http://localhost:8233 (namespace caretaker-poc) | Every part's work runs as a workflow; the worker starts with the app |
 | LiteLLM | http://localhost:4000 | The one gateway for model calls; the app asks for `poc-model` |
 | Langfuse | http://localhost:3100 (admin@caretaker.local, password in `.env`) | A trace of every model call, named by part and step |
+| Neo4j | http://localhost:7474 (user neo4j, password in `.env`) | The graph of people, bills, shops, categories, card lines and flags |
+| MCP | http://127.0.0.1:8080/mcp/ (caller in the `X-Caller` header) | The parts as tools for agents: scan_bill, list_bills, list_flags, ask |
 
-Set the real model in `.env`: `UPSTREAM_MODEL` (LiteLLM naming, for example `azure/<deployment>`),
-`UPSTREAM_API_KEY` and, for Azure, `UPSTREAM_API_BASE`, then `docker compose up -d litellm`. Until then model calls
-fail in about two seconds and the work goes to a person. Moving to the shared Temporal, LiteLLM and Langfuse is a change
-to `.env` only.
+Set the real models in `.env`: `UPSTREAM_MODEL` for answers and `UPSTREAM_EMBED_MODEL` for GraphRAG vectors (LiteLLM
+naming, for example `azure/<deployment>`), `UPSTREAM_API_KEY` and, for Azure, `UPSTREAM_API_BASE` (and
+`UPSTREAM_API_VERSION` if needed), then `docker compose up -d litellm`. Until then model calls fail in about two seconds
+and the work goes to a person. Moving to a shared Temporal, LiteLLM and Langfuse is a change to `.env` only.
 
 How a part runs on Temporal: `app/receipts/workflows.py` (the workflow, nothing imported from the app),
 `app/receipts/steps.py` (the steps), `app/worker.py` (add your steps module to `PARTS`), and `temporal.run(...)` in the
 route. The notes at the top of `app/temporal.py` and of each `routes.py` say the rest.
+
+## How the parts join up
+
+| When | What happens | Where |
+| --- | --- | --- |
+| A bill is saved | The BillSaved workflow matches card lines still waiting for a bill again, then writes the person's part of the graph. The save answer says what matched. | `app/flows`, `app/reconcile/rematch.py` |
+| The app starts | The SyncGraph workflow writes the whole graph (the database stays the record) | `app/graph.py` |
+| A flag says a bill is missing | `app.uploadFor(line)` opens Receipts, ready for that bill | `app/web/shell.js` |
+| An answer or flag names a bill | `app.billLink(bill, text)` opens Receipts with that bill picked out | `app/web/shell.js` |
+| An agent reads a bill | The MCP scan_bill tool goes through the receipts Nexus endpoint `caretaker-receipts` (operation read_receipt), which runs the same ScanBill workflow | `app/mcp_server.py`, `app/receipts/steps.py` |
+
+A graph that is off or down never stops a save: the next sync catches up. Graph queries for the Summarizer go through
+`graph.query(...)`, which always keeps to the caller's people.
 
 ## Permissions
 
@@ -56,7 +71,8 @@ Each part declares its own permissions in `app/<part>/capability.json`. Roles ar
 `app/access.json`: a caretaker scans, saves, reconciles and asks for their own people only; a fund officer reads and
 asks for everyone and changes nothing; an admin does everything. There is no sign-in in the PoC: the caller comes in
 the `X-Caller` header, and the page sends the picked person's caretaker. In a route:
-`caller = Depends(access.require("reconcile:write"))`, then `caller.check_person(person_id)`.
+`caller = Depends(access.require("reconcile:write"))`, then `caller.check_person(person_id)`. The MCP tools use the
+same checks, so an agent never sees or does more than the person it acts for.
 
 ## Keys
 
@@ -71,8 +87,8 @@ the `X-Caller` header, and the page sends the picked person's caretaker. In a ro
 ```
 
 The plain eval run needs no Azure and no model. `--live` reads the labelled photos with Azure (keys in `.env`).
-`tests/test_platform_live.py` runs a scan through Temporal and a call through LiteLLM into Langfuse when
-`docker compose` is up; it is skipped otherwise.
+`tests/test_platform_live.py` runs a scan through Temporal, a call through LiteLLM into Langfuse, a saved bill through
+matching into Neo4j, and an agent's scan across the Nexus endpoint when `docker compose` is up; it is skipped otherwise.
 Add your eval cases to `CHECKS` in `evals/run.py`; every Must has to pass before you merge.
 
 ## The page

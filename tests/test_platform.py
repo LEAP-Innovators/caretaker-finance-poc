@@ -62,7 +62,8 @@ def test_the_category_list_needs_no_caller(client):
 
 
 def test_health_says_how_work_runs(client):
-    assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model_gateway": "off"}
+    assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model_gateway": "off",
+                                            "graph": "off"}
 
 
 # Model gateway -----------------------------------------------------------------------------------------------------
@@ -147,5 +148,6 @@ def test_local_env_adds_only_what_is_missing(tmp_path):
     added = local_env.fill(path)
     text = path.read_text(encoding="utf-8")
     assert "POSTGRES_PASSWORD" not in added and "POSTGRES_PASSWORD=x1" in text and "AZURE_DI_KEY=mine" in text
-    assert "LANGFUSE_SECRET_KEY" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
+    assert "LANGFUSE_SECRET_KEY" in added and "NEO4J_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
+    assert "NEO4J_URI=bolt://localhost:7687" in text and "EMBED_MODEL=poc-embed" in text
     assert local_env.fill(path) == []

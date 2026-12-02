@@ -9,16 +9,21 @@
 
 This file holds only the workflow: it imports nothing from the app, so Temporal can replay it safely. The steps are in
 steps.py. The workflow only passes ids between steps; the photo and the reader's answer stay on this machine's disk.
+
+Receipt reading is also offered to other parts and teams as a Nexus operation: service "receipts", operation
+read_receipt(ScanRequest) -> draft, on the endpoint NEXUS_ENDPOINT. It starts this same workflow (steps.py, ReceiptsNexus).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
 
+import nexusrpc
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 TASK_QUEUE = "receipts"
+NEXUS_ENDPOINT = "caretaker-receipts"
 
 
 @dataclass
@@ -38,6 +43,11 @@ class ScanBill:
         return await workflow.execute_activity(
             "receipts.make_draft", request, result_type=dict, start_to_close_timeout=timedelta(seconds=45),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3))
+
+
+@nexusrpc.service(name="receipts")
+class ReceiptsService:
+    read_receipt: nexusrpc.Operation[ScanRequest, dict]
 
 
 WORKFLOWS = [ScanBill]

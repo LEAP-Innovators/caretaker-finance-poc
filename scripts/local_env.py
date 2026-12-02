@@ -23,6 +23,7 @@ GENERATED = {
     "LANGFUSE_SECRET_KEY": lambda: "sk-lf-" + secrets.token_hex(16),
     "LANGFUSE_LOGIN_PASSWORD": lambda: secrets.token_urlsafe(12),
     "LITELLM_KEY": lambda: "sk-" + secrets.token_hex(16),
+    "NEO4J_PASSWORD": lambda: secrets.token_urlsafe(24),
 }
 
 SETTINGS = {
@@ -30,6 +31,9 @@ SETTINGS = {
     "TEMPORAL_NAMESPACE": "caretaker-poc",
     "LITELLM_URL": "http://localhost:4000",
     "MODEL": "poc-model",
+    "EMBED_MODEL": "poc-embed",
+    "NEO4J_URI": "bolt://localhost:7687",
+    "NEO4J_USER": "neo4j",
 }
 
 
@@ -56,3 +60,4 @@ if __name__ == "__main__":
     added = fill()
     print("Added to .env: " + (", ".join(added) if added else "nothing, all set"))
     print("Langfuse sign-in: admin@caretaker.local with LANGFUSE_LOGIN_PASSWORD from .env")
+    print("Neo4j sign-in (http://localhost:7474): neo4j with NEO4J_PASSWORD from .env")

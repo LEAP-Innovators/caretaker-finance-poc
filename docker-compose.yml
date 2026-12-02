@@ -2,10 +2,11 @@
 #   Temporal    workflows for every part            server localhost:7233, UI http://localhost:8233
 #   LiteLLM     the one gateway for model calls     http://localhost:4000
 #   Langfuse    a trace of every model call         http://localhost:3100
+#   Neo4j       the graph of people, bills, shops   http://localhost:7474 (bolt localhost:7687)
 #
 # First time:  .venv\Scripts\python -m scripts.local_env     (writes the local passwords into .env)
 # Then:        docker compose up -d
-# Secrets come only from .env, which git ignores. Ports other than the three above stay inside Docker.
+# Secrets come only from .env, which git ignores. Ports other than the four above stay inside Docker.
 name: caretaker-poc
 
 x-langfuse-env: &langfuse-env
@@ -65,10 +66,22 @@ services:
       UPSTREAM_MODEL: ${UPSTREAM_MODEL:-}
       UPSTREAM_API_KEY: ${UPSTREAM_API_KEY:-}
       UPSTREAM_API_BASE: ${UPSTREAM_API_BASE:-}
+      UPSTREAM_EMBED_MODEL: ${UPSTREAM_EMBED_MODEL:-}
+      AZURE_API_VERSION: ${UPSTREAM_API_VERSION:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?run scripts.local_env}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?run scripts.local_env}
       LANGFUSE_HOST: http://langfuse-web:3000
       LITELLM_TELEMETRY: "False"
+
+  neo4j:
+    image: neo4j:5-community
+    restart: unless-stopped
+    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
+    volumes: [neo4j_data:/data]
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?run scripts.local_env}
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_dbms_usage__report_enabled: "false"
 
   langfuse-web:
     image: docker.langfuse.com/langfuse/langfuse:4
@@ -155,6 +168,7 @@ services:
 
 volumes:
   temporal_data:
+  neo4j_data:
   postgres_data:
   clickhouse_data:
   clickhouse_logs:

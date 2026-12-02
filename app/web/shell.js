@@ -1,5 +1,9 @@
 // The page shell: tabs, the person picker, the theme, and helpers every tab uses (window.app).
 // A tab listens for "personchange" on document to reload its data.
+// Moving between parts (one tab opens another at the right place):
+//   app.uploadFor({ person_id, line_date, amount_cents, description })   Receipts, ready to upload the bill for a card line
+//   app.showBill({ bill_id, person_id, bill_date })                      Receipts, the bill's row picked out
+//   app.billLink(bill, text)                                             a link that does showBill, for answers and flags
 (() => {
   const picker = document.getElementById("person");
   const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -39,7 +43,25 @@
       node.append(...children);
       return node;
     },
+    show: (name) => select(document.getElementById(`tab-${name}`)),
+    uploadFor: (line) => openReceipts(line.person_id, "uploadfor", line),
+    showBill: (bill) => openReceipts(bill.person_id, "showbill", bill),
+    billLink: (bill, text) => {
+      const link = app.el("button", { type: "button", className: "btn ghost sm", textContent: text });
+      link.addEventListener("click", () => app.showBill(bill));
+      return link;
+    },
   };
+
+  // Another tab sends the person to Receipts: the picker follows the person first, then Receipts gets the detail.
+  function openReceipts(personId, type, detail) {
+    if (personId && personId !== picker.value && people.some((p) => p.id === personId)) {
+      picker.value = personId;
+      picker.dispatchEvent(new Event("change"));
+    }
+    app.show("receipts");
+    document.dispatchEvent(new CustomEvent(type, { detail }));
+  }
 
   // Segmented control: one mark slides behind the selected words. It slides only when a person picks a tab;
   // the first placement and a resize put it in place without moving.

@@ -17,6 +17,14 @@ Ready to use (tested in tests/summarizer):
     turn.answer(question, tools, person_id=...)   the question loop: at most 4 look-ups, guarded answer, payload above
     turn.Tool(name, description, parameters, fn)  one look-up; return amounts in keys ending _cents
     guards.py                                     the answer rules and the guards
+
+Already joined up with the other parts:
+    graph.query(cypher, people=caller.people)     read-only Neo4j queries for questions that follow links (app/graph.py
+                                                  lists the nodes); every query keeps to $people
+    llm.embed(texts, purpose="summarizer.index")  vectors through the gateway's poc-embed model, for GraphRAG
+    Page                                          link each bill in bill_ids with app.billLink(bill, "See the bill")
+    MCP                                           the ask tool calls POST /chat with the caller's X-Caller, so it works
+                                                  as soon as the endpoint above answers with the payload above
 """
 from fastapi import APIRouter
 

@@ -1,11 +1,12 @@
-"""The steps of the ScanBill workflow (workflows.py), run by the worker. Plain functions over the receipts service."""
+"""The steps of the ScanBill workflow (workflows.py), run by the worker, and the receipts Nexus operation."""
 from __future__ import annotations
 
-from temporalio import activity
+import nexusrpc.handler
+from temporalio import activity, nexus
 
 from ..temporal import refuse
 from . import reading, service
-from .workflows import TASK_QUEUE, WORKFLOWS, ScanRequest
+from .workflows import NEXUS_ENDPOINT, TASK_QUEUE, WORKFLOWS, ReceiptsService, ScanBill, ScanRequest
 
 
 def _refused(error: Exception):
@@ -32,4 +33,18 @@ def make_draft(request: ScanRequest) -> dict:
 
 
 ACTIVITIES = [read_photo, make_draft]
-__all__ = ["TASK_QUEUE", "WORKFLOWS", "ACTIVITIES"]
+
+
+@nexusrpc.handler.service_handler(service=ReceiptsService)
+class ReceiptsNexus:
+    """read_receipt: runs ScanBill for the caller and returns its draft. The id is fixed by the draft id, so a caller
+    that asks twice gets the same run."""
+
+    @nexus.workflow_run_operation
+    async def read_receipt(self, ctx: nexus.WorkflowRunOperationContext,
+                           request: ScanRequest) -> nexus.WorkflowHandle[dict]:
+        return await ctx.start_workflow(ScanBill.run, request, id=f"receipts-scan-{request.draft_id}")
+
+
+NEXUS = [ReceiptsNexus()]
+__all__ = ["TASK_QUEUE", "WORKFLOWS", "ACTIVITIES", "NEXUS", "NEXUS_ENDPOINT"]

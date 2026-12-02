@@ -12,6 +12,9 @@ How a part adds its work (receipts/workflows.py is the example):
     3. The route calls `await temporal.run(Workflow.run, request, workflow_id=..., task_queue=...)`; a refusal comes
        back as Refused(reason, status), the same as when the step runs in the API.
 Workflow ids are fixed by the request (for example receipts-scan-<draft id>), so a retried request never runs twice.
+
+Nexus: a part can offer an operation to other parts and teams (receipts offers read_receipt). The worker registers the
+part's handlers and makes its endpoint (`ensure_endpoint`); callers name the endpoint, never the part's queue.
 """
 from __future__ import annotations
 
@@ -76,6 +79,37 @@ def refusal(error: BaseException) -> Refused:
             return Refused(seen.type, status)
         seen = getattr(seen, "cause", None) or seen.__cause__
     return Refused("workflow_failed", 500)
+
+
+async def start(workflow: Any, request: Any, *, workflow_id: str, task_queue: str) -> bool:
+    """Starts the workflow and does not wait. False when the server is not there or this id is running already."""
+    try:
+        await (await client()).start_workflow(workflow, request, id=workflow_id, task_queue=task_queue)
+        return True
+    except WorkflowAlreadyStartedError:
+        return False
+    except Exception:
+        forget()
+        return False
+
+
+def endpoint(name: str) -> str:
+    """A Nexus endpoint's name. Endpoints belong to the whole server, so the queue prefix keeps a test's apart."""
+    return queue(name)
+
+
+async def ensure_endpoint(name: str, task_queue: str) -> None:
+    """Makes the Nexus endpoint `name`, pointing at `task_queue` in this namespace, unless it is there already."""
+    from temporalio.api.nexus.v1 import EndpointSpec, EndpointTarget
+    from temporalio.api.operatorservice.v1 import CreateNexusEndpointRequest
+    from temporalio.service import RPCError, RPCStatusCode
+    target = EndpointTarget(worker=EndpointTarget.Worker(namespace=namespace(), task_queue=task_queue))
+    try:
+        await (await client()).operator_service.create_nexus_endpoint(
+            CreateNexusEndpointRequest(spec=EndpointSpec(name=name, target=target)))
+    except RPCError as error:
+        if error.status != RPCStatusCode.ALREADY_EXISTS:
+            raise
 
 
 async def run(workflow: Any, request: Any, *, workflow_id: str, task_queue: str, wait: timedelta = WAIT) -> Any:

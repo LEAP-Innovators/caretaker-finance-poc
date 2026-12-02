@@ -1,4 +1,8 @@
-"""Receipt Scanning endpoints (spec section 4). Scanning runs as the ScanBill workflow on Temporal (workflows.py)."""
+"""Receipt Scanning endpoints (spec section 4). Scanning runs as the ScanBill workflow on Temporal (workflows.py).
+
+Saving a bill starts the BillSaved flow (app/flows): card lines waiting for a bill are matched again and the graph gets
+the bill. The answer says what that changed: "matched_card_lines", new "flags", and "graph".
+"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
@@ -6,6 +10,7 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from .. import access, db, temporal
+from ..flows import service as flows
 from . import categories, reading, service
 from .workflows import TASK_QUEUE, ScanBill, ScanRequest
 
@@ -43,12 +48,15 @@ async def scan(photo: UploadFile = File(...), person_id: str = Form(...), caller
 
 
 @router.post("/receipts/{draft_id}/save")
-def save(draft_id: str, body: dict = Body(...), caller: access.Caller = Depends(WRITE)):
+async def save(draft_id: str, body: dict = Body(...), caller: access.Caller = Depends(WRITE)):
     try:
-        caller.check_person(service.draft_person(draft_id))
-        return service.save(draft_id, body)
+        caller.check_person(await run_in_threadpool(service.draft_person, draft_id))
+        bill = await run_in_threadpool(service.save, draft_id, body)
     except service.Refused as error:
         refused(error.reason, error.status)
+    after = await flows.bill_saved(bill["id"], bill["person_id"])
+    return {**bill, "flags": bill["flags"] + after["flags"], "matched_card_lines": after["matched"],
+            "graph": after["graph"]}
 
 
 @router.get("/bills")

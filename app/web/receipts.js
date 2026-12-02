@@ -1,4 +1,5 @@
 // Receipts tab: upload a bill, check the draft, save it; list the person's bills for a month.
+// Other tabs open it through app.uploadFor (a card payment waiting for its bill) and app.showBill (one bill picked out).
 (() => {
   const { api, el, money, cents, person, personName } = window.app;
   const $ = (id) => document.getElementById(id);
@@ -33,6 +34,7 @@
   let categories = [];
   let draft = null;
   let photoUrl = null;
+  let forLine = null;  // the card payment the person was sent here to upload a bill for
 
   api("/receipts/categories").then((list) => { categories = list; });
 
@@ -200,8 +202,12 @@
       closeDraft();
       $("scan-form").reset();
       showChosen();
-      const text = `${saved.shop}, ${money(saved.total_cents)}, ${day(saved.bill_date)}.`;
+      const matched = saved.matched_card_lines ?? [];
+      const text = matched.length
+        ? `${saved.shop}, ${money(saved.total_cents)}. It matches the card payment of ${money(Math.abs(matched[0].amount_cents))} on ${day(matched[0].line_date)}.`
+        : `${saved.shop}, ${money(saved.total_cents)}, ${day(saved.bill_date)}.`;
       status($("scan-status"), saved.flags.length ? saved.flags[0].detail : text, saved.flags.length ? "flagged" : "saved");
+      if (forLine && matched.some((m) => !forLine.card_line_id || m.card_line_id === forLine.card_line_id)) showForLine(null);
       $("photo").focus({ preventScroll: true });
       $("scan-form").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "nearest" });
       $("month").value = saved.bill_date.slice(0, 7);
@@ -232,7 +238,7 @@
     })));
   }
 
-  async function loadBills(savedId = null) {
+  async function loadBills(savedId = null, reveal = false) {
     if (!person()) return;
     $("month-total").replaceChildren(el("span", { className: "skeleton big" }));
     $("month-count").replaceChildren(el("span", { className: "skeleton small" }));
@@ -265,19 +271,48 @@
     $("month-flags").textContent = String(flagged);
     $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. Upload a bill to start.`;
     showBillsState(bills.length ? "rows" : "empty");
-    $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "" },
+    $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "", id: `bill-${bill.id}` },
       cell("nowrap", "Date", day(bill.bill_date)),
       cell("cell-main lead", "Shop", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", "Possible copy", f.detail)]).flat()),
       cell("", "Categories", el("span", { className: "badges" },
         ...[...new Set(bill.items.map((i) => i.category))].map((c) => badge("neutral", c[0].toUpperCase() + c.slice(1))))),
       cell("num lead-figure", "Total", money(bill.total_cents)))));
+    const row = reveal && savedId ? document.getElementById(`bill-${savedId}`) : null;
+    if (row) {
+      row.tabIndex = -1;
+      row.scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "center" });
+      row.focus({ preventScroll: true });
+    }
   }
+
+  // Sent here for a card payment that has no bill yet: say which one, and get the photo picker ready.
+  function showForLine(line) {
+    forLine = line;
+    $("for-line").hidden = !line;
+    $("for-line-text").textContent = line
+      ? `The card paid ${money(Math.abs(line.amount_cents))} at ${line.description} on ${day(line.line_date)}. Upload that bill and it will be matched.`
+      : "";
+  }
+
+  document.addEventListener("uploadfor", (event) => {
+    showForLine(event.detail);
+    $("scan-form").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
+    $("photo").focus({ preventScroll: true });
+  });
+
+  // Sent here to see one bill (from an answer or a flag): its month, its row picked out.
+  document.addEventListener("showbill", (event) => {
+    const { bill_id: billId, bill_date: billDate } = event.detail;
+    $("month").value = billDate ? billDate.slice(0, 7) : "";
+    loadBills(billId, true);
+  });
 
   $("bills-retry").addEventListener("click", () => loadBills());
   $("month").addEventListener("change", () => loadBills());
   document.addEventListener("personchange", () => {
     const wasChecking = draft !== null;
     closeDraft();
+    showForLine(null);
     status($("scan-status"), wasChecking ? `The bill you were checking was not saved. Read it again to save it for ${personName()}.` : "");
     loadBills();
   });

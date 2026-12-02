@@ -18,6 +18,16 @@ Ready to use (tested in tests/reconcile):
     matching.run(lines, bills)         match / choose_match / leave / amount_mismatch / missing_receipt per line
     matching.detail(decision)          the flag's words for a caretaker
     checks.unusual(bill, saved)        the unusual_amount check for one bill
+
+Already joined up with the other parts:
+    rematch.bill_saved(bill_id)        runs after Receipts saves a bill (the BillSaved flow, app/flows): card lines with an
+                                       open missing_receipt flag are matched again. Give every missing_receipt flag its
+                                       card_line_id, or the line is never looked at again.
+    Page                               a missing_receipt flag's "Upload the bill" button calls
+                                       app.uploadFor({person_id, line_date, amount_cents, description, card_line_id});
+                                       a flag about a bill can link to it with app.billLink(bill, "See the bill").
+    Graph and MCP                      card lines, matches and flags are written into the graph (app/graph.py), and the
+                                       MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
 from fastapi import APIRouter
 

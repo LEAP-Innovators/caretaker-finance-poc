@@ -1,4 +1,5 @@
-"""The real platform: a scan runs as a Temporal workflow, a model call goes through LiteLLM and lands in Langfuse.
+"""The real platform: a scan runs as a Temporal workflow, a model call goes through LiteLLM and lands in Langfuse, a
+saved bill flows into matching and the Neo4j graph, and an agent's scan crosses the receipts Nexus endpoint.
 
 Runs only when docker compose is up on this machine (skipped otherwise). Uses its own namespace and task queue, so a running app is
 never handed this test's work.
@@ -13,9 +14,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import env, llm
+from app import env, graph, llm
 
-from .conftest import DEMO_PHOTO, ROOT, scan
+from .conftest import DEMO_PHOTO, ROOT, checked, scan
+from .test_flows import waiting_line
+from .test_mcp import call, running_app
 
 
 def up(port: int) -> bool:
@@ -28,10 +31,36 @@ def up(port: int) -> bool:
 
 temporal_up = pytest.mark.skipif(not up(7233), reason="Temporal is not running (docker compose up -d)")
 gateway_up = pytest.mark.skipif(not (up(4000) and up(3100)), reason="LiteLLM and Langfuse are not running")
+neo4j_up = pytest.mark.skipif(not up(7687), reason="Neo4j is not running")
+
+
+def dotenv(name: str) -> str:
+    """One value from this machine's .env (never printed)."""
+    for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{name}="):
+            return line.split("=", 1)[1].strip()
+    return ""
 
 
 @pytest.fixture
-def live(tmp_path, monkeypatch):
+def live_graph(monkeypatch):
+    """The real Neo4j for the app under test. Ask for it before `live`."""
+    monkeypatch.setenv("NEO4J_URI", "bolt://localhost:7687")
+    monkeypatch.setenv("NEO4J_USER", "neo4j")
+    monkeypatch.setenv("NEO4J_PASSWORD", dotenv("NEO4J_PASSWORD"))
+    yield
+    graph.forget()
+
+
+def drop_nodes(ids: list[str]) -> None:
+    """Takes a test's own nodes (and their items) out of the graph again."""
+    with graph.driver().session() as session:
+        session.run("""MATCH (n) WHERE n.id IN $ids OPTIONAL MATCH (n)-[:HAS_ITEM]->(i:Item)
+                       DETACH DELETE i, n""", ids=ids).consume()
+
+
+@pytest.fixture
+def live_env(tmp_path, monkeypatch):
     cache = tmp_path / "drafts"
     shutil.copytree(ROOT / "seed" / "drafts", cache)
     monkeypatch.setenv("DB_PATH", str(tmp_path / "poc.db"))
@@ -40,12 +69,44 @@ def live(tmp_path, monkeypatch):
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
     monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "default")  # test runs stay out of the demo namespace
-    monkeypatch.setenv("TEMPORAL_QUEUE_PREFIX", f"test-{uuid.uuid4().hex[:8]}-")
+    prefix = f"test-{uuid.uuid4().hex[:8]}-"
+    monkeypatch.setenv("TEMPORAL_QUEUE_PREFIX", prefix)
     for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "LITELLM_URL", "WORKER_IN_APP"):
         monkeypatch.delenv(name, raising=False)
+    if "NEO4J_PASSWORD" not in os.environ:  # no live_graph asked for
+        monkeypatch.delenv("NEO4J_URI", raising=False)
+    yield
+    import asyncio
+    asyncio.run(drop_endpoints(prefix))
+
+
+@pytest.fixture
+def live(live_env):
     from app.main import app
     with TestClient(app, headers={"X-Caller": "c_1"}) as client:
         yield client
+
+
+async def drop_endpoints(prefix: str) -> None:
+    """Nexus endpoints belong to the whole server: a test takes its own away again."""
+    from temporalio.api.operatorservice.v1 import DeleteNexusEndpointRequest, ListNexusEndpointsRequest
+    from temporalio.client import Client
+    client = await Client.connect("localhost:7233", namespace="default")
+    found = await client.operator_service.list_nexus_endpoints(ListNexusEndpointsRequest(page_size=100))
+    for endpoint in found.endpoints:
+        if endpoint.spec.name.startswith(prefix):
+            await client.operator_service.delete_nexus_endpoint(
+                DeleteNexusEndpointRequest(id=endpoint.id, version=endpoint.version))
+
+
+async def events(workflow_id: str) -> tuple[str, list[str]]:
+    """The workflow's status and the kinds of event in its history."""
+    from temporalio.client import Client
+    client = await Client.connect("localhost:7233", namespace="default")
+    handle = client.get_workflow_handle(workflow_id)
+    described = await handle.describe()
+    kinds = [e.WhichOneof("attributes") async for e in handle.fetch_history_events()]
+    return described.status.name, kinds
 
 
 async def history(workflow_id: str) -> tuple[str, list[str]]:
@@ -108,3 +169,44 @@ def test_a_model_call_goes_through_the_gateway_and_is_traced(monkeypatch, tmp_pa
             return
         time.sleep(1)
     pytest.fail("the call never reached Langfuse")
+
+
+@temporal_up
+@neo4j_up
+def test_a_saved_bill_flows_into_matching_and_the_graph(live_graph, live):
+    import asyncio
+    line, missing = waiting_line()
+    draft = scan(live).json()
+    saved = live.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft)).json()
+    try:
+        assert [m["card_line_id"] for m in saved["matched_card_lines"]] == [line]
+        assert saved["graph"] == "synced"
+        status, steps = asyncio.run(history(f"bill-saved-{saved['id']}"))
+        assert status == "COMPLETED" and steps == ["reconcile.rematch_bill", "graph.sync"]
+        found = graph.query("""MATCH (p:Person {id: 'p_a'})-[:PAID]->(l:CardLine {id: $line})-[:MATCHES]->(b:Bill)
+                               -[:AT]->(s:Shop) WHERE $people IS NULL OR p.id IN $people
+                               RETURN b.id AS bill, b.total_cents AS total, s.key AS shop""",
+                            people=frozenset({"p_a"}), line=line)
+        assert found == [{"bill": saved["id"], "total": 5273, "shop": "walmart"}]
+        closed = graph.query("""MATCH (f:Flag {id: $flag})-[:ON]->(:CardLine)<-[:PAID]-(p:Person)
+                                WHERE $people IS NULL OR p.id IN $people RETURN f.status AS status""",
+                             people=None, flag=missing)
+        assert closed == [{"status": "closed"}]
+    finally:
+        drop_nodes([saved["id"], line, missing])
+
+
+@temporal_up
+def test_an_agent_scan_crosses_the_receipts_nexus_endpoint(live_env):
+    import asyncio
+    import base64
+    photo = base64.b64encode(DEMO_PHOTO.read_bytes()).decode()
+    with running_app() as url:
+        draft = call(url, "c_1", "scan_bill", person_id="p_a", photo_base64=photo).structured_content
+    assert (draft["shop"], draft["total_cents"], draft["bill_date"]) == ("Walmart", 5273, "2026-11-14")
+    status, kinds = asyncio.run(events(f"nexus-scan-{draft['draft_id']}"))
+    assert status == "COMPLETED"
+    assert "nexus_operation_scheduled_event_attributes" in kinds
+    assert "nexus_operation_completed_event_attributes" in kinds
+    status, steps = asyncio.run(history(f"receipts-scan-{draft['draft_id']}"))
+    assert status == "COMPLETED" and steps == ["receipts.read_photo", "receipts.make_draft"]

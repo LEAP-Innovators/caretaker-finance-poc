@@ -4,7 +4,9 @@
 
 On first start the database is created and filled with the seed data (seed/seed.json), so the demo starts the same way
 every time. Delete data/poc.db to start again. Keys and settings come from .env (copy .env.example).
-With TEMPORAL_ADDRESS set, the Temporal worker for every part starts with the app (app/worker.py).
+With TEMPORAL_ADDRESS set, the Temporal worker for every part starts with the app (app/worker.py), and with NEO4J_URI
+set the whole graph is written again (app/graph.py) as a workflow that the app does not wait for.
+Agents use the same parts as MCP tools at /mcp/ (app/mcp_server.py).
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, env, llm, seed_loader, temporal, worker
+from . import db, env, graph, llm, mcp_server, seed_loader, temporal, worker
+from .flows import service as flows
 from .receipts.routes import router as receipts_router
 from .reconcile.routes import router as reconcile_router
 from .summarizer.routes import router as summarizer_router
@@ -31,11 +34,14 @@ async def lifespan(_app):
     seed_loader.load_if_empty()
     stop = asyncio.Event()
     steps = asyncio.create_task(worker.serve(stop)) if worker.in_app() else None
-    yield
+    await flows.sync_graph_at_start()
+    async with mcp_server.mount.running():
+        yield
     stop.set()
     if steps:
         await asyncio.wait_for(steps, 20)
     temporal.forget()
+    graph.forget()
 
 
 app = FastAPI(title="Caretaker Finance PoC", lifespan=lifespan)
@@ -54,7 +60,7 @@ def people():
 @app.get("/health")
 def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
-            "model_gateway": "on" if llm.on() else "off"}
+            "model_gateway": "on" if llm.on() else "off", "graph": "neo4j" if graph.on() else "off"}
 
 
 @app.get("/")
@@ -63,3 +69,4 @@ def index():
 
 
 app.mount("/web", StaticFiles(directory=WEB), name="web")
+app.mount("/mcp", mcp_server.mount, name="mcp")

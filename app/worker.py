@@ -4,7 +4,9 @@ It starts with the app (set WORKER_IN_APP=0 to turn that off) or on its own:
     .venv/Scripts/python -m app.worker
 
 A part joins by adding its steps module to PARTS. Each steps module has TASK_QUEUE, WORKFLOWS and ACTIVITIES
-(receipts/steps.py and receipts/workflows.py are the example). A server that cannot be reached is tried again every 5 seconds.
+(receipts/steps.py and receipts/workflows.py are the example). A part that offers Nexus operations also has NEXUS (its
+handlers) and NEXUS_ENDPOINT; the worker makes the endpoint. A server that cannot be reached is tried again every 5
+seconds.
 """
 from __future__ import annotations
 
@@ -16,15 +18,27 @@ from concurrent.futures import ThreadPoolExecutor
 from temporalio.worker import Worker
 
 from . import db, env, temporal
+from .flows import steps as flows_steps
 from .receipts import steps as receipts_steps
 
-PARTS = [receipts_steps]  # add the reconcile and summarizer steps modules here
+PARTS = [receipts_steps, flows_steps]  # add the reconcile and summarizer steps modules here
 RETRY_SECONDS = 5
 log = logging.getLogger("caretaker.worker")
 
 
 def in_app() -> bool:
     return temporal.on() and os.environ.get("WORKER_IN_APP", "1").strip() != "0"
+
+
+async def endpoints() -> None:
+    """The Nexus endpoint of every part that offers one. One that cannot be made is logged; the worker still runs."""
+    for part in PARTS:
+        if getattr(part, "NEXUS", None):
+            name = temporal.endpoint(part.NEXUS_ENDPOINT)
+            try:
+                await temporal.ensure_endpoint(name, temporal.queue(part.TASK_QUEUE))
+            except Exception as error:
+                log.warning("Nexus endpoint %s not made (%s)", name, type(error).__name__)
 
 
 async def serve(stop: asyncio.Event | None = None) -> None:
@@ -34,8 +48,10 @@ async def serve(stop: asyncio.Event | None = None) -> None:
         while not stop.is_set():
             try:
                 client = await temporal.client()
+                await endpoints()
                 workers = [Worker(client, task_queue=temporal.queue(part.TASK_QUEUE), workflows=part.WORKFLOWS,
-                                  activities=part.ACTIVITIES, activity_executor=steps, max_concurrent_activities=4)
+                                  activities=part.ACTIVITIES, activity_executor=steps, max_concurrent_activities=4,
+                                  nexus_service_handlers=getattr(part, "NEXUS", []))
                            for part in PARTS]
                 running = [asyncio.create_task(w.run()) for w in workers]
                 log.info("Worker running for %s", ", ".join(temporal.queue(p.TASK_QUEUE) for p in PARTS))

@@ -1,5 +1,6 @@
 # LiteLLM: the one door for every model call. The app always asks for "poc-model"; which real model answers is set
 # in .env (UPSTREAM_MODEL, UPSTREAM_API_KEY, UPSTREAM_API_BASE for Azure), so changing it needs no code change.
+# "poc-embed" turns text into vectors (GraphRAG over the fund rules); its model is UPSTREAM_EMBED_MODEL, same key.
 # Every call, good or failed, is traced in Langfuse with the part and the step that made it.
 model_list:
   - model_name: poc-model
@@ -7,6 +8,13 @@ model_list:
       model: os.environ/UPSTREAM_MODEL
       api_key: os.environ/UPSTREAM_API_KEY
       api_base: os.environ/UPSTREAM_API_BASE
+  - model_name: poc-embed
+    litellm_params:
+      model: os.environ/UPSTREAM_EMBED_MODEL
+      api_key: os.environ/UPSTREAM_API_KEY
+      api_base: os.environ/UPSTREAM_API_BASE
+    model_info:
+      mode: embedding
   # A fixed answer from the gateway itself, no provider called: checks the gateway and the Langfuse trace with no key.
   - model_name: poc-check
     litellm_params:
