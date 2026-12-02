@@ -1,0 +1,139 @@
+"""The question loop and its guards, with a scripted model: no network, no keys."""
+import json
+
+import pytest
+
+from app.summarizer import guards
+from app.summarizer.turn import Call, ModelOff, Reply, Tool, answer
+
+BILLS = [{"id": "b_0002", "shop": "Kroger", "bill_date": "2026-11-03", "total_cents": 549},
+         {"id": "b_0006", "shop": "Kroger", "bill_date": "2026-11-12", "total_cents": 329}]
+ran = []
+
+
+def spend_total(person_id, month):
+    ran.append(("spend_total", person_id, month))
+    return {"person_id": person_id, "month": month, "total_cents": 1234567}
+
+
+def list_bills(person_id, shop=None):
+    ran.append(("list_bills", person_id, shop))
+    return {"bills": BILLS}
+
+
+def broken(**_):
+    raise RuntimeError("database gone")
+
+
+OBJECT = {"type": "object", "properties": {}}
+TOOLS = [Tool("spend_total", "Total spent", OBJECT, spend_total), Tool("list_bills", "Bills", OBJECT, list_bills),
+         Tool("broken", "Always fails", OBJECT, broken)]
+
+
+def scripted(*replies):
+    """A model that gives these replies in turn and records what it was shown."""
+    seen = []
+
+    def complete(messages, specs):
+        seen.append((json.loads(json.dumps(messages)), specs))
+        return replies[min(len(seen) - 1, len(replies) - 1)]
+    complete.seen = seen
+    return complete
+
+
+def calls(*pairs):
+    return Reply("", [Call(f"c{n}", name, json.dumps(args)) for n, (name, args) in enumerate(pairs)])
+
+
+@pytest.fixture(autouse=True)
+def fresh():
+    ran.clear()
+
+
+def test_a_figure_comes_from_the_look_up_as_dollars():
+    model = scripted(calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
+                     Reply("Person A spent $12,345.67 in November."))
+    out = answer("How much in November?", TOOLS, person_id="p_a", complete=model)
+    assert out == {"answer": "Person A spent $12,345.67 in November.", "figures": [1234567], "bill_ids": [],
+                   "tools_used": ["spend_total"]}
+    tool_message = model.seen[1][0][-1]
+    assert tool_message["role"] == "tool" and '"total": "$12,345.67"' in tool_message["content"]
+    assert "total_cents" not in tool_message["content"]
+
+
+def test_a_dollar_figure_no_look_up_returned_is_replaced():
+    model = scripted(calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
+                     Reply("Person A spent $12,345.67, about $400 a day."))
+    out = answer("How much?", TOOLS, complete=model)
+    assert out["answer"] == guards.CANT_SEE and out["figures"] == [] and out["bill_ids"] == []
+
+
+def test_a_figure_with_nothing_read_is_replaced():
+    out = answer("How much?", TOOLS, complete=scripted(Reply("About $300.")))
+    assert out == {"answer": guards.CANT_SEE, "figures": [], "bill_ids": [], "tools_used": []}
+
+
+def test_bill_ids_come_from_the_look_ups_and_never_show_in_the_answer():
+    model = scripted(calls(("list_bills", {"person_id": "p_a", "shop": "Kroger"})),
+                     Reply("Two Kroger bills: $5.49 on Nov 3 (b_0002) and $3.29 on Nov 12 (b_9999)."))
+    out = answer("Kroger bills?", TOOLS, complete=model)
+    assert out["bill_ids"] == ["b_0002", "b_0006"]
+    assert "b_0" not in out["answer"] and "b_9999" not in out["answer"]
+    assert out["figures"] == [549, 329]
+
+
+def test_a_made_up_tool_is_never_called_and_counts_as_a_look_up():
+    model = scripted(calls(("delete_bill", {"id": "b_0002"})), Reply("I can't see that yet."))
+    out = answer("Delete it", TOOLS, complete=model)
+    assert ran == [] and out["tools_used"] == []
+    assert model.seen[1][0][-1]["content"] == "This look-up is not available."
+
+
+def test_at_most_four_look_ups_then_no_tools_are_offered():
+    one = ("list_bills", {"person_id": "p_a"})
+    model = scripted(calls(one, one, one), calls(one, one, one), Reply("Done looking."))
+    answer("Everything", TOOLS, complete=model)
+    assert len(ran) == 4
+    assert model.seen[-1][1] is None
+    contents = [m.get("content") for m in model.seen[-1][0]]
+    assert contents.count("No more look-ups in this turn; answer with what you have.") == 2
+
+
+def test_bad_inputs_and_failures_read_nothing():
+    model = scripted(calls(("spend_total", {"nope": 1}), ("broken", {})),
+                     Reply("Person A spent $12,345.67."))
+    out = answer("How much?", TOOLS, complete=model)
+    assert out["answer"] == guards.CANT_SEE and out["tools_used"] == []
+    tool_texts = [m["content"] for m in model.seen[1][0] if m["role"] == "tool"]
+    assert tool_texts == ["The look-up could not read its inputs. Try again with the listed fields.",
+                          "That look-up failed."]
+
+
+def test_a_claimed_change_is_replaced():
+    model = scripted(calls(("list_bills", {"person_id": "p_a"})), Reply("I've matched the Kroger bill for you."))
+    assert answer("Match it", TOOLS, complete=model)["answer"] == guards.NO_CHANGE
+
+
+def test_model_off():
+    def off(messages, specs):
+        raise ModelOff()
+    assert answer("Hi", TOOLS, complete=off)["answer"].startswith("The question helper is not switched on")
+
+
+def test_no_model_set_means_off(monkeypatch):
+    monkeypatch.delenv("MODEL", raising=False)
+    assert answer("Hi", TOOLS)["answer"].startswith("The question helper is not switched on")
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("Bill b_ab12cd34ef from Walmart.", "Bill from Walmart."),
+    ("Card 4111111111111111 was used.", "Card was used."),
+    ("I used spend_total to check.", "I used to check."),
+    ("Person p_a spent $5.49.", "Person spent $5.49."),
+])
+def test_plain_hides_ids_numbers_and_tool_names(text, shown):
+    assert guards.plain(text, ("spend_total",)) == shown
+
+
+def test_dollars_in():
+    assert guards.dollars_in("$1,204.50, $3 and $ 0.99 but not 4.50") == [120450, 300, 99]

@@ -10,6 +10,10 @@ A finance bot over the bills caretakers upload for the people they look after. T
 
 The spec (what each part builds, the shared contract, rubrics and evals) is the Caretaker Finance Bot PoC Spec.
 
+Reconciliation and Summarizer start with their rules already in place and tested (`tests/reconcile`,
+`tests/summarizer`): the statement reader, matcher and unusual-amount check, and the question loop with its answer
+guards. What is left for each is listed at the top of its `routes.py`.
+
 ## Run it
 
 Python 3.12 or newer.
