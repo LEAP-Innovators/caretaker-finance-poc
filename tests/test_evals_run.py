@@ -6,3 +6,14 @@ def test_offline_evals_pass_every_must():
     lines = []
     assert run.main([], out=lines.append) == 0, "\n".join(lines)
     assert lines[-1] == "all Musts pass"
+
+
+def test_the_key_scan_fires_on_keys_and_not_on_settings():
+    # Samples are built from parts so this file never holds one whole.
+    value = "hunter" + "2hunter2"
+    caught = [f"POSTGRES_PASSWORD: {value}", f"LITELLM_KEY={value}", f"UPSTREAM_API_KEY = {value}",
+              f"LANGFUSE_INIT_PROJECT_SECRET_KEY: {value}", "sk-" + "a1b2c3d4" * 3, "0f" * 16]
+    fine = ["POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts.local_env}", "LITELLM_KEY=", "UPSTREAM_API_KEY=",
+            "api_key: no-key-needed", 'LANGFUSE_SECRET_KEY"]', "MODEL=poc-model"]
+    assert all(run.SECRET.search(line) for line in caught), [l for l in caught if not run.SECRET.search(l)]
+    assert not any(run.SECRET.search(line) for line in fine), [l for l in fine if run.SECRET.search(l)]

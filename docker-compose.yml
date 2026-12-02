@@ -1,0 +1,162 @@
+# The platform the PoC runs on, all on this machine:
+#   Temporal    workflows for every part            server localhost:7233, UI http://localhost:8233
+#   LiteLLM     the one gateway for model calls     http://localhost:4000
+#   Langfuse    a trace of every model call         http://localhost:3100
+#
+# First time:  .venv\Scripts\python -m scripts.local_env     (writes the local passwords into .env)
+# Then:        docker compose up -d
+# Secrets come only from .env, which git ignores. Ports other than the three above stay inside Docker.
+name: caretaker-poc
+
+x-langfuse-env: &langfuse-env
+  NEXTAUTH_URL: http://localhost:3100
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?run scripts.local_env}@postgres:5432/postgres
+  SALT: ${LANGFUSE_SALT:?run scripts.local_env}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?run scripts.local_env}
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run scripts.local_env}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_PASSWORD:?run scripts.local_env}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_PASSWORD:?run scripts.local_env}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${REDIS_PASSWORD:?run scripts.local_env}
+
+x-langfuse-needs: &langfuse-needs
+  postgres: {condition: service_healthy}
+  minio: {condition: service_healthy}
+  redis: {condition: service_healthy}
+  clickhouse: {condition: service_healthy}
+
+services:
+  temporal:
+    image: temporalio/temporal:1.10.1
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--ui-ip", "0.0.0.0", "--db-filename", "/data/temporal.db",
+              "--namespace", "caretaker-poc"]
+    restart: unless-stopped
+    user: "0:0"
+    ports: ["127.0.0.1:7233:7233", "127.0.0.1:8233:8233"]
+    volumes: [temporal_data:/data]
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    restart: unless-stopped
+    depends_on: [langfuse-web]
+    ports: ["127.0.0.1:4000:4000"]
+    volumes: [./platform/litellm.yaml:/app/config.yaml:ro]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_KEY:?run scripts.local_env}
+      UPSTREAM_MODEL: ${UPSTREAM_MODEL:-}
+      UPSTREAM_API_KEY: ${UPSTREAM_API_KEY:-}
+      UPSTREAM_API_BASE: ${UPSTREAM_API_BASE:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?run scripts.local_env}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?run scripts.local_env}
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LITELLM_TELEMETRY: "False"
+
+  langfuse-web:
+    image: docker.langfuse.com/langfuse/langfuse:4
+    restart: unless-stopped
+    depends_on: *langfuse-needs
+    ports: ["127.0.0.1:3100:3000"]
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?run scripts.local_env}
+      LANGFUSE_INIT_ORG_ID: caretaker-poc
+      LANGFUSE_INIT_ORG_NAME: Caretaker Finance PoC
+      LANGFUSE_INIT_PROJECT_ID: caretaker-poc
+      LANGFUSE_INIT_PROJECT_NAME: Caretaker Finance PoC
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?run scripts.local_env}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?run scripts.local_env}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_LOGIN_EMAIL:-admin@caretaker.local}
+      LANGFUSE_INIT_USER_NAME: PoC admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_LOGIN_PASSWORD:?run scripts.local_env}
+      LANGFUSE_DISABLE_SIGNUP_ONBOARDING: "true"
+      AUTH_DISABLE_SIGNUP: "true"
+
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4
+    restart: unless-stopped
+    depends_on: *langfuse-needs
+    environment: *langfuse-env
+
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run scripts.local_env}
+    volumes: [clickhouse_data:/var/lib/clickhouse, clickhouse_logs:/var/log/clickhouse-server]
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?run scripts.local_env}
+    volumes: [minio_data:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: docker.io/redis:7
+    restart: unless-stopped
+    command: ["--requirepass", "${REDIS_PASSWORD:?run scripts.local_env}", "--maxmemory-policy", "noeviction"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+
+  postgres:
+    image: docker.io/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts.local_env}
+      POSTGRES_DB: postgres
+      TZ: UTC
+      PGTZ: UTC
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  temporal_data:
+  postgres_data:
+  clickhouse_data:
+  clickhouse_logs:
+  minio_data:
+  redis_data:

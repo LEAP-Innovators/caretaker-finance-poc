@@ -17,10 +17,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("PHOTO_DIR", str(tmp_path / "photos"))
     monkeypatch.setenv("DRAFT_CACHE", str(cache))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))  # a developer's own .env never reaches the tests
-    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED"):
+    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
+                 "TEMPORAL_ADDRESS"):
         monkeypatch.delenv(name, raising=False)
     from app.main import app
-    with TestClient(app) as test_client:
+    with TestClient(app, headers={"X-Caller": "s_1"}) as test_client:  # an admin; tests/test_access.py covers roles
         yield test_client
 
 

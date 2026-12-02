@@ -92,7 +92,9 @@ def e4_reader_regressions() -> tuple[bool, str]:
     return ok, lines[-1]
 
 
-SECRET = re.compile(r"(AZURE_DI_KEY|MODEL_API_KEY)\s*=\s*\S{8,}|sk-[A-Za-z0-9]{20,}|(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])")
+SECRET = re.compile(r"\b(AZURE_DI_KEY|LITELLM_KEY|[A-Z_]*(?:API_KEY|SECRET_KEY|PASSWORD|_SECRET|_SALT|ENCRYPTION_KEY))"
+                    r"[\"']?[ \t]*[=:][ \t]*(?![$\"'{])\S{8,}"
+                    r"|sk-[A-Za-z0-9]{20,}|(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])")
 SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts"}
 
 
@@ -108,7 +110,7 @@ def e13_repo_scan() -> tuple[bool, str]:
         relative = path.relative_to(ROOT).as_posix()
         if path.suffix.lower() in {".jpg", ".jpeg", ".png"} and not relative.startswith("seed/photos/"):
             problems.append(f"photo outside seed/photos: {relative}")
-        if path.suffix in {".py", ".json", ".md", ".txt", ".csv", ".html", ".js", ".css", ".example", ".ini", ".sql"}:
+        if path.suffix in {".py", ".json", ".md", ".txt", ".csv", ".html", ".js", ".css", ".example", ".ini", ".sql", ".yml", ".yaml", ".toml", ".cfg"}:
             if SECRET.search(path.read_text(encoding="utf-8", errors="ignore")):
                 problems.append(f"possible key in {relative}")
     return not problems, "clean" if not problems else "; ".join(problems[:5])

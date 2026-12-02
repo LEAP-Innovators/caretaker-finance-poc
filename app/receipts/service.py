@@ -59,17 +59,59 @@ def read_photo(photo: bytes, reader=None) -> tuple[bytes, dict]:
     return image, result
 
 
+READER_DOWN = {"receipt_reader_unavailable", "reader_off"}
+UPLOAD_KEY = re.compile(r"[0-9a-f]{64}")
+
+
+def check_person(person_id: str) -> dict:
+    with db.session() as conn:
+        return person(conn, person_id)
+
+
+def keep_upload(photo: bytes) -> str:
+    """Keeps the photo as sent, under its hash, for the scan workflow's steps. Returns the key."""
+    key = hashlib.sha256(photo).hexdigest()
+    folder = db.photo_dir() / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not (folder / key).exists():
+        (folder / key).write_bytes(photo)
+    return key
+
+
+def upload(key: str) -> bytes:
+    if not isinstance(key, str) or not UPLOAD_KEY.fullmatch(key):
+        raise Refused("upload_not_found", 404)
+    try:
+        return (db.photo_dir() / "uploads" / key).read_bytes()
+    except FileNotFoundError:
+        raise Refused("upload_not_found", 404) from None
+
+
+def read_upload(key: str, reader=None) -> None:
+    """Step 1 of a scan: the reader's answer for this photo, from the cache or the reader, saved by photo hash."""
+    read_photo(upload(key), reader)
+
+
+def scan_upload(key: str, person_id: str, draft_id: str, reader=None) -> dict:
+    """Step 2 of a scan: the draft. Safe to run again: a draft already made under this id is returned as it is."""
+    with db.session() as conn:
+        made = conn.execute("select body from drafts where id = ?", (draft_id,)).fetchone()
+    if made:
+        return json.loads(made["body"])
+    return scan(upload(key), person_id, reader, draft_id=draft_id)
+
+
 NAMES = {"merchant": "shop", "date": "bill_date", "total_cents": "total_cents", "tax_cents": "tax_cents",
          "currency": "currency"}
 
 
-def scan(photo: bytes, person_id: str, reader=None) -> dict:
+def scan(photo: bytes, person_id: str, reader=None, draft_id: str | None = None) -> dict:
     with db.session() as conn:
         person(conn, person_id)
     image, result = read_photo(photo, reader)
     read = reading.draft_fields(result)
     fields = read["fields"]
-    draft_id = db.new_id("d")
+    draft_id = draft_id or db.new_id("d")
     photo_key = draft_id
     reading.LocalImages(db.photo_dir()).put(photo_key, reading.private_image(image, result))
     with db.session() as conn:
@@ -168,7 +210,25 @@ def save(draft_id: str, body: dict) -> dict:
 MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 
-def bills(person_id: str | None = None, month: str | None = None, category: str | None = None) -> list[dict]:
+def draft_person(draft_id: str) -> str:
+    with db.session() as conn:
+        row = conn.execute("select person_id from drafts where id = ?", (draft_id,)).fetchone()
+    if not row:
+        raise Refused("draft_not_found", 404)
+    return row["person_id"]
+
+
+def bill_person(bill_id: str) -> str:
+    with db.session() as conn:
+        row = conn.execute("select person_id from bills where id = ?", (bill_id,)).fetchone()
+    if not row:
+        raise Refused("photo_not_found", 404)
+    return row["person_id"]
+
+
+def bills(person_id: str | None = None, month: str | None = None, category: str | None = None,
+          people: frozenset[str] | None = None) -> list[dict]:
+    """Saved bills, newest first. `people`: only these people's bills (None: everyone's)."""
     if month is not None and not MONTH.fullmatch(month):
         raise Refused("invalid_month", 422)
     if category is not None and category not in categories.CATEGORIES:
@@ -177,6 +237,9 @@ def bills(person_id: str | None = None, month: str | None = None, category: str 
     if person_id:
         where.append("b.person_id = ?")
         args.append(person_id)
+    if people is not None:
+        where.append(f"b.person_id in ({', '.join('?' * len(people)) or 'null'})")
+        args.extend(sorted(people))
     if month:
         where.append("substr(b.bill_date, 1, 7) = ?")
         args.append(month)

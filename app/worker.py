@@ -1,0 +1,68 @@
+"""The Temporal worker: runs the steps of every part's workflows.
+
+It starts with the app (set WORKER_IN_APP=0 to turn that off) or on its own:
+    .venv/Scripts/python -m app.worker
+
+A part joins by adding its steps module to PARTS. Each steps module has TASK_QUEUE, WORKFLOWS and ACTIVITIES
+(receipts/steps.py and receipts/workflows.py are the example). A server that cannot be reached is tried again every 5 seconds.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from concurrent.futures import ThreadPoolExecutor
+
+from temporalio.worker import Worker
+
+from . import db, env, temporal
+from .receipts import steps as receipts_steps
+
+PARTS = [receipts_steps]  # add the reconcile and summarizer steps modules here
+RETRY_SECONDS = 5
+log = logging.getLogger("caretaker.worker")
+
+
+def in_app() -> bool:
+    return temporal.on() and os.environ.get("WORKER_IN_APP", "1").strip() != "0"
+
+
+async def serve(stop: asyncio.Event | None = None) -> None:
+    """Runs one worker per part until `stop` is set (or forever)."""
+    stop = stop or asyncio.Event()
+    with ThreadPoolExecutor(max_workers=8) as steps:
+        while not stop.is_set():
+            try:
+                client = await temporal.client()
+                workers = [Worker(client, task_queue=temporal.queue(part.TASK_QUEUE), workflows=part.WORKFLOWS,
+                                  activities=part.ACTIVITIES, activity_executor=steps, max_concurrent_activities=4)
+                           for part in PARTS]
+                running = [asyncio.create_task(w.run()) for w in workers]
+                log.info("Worker running for %s", ", ".join(temporal.queue(p.TASK_QUEUE) for p in PARTS))
+                stopped = asyncio.create_task(stop.wait())
+                await asyncio.wait([stopped, *running], return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.gather(*(w.shutdown() for w in workers), return_exceptions=True)
+                stopped.cancel()
+            except temporal.Refused:
+                log.warning("Temporal server not reachable; trying again in %s seconds", RETRY_SECONDS)
+            except Exception as error:  # a worker that fails is started again
+                log.warning("Worker stopped (%s); starting again in %s seconds", type(error).__name__, RETRY_SECONDS)
+                temporal.forget()
+            if not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), RETRY_SECONDS)
+                except asyncio.TimeoutError:
+                    pass
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    env.load()
+    if not temporal.on():
+        raise SystemExit("Set TEMPORAL_ADDRESS in .env (run scripts.local_env), then start docker compose.")
+    db.init()
+    asyncio.run(serve())
+
+
+if __name__ == "__main__":
+    main()

@@ -5,6 +5,14 @@ To build here:
 Read only from the database (app.db.session()); write only to chats. Numbers come from the query tools, never from
 the model.
 
+How it runs (copy app/receipts: workflows.py, steps.py, routes.py):
+    workflows.py   AnswerQuestion(chat_id, question, person_id): one step summarizer.answer, called by name
+    steps.py       the step calls turn.answer(...); the model call goes through LiteLLM and shows in Langfuse as
+                   summarizer.answer. Add the module to app/worker.py PARTS
+    routes.py      temporal.run(...) with workflow id chat-<chat id>; Depends(access.require("summarizer:ask")) and
+                   caller.check_person(person_id); look-ups only over caller.people (None means everyone)
+    Fund rules     GraphRAG and PageIndex over seed/fund_rules.pdf, as their own steps, also through LiteLLM
+
 Ready to use (tested in tests/summarizer):
     turn.answer(question, tools, person_id=...)   the question loop: at most 4 look-ups, guarded answer, payload above
     turn.Tool(name, description, parameters, fn)  one look-up; return amounts in keys ending _cents

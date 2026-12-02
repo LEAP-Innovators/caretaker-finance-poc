@@ -1,0 +1,42 @@
+{
+  "roles": {
+    "caretaker": {
+      "name": "Caretaker",
+      "people": "own",
+      "permissions": [
+        "receipts:read",
+        "receipts:write",
+        "reconcile:read",
+        "reconcile:write",
+        "summarizer:ask"
+      ]
+    },
+    "fund_officer": {
+      "name": "Fund officer",
+      "people": "all",
+      "permissions": [
+        "receipts:read",
+        "reconcile:read",
+        "summarizer:ask"
+      ]
+    },
+    "admin": {
+      "name": "Admin",
+      "people": "all",
+      "permissions": [
+        "receipts:read",
+        "receipts:write",
+        "reconcile:read",
+        "reconcile:write",
+        "summarizer:ask"
+      ]
+    }
+  },
+  "callers": {
+    "c_1": "caretaker",
+    "c_2": "caretaker",
+    "c_3": "caretaker",
+    "o_1": "fund_officer",
+    "s_1": "admin"
+  }
+}

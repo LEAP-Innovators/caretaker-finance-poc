@@ -1,0 +1,28 @@
+# LiteLLM: the one door for every model call. The app always asks for "poc-model"; which real model answers is set
+# in .env (UPSTREAM_MODEL, UPSTREAM_API_KEY, UPSTREAM_API_BASE for Azure), so changing it needs no code change.
+# Every call, good or failed, is traced in Langfuse with the part and the step that made it.
+model_list:
+  - model_name: poc-model
+    litellm_params:
+      model: os.environ/UPSTREAM_MODEL
+      api_key: os.environ/UPSTREAM_API_KEY
+      api_base: os.environ/UPSTREAM_API_BASE
+  # A fixed answer from the gateway itself, no provider called: checks the gateway and the Langfuse trace with no key.
+  - model_name: poc-check
+    litellm_params:
+      model: openai/poc-check
+      api_key: no-key-needed
+      mock_response: "groceries"
+
+litellm_settings:
+  success_callback: ["langfuse"]
+  failure_callback: ["langfuse"]
+  drop_params: true
+  request_timeout: 60
+  num_retries: 0          # a model that fails is left to a person at once; Temporal retries whole steps
+
+router_settings:
+  num_retries: 0
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

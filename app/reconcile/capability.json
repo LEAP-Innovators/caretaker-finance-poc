@@ -1,0 +1,18 @@
+{
+  "id": "reconcile",
+  "name": "Reconciliation",
+  "summary": "Card statements matched to saved bills; flags for a person.",
+  "owner": "Tanuj",
+  "permissions": [
+    {
+      "key": "reconcile:read",
+      "name": "View",
+      "description": "See statements, matches and open flags."
+    },
+    {
+      "key": "reconcile:write",
+      "name": "Upload and choose",
+      "description": "Upload a card statement and pick the bill for a flag."
+    }
+  ]
+}

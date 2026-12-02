@@ -8,16 +8,16 @@ Bill ids and tools used come from the look-ups that actually returned, never fro
     tool = Tool("spend_total", "Total spent for a person in a month", {"type": "object", "properties": {...}}, fn)
     answer("How much went on groceries in November?", [tool, ...], person_id="p_a")
 
-`complete(messages, specs)` asks the model and returns a Reply. The default uses LiteLLM with MODEL and
-MODEL_API_KEY; tests pass their own.
+`complete(messages, specs)` asks the model and returns a Reply. The default goes through the LiteLLM gateway
+(app/llm.py); tests pass their own.
 """
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .. import llm
 from .guards import CANT_SEE, RULES, guard
 
 MAX_LOOKUPS = 4
@@ -49,26 +49,12 @@ class Reply:
     calls: list[Call] = field(default_factory=list)
 
 
-class ModelOff(Exception):
-    pass
-
-
-def litellm_complete(messages: list[dict], specs: list[dict] | None) -> Reply:
-    model = os.environ.get("MODEL", "").strip()
-    if not model:
-        raise ModelOff()
-    try:
-        import litellm
-    except ImportError:
-        raise ModelOff() from None
-    try:
-        reply = litellm.completion(model=model, api_key=os.environ.get("MODEL_API_KEY") or None, messages=messages,
-                                   tools=specs or None, temperature=0, timeout=30)
-    except Exception:
-        raise ModelOff() from None
-    message = reply.choices[0].message
-    calls = [Call(c.id, c.function.name, c.function.arguments or "{}") for c in (message.tool_calls or [])]
-    return Reply(message.content or "", calls)
+def gateway_complete(messages: list[dict], specs: list[dict] | None) -> Reply:
+    """Asks the model through the LiteLLM gateway (app/llm.py); traced in Langfuse as summarizer.answer."""
+    message = llm.chat(messages, purpose="summarizer.answer", tools=specs)
+    calls = [Call(c["id"], c["function"]["name"], c["function"].get("arguments") or "{}")
+             for c in (message.get("tool_calls") or [])]
+    return Reply(message.get("content") or "", calls)
 
 
 def shown(value: Any, cents: set[int], bill_ids: list[str]) -> Any:
@@ -95,7 +81,7 @@ def context(person_id: str | None, today: str | None) -> str:
 
 
 def answer(question: str, tools: list[Tool], *, person_id: str | None = None, today: str | None = None,
-           complete: Callable[[list[dict], list[dict] | None], Reply] = litellm_complete,
+           complete: Callable[[list[dict], list[dict] | None], Reply] = gateway_complete,
            max_lookups: int = MAX_LOOKUPS) -> dict:
     by_name = {t.name: t for t in tools}
     messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today)},
@@ -121,7 +107,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
-    except ModelOff:
+    except llm.ModelOff:
         return {"answer": NOT_ON, "figures": [], "bill_ids": [], "tools_used": []}
     text, figures = guard(reply.text, read_any=bool(used), known_cents=cents, tool_names=tuple(by_name))
     if text.startswith(CANT_SEE):

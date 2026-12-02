@@ -1,0 +1,18 @@
+{
+  "id": "receipts",
+  "name": "Receipt Scanning",
+  "summary": "Photo of a bill in, checked bill saved.",
+  "owner": "Pushkar",
+  "permissions": [
+    {
+      "key": "receipts:read",
+      "name": "View",
+      "description": "See saved bills and their items."
+    },
+    {
+      "key": "receipts:write",
+      "name": "Scan and save",
+      "description": "Scan a bill photo and save the checked bill."
+    }
+  ]
+}

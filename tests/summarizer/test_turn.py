@@ -4,7 +4,8 @@ import json
 import pytest
 
 from app.summarizer import guards
-from app.summarizer.turn import Call, ModelOff, Reply, Tool, answer
+from app.llm import ModelOff
+from app.summarizer.turn import Call, Reply, Tool, answer
 
 BILLS = [{"id": "b_0002", "shop": "Kroger", "bill_date": "2026-11-03", "total_cents": 549},
          {"id": "b_0006", "shop": "Kroger", "bill_date": "2026-11-12", "total_cents": 329}]
@@ -120,8 +121,8 @@ def test_model_off():
     assert answer("Hi", TOOLS, complete=off)["answer"].startswith("The question helper is not switched on")
 
 
-def test_no_model_set_means_off(monkeypatch):
-    monkeypatch.delenv("MODEL", raising=False)
+def test_no_gateway_set_means_off(monkeypatch):
+    monkeypatch.delenv("LITELLM_URL", raising=False)
     assert answer("Hi", TOOLS)["answer"].startswith("The question helper is not switched on")
 
 

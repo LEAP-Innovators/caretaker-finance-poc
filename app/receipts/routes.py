@@ -1,15 +1,17 @@
-"""Receipt Scanning endpoints (spec section 4)."""
+"""Receipt Scanning endpoints (spec section 4). Scanning runs as the ScanBill workflow on Temporal (workflows.py)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
+from .. import access, db, temporal
 from . import categories, reading, service
+from .workflows import TASK_QUEUE, ScanBill, ScanRequest
 
 router = APIRouter(tags=["receipts"])
-
-READER_DOWN = {"receipt_reader_unavailable", "reader_off"}
+READ = access.require("receipts:read")
+WRITE = access.require("receipts:write")
 
 
 def refused(reason: str, status: int):
@@ -18,39 +20,51 @@ def refused(reason: str, status: int):
 
 @router.get("/receipts/categories")
 def category_list():
+    """The fixed category names: not private, and the page needs them before it knows who is using it."""
     return list(categories.CATEGORIES)
 
 
 @router.post("/receipts/scan")
-async def scan(photo: UploadFile = File(...), person_id: str = Form(...)):
+async def scan(photo: UploadFile = File(...), person_id: str = Form(...), caller: access.Caller = Depends(WRITE)):
     data = await photo.read(reading.MAX_IMAGE_BYTES + 1)
     try:
-        return await run_in_threadpool(service.scan, data, person_id)
-    except service.Refused as error:
+        await run_in_threadpool(service.check_person, person_id)
+        caller.check_person(person_id)
+        if not temporal.on():  # tests and offline evals only
+            return await run_in_threadpool(service.scan, data, person_id)
+        key = await run_in_threadpool(service.keep_upload, data)
+        draft_id = db.new_id("d")
+        return await temporal.run(ScanBill.run, ScanRequest(key, person_id, draft_id),
+                                  workflow_id=f"receipts-scan-{draft_id}", task_queue=temporal.queue(TASK_QUEUE))
+    except (service.Refused, temporal.Refused) as error:
         refused(error.reason, error.status)
     except reading.ScanFailure as failure:
-        refused(failure.reason, 503 if failure.reason in READER_DOWN else 400)
+        refused(failure.reason, 503 if failure.reason in service.READER_DOWN else 400)
 
 
 @router.post("/receipts/{draft_id}/save")
-def save(draft_id: str, body: dict = Body(...)):
+def save(draft_id: str, body: dict = Body(...), caller: access.Caller = Depends(WRITE)):
     try:
+        caller.check_person(service.draft_person(draft_id))
         return service.save(draft_id, body)
     except service.Refused as error:
         refused(error.reason, error.status)
 
 
 @router.get("/bills")
-def bills(person_id: str | None = None, month: str | None = Query(None), category: str | None = None):
+def bills(person_id: str | None = None, month: str | None = Query(None), category: str | None = None,
+          caller: access.Caller = Depends(READ)):
+    caller.check_person(person_id)
     try:
-        return service.bills(person_id, month, category)
+        return service.bills(person_id, month, category, people=caller.people)
     except service.Refused as error:
         refused(error.reason, error.status)
 
 
 @router.get("/bills/{bill_id}/photo")
-def photo(bill_id: str):
+def photo(bill_id: str, caller: access.Caller = Depends(READ)):
     try:
+        caller.check_person(service.bill_person(bill_id))
         return Response(service.photo(bill_id), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     except service.Refused as error:
         refused(error.reason, error.status)

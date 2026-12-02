@@ -7,8 +7,12 @@
   const root = document.documentElement;
   let people = [];
 
+  // No sign-in in the PoC: the API is called as the picked person's caretaker (see app/access.py).
   async function api(path, options = {}) {
-    const response = await fetch(path, options);
+    const caller = people.find((p) => p.id === picker.value)?.caretaker_id;
+    const headers = new Headers(options.headers);
+    if (caller) headers.set("X-Caller", caller);
+    const response = await fetch(path, { ...options, headers });
     const body = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
     if (!response.ok) {
       const error = new Error(body?.detail ?? `HTTP ${response.status}`);

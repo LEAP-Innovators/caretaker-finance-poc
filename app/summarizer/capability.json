@@ -1,0 +1,13 @@
+{
+  "id": "summarizer",
+  "name": "Summarizer",
+  "summary": "Questions about spending, answered from the bills.",
+  "owner": "Pranathi",
+  "permissions": [
+    {
+      "key": "summarizer:ask",
+      "name": "Ask",
+      "description": "Ask questions about spending for the people one may see."
+    }
+  ]
+}
