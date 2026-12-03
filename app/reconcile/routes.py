@@ -29,6 +29,119 @@ Already joined up with the other parts:
     Graph and MCP                      card lines, matches and flags are written into the graph (app/graph.py), and the
                                        MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
-from fastapi import APIRouter
+import hashlib
+import json
+from pathlib import PureWindowsPath
+
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+from .. import access, db, temporal
+from ..receipts.service import check_person, Refused as ReceiptRefused
+from . import matching, statements, steps
+from .workflows import ReconcileStatement, StatementRequest, TASK_QUEUE
 
 router = APIRouter(tags=["reconcile"])
+READ = access.require("reconcile:read")
+WRITE = access.require("reconcile:write")
+
+
+@router.post("/reconcile/statements")
+async def import_statement(file: UploadFile, person_id: str = Form(...), month: str = Form(...),
+                           caller: access.Caller = Depends(WRITE)):
+    caller.check_person(person_id)
+    try:
+        await run_in_threadpool(check_person, person_id)
+        raw = await file.read(statements.MAX_BYTES + 1)
+        if len(raw) > statements.MAX_BYTES:
+            raise statements.Refused("statement_too_large")
+        rows = statements.read(raw.decode("utf-8-sig"), month)
+        # Reimporting the same normalized statement must not create another set of card lines.
+        digest = hashlib.sha256(json.dumps([person_id, month, rows], sort_keys=True).encode()).hexdigest()
+        request = StatementRequest(f"s_{digest}", person_id, month,
+                                   statements.covered(PureWindowsPath(file.filename or "statement.csv").name), rows)
+        if temporal.on():
+            # Unique workflow execution, stable ledger import ID.
+            return await temporal.run(ReconcileStatement.run, request,
+                                      workflow_id=f"reconcile-{db.new_id('run')}",
+                                      task_queue=temporal.queue(TASK_QUEUE))
+        for step in (steps.read_lines, steps.match, steps.check_unusual):
+            await run_in_threadpool(step, request)
+        return await run_in_threadpool(steps.finish, request)
+    except UnicodeError:
+        raise HTTPException(422, "invalid_statement_format") from None
+    except (statements.Refused, ReceiptRefused, temporal.Refused) as error:
+        raise HTTPException(error.status, error.reason) from None
+
+
+@router.get("/reconcile/flags")
+def flags(person_id: str, caller: access.Caller = Depends(READ)):
+    caller.check_person(person_id)
+    with db.session() as conn:
+        return steps.list_flags(conn, person_id)
+
+
+class Choice(BaseModel):
+    bill_id: str
+
+
+@router.post("/reconcile/flags/{flag_id}/choose")
+def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE)):
+    with db.session() as conn:
+        conn.execute("begin immediate")
+        line = conn.execute("""select l.*, f.status, f.kind from flags f
+            join card_lines l on l.id=f.card_line_id where f.id=?""", (flag_id,)).fetchone()
+        if not line:
+            raise HTTPException(404, "flag_not_found")
+        caller.check_person(line["person_id"])
+        if line["status"] != "open" or line["kind"] != "choose_match" or conn.execute(
+                "select 1 from matches where card_line_id=?", (line["id"],)).fetchone():
+            raise HTTPException(409, "flag_no_longer_open")
+        eligible = matching.candidates(line, steps.free_bills(conn, line["person_id"]))
+        if not any(row["id"] == choice.bill_id for row in eligible):
+            raise HTTPException(409, "bill_not_eligible")
+        match_id = db.new_id("m")
+        conn.execute("insert into matches values (?,?,?,?,?)",
+                     (match_id, choice.bill_id, line["id"], "person", db.now()))
+        conn.execute("update flags set status='closed' where card_line_id=? and kind='choose_match'", (line["id"],))
+    return {"match_id": match_id, "bill_id": choice.bill_id, "card_line_id": line["id"],
+            "graph": steps.sync_person(line["person_id"])}
+
+@router.get("/reconcile/workspace")
+def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ)):
+    from pathlib import Path
+    from .. import graph
+
+    caller.check_person(person_id)
+    with db.session() as conn:
+        counts = conn.execute("""select count(*) as lines, count(m.id) as matched
+            from card_lines l left join matches m on m.card_line_id=l.id
+            where l.person_id=? and substr(l.line_date,1,7)=?""", (person_id, month)).fetchone()
+        flags = [f for f in steps.list_flags(conn, person_id)
+                 if (f["line_date"] or f["bill_date"] or "").startswith(month + "-")]
+    links = []
+    graph_state = "off"
+    if graph.on():
+        try:
+            links = graph.query("""MATCH (p:Person {id:$person})-[:PAID]->(l:CardLine)-[:MATCHES]->(b:Bill)
+                WHERE ($people IS NULL OR p.id IN $people) AND l.date STARTS WITH $month
+                RETURN l.date AS date, b.shop AS shop, b.id AS bill_id, b.date AS bill_date,
+                       l.amount_cents AS amount_cents ORDER BY date, bill_id""",
+                people=caller.people, person=person_id, month=month)
+            graph_state = "available"
+        except graph.GraphOff:
+            graph_state = "unavailable"
+    source = Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf"
+    index = json.loads(source.with_suffix(".index.json").read_text(encoding="utf-8"))
+    pages = index["pages"] if index["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest() else []
+    return {**counts, "flags": flags, "links": links, "graph": graph_state,
+            "workflow": "Temporal" if temporal.on() else "Local", "rules": pages}
+
+
+@router.get("/reconcile/fund-rules.pdf")
+def fund_rules(caller: access.Caller = Depends(READ)):
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    return FileResponse(Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf",
+                        media_type="application/pdf")

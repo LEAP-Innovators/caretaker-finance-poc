@@ -56,6 +56,7 @@ def driver():
                                        auth=(os.environ.get("NEO4J_USER", "neo4j").strip() or "neo4j",
                                              os.environ.get("NEO4J_PASSWORD", "")),
                                        connection_timeout=5, max_transaction_retry_time=10,
+                                       liveness_check_timeout=0,
                                        notifications_min_severity="OFF")
     return _driver
 

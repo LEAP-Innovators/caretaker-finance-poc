@@ -491,3 +491,24 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+
+.recon {display:grid;gap:24px;padding-bottom:32px}
+.recon-stats {display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.recon-metric,.recon-review,.recon-import,.recon-evidence {border:1px solid var(--border);border-radius:16px;background:var(--surface)}
+.recon-metric {padding:18px 24px;display:grid;gap:7px;color:var(--text-secondary);font-size:.85rem}
+.recon-metric strong {font-size:2.25rem;line-height:1.15;color:var(--text-primary);letter-spacing:-.05em}
+.recon-metric.matched {background:var(--accent-surface)} .recon-metric.matched strong {color:var(--positive)}
+.recon-metric.flagged {background:var(--warm-surface)} .recon-metric.flagged strong {color:var(--warning-text)}
+.recon-layout {display:grid;grid-template-columns:minmax(0,2fr) minmax(255px,1fr);gap:20px;align-items:start}
+.recon-side,.recon-import,.recon-evidence {display:grid;gap:16px}
+.recon-import,.recon-evidence,.recon-head {padding:20px}.recon-head,.recon-option {display:flex;align-items:center;gap:12px}
+.recon-import input {width:100%;min-width:0;font:inherit}.recon-import input::file-selector-button {border:0;border-radius:8px;padding:9px;background:var(--surface-raised);color:var(--text-primary);margin-right:8px}
+.recon-import p:empty {display:none}.recon-row {border-top:1px solid var(--border)}
+.recon-summary {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto auto 12px;gap:12px;padding:16px 20px;cursor:pointer}
+.recon-summary::-webkit-details-marker {display:none}.recon-summary:hover,.recon-row[open]>.recon-summary {background:var(--surface-sunken)}
+.recon-label {display:grid;gap:4px;overflow-wrap:anywhere}.recon-label small {font-variant-numeric:tabular-nums}
+.recon-chevron {color:var(--positive)}.recon-body {padding:16px 20px;display:grid;gap:12px}.recon-body p {line-height:1.5}.recon-body>.btn {justify-self:start}
+.recon-option {flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px}.recon-option span {flex:1;min-width:130px}
+.recon-resource {border-top:1px solid var(--border);padding-top:12px}.recon-resource summary {cursor:pointer;font-weight:600}.rule {font-size:.86rem;margin-top:12px}.rule p {white-space:pre-line;padding:8px 0;line-height:1.55}.recon-queue>p {padding:20px}
+@media(max-width:780px){.recon-layout{grid-template-columns:1fr}.recon-summary{gap:6px;padding:14px}.recon-metric{padding:12px}.recon-stats{gap:6px}.recon-summary .badge{white-space:normal}.recon-import{order:0}}

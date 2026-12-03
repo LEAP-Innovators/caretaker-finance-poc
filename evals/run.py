@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from evals import summarizer_eval
+from evals import reconcile_eval, summarizer_eval
 
 ROOT = Path(__file__).resolve().parent.parent
 LABELLED = json.loads((ROOT / "seed" / "labelled.json").read_text(encoding="utf-8"))
@@ -125,6 +125,10 @@ CHECKS = [
     ("E2", "Pushkar", "S1", False, e2_categories),
     ("E3", "Pushkar", "M2", True, e3_duplicates),
     ("E4", "Pushkar", "S1", True, e4_reader_regressions),
+    ("E5", "Tanuj", "M4", True, lambda: reconcile_eval.evaluate("E5")),
+    ("E6", "Tanuj", "M3", True, lambda: reconcile_eval.evaluate("E6")),
+    ("E7", "Tanuj", "S4", True, lambda: reconcile_eval.evaluate("E7")),
+    ("E8", "Tanuj", "M4", True, lambda: reconcile_eval.evaluate("E8")),
     ("E9", "Pranathi", "M5", True, summarizer_eval.e9),
     ("E10", "Pranathi", "M6", True, summarizer_eval.e10),
     ("E11", "Pranathi", "M7", True, summarizer_eval.e11),
