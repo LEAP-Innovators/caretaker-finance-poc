@@ -252,12 +252,26 @@ def test_follow_up_keeps_conversation_and_allows_prior_figures(client, scripted)
     assert again["answer"] == "Still $378.01 for November."
     assert again["figures"] == [{"label": "$378.01", "cents": 37801}]
 
-    listed = client.get("/chats").json()
+    listed = client.get("/chats?person_id=p_a").json()
     assert any(row["conversation_id"] == conversation_id and "November" in row["title"] for row in listed)
+    assert all(row["person_id"] == "p_a" for row in listed)
+    assert client.get("/chats?person_id=p_d").json() == []
     opened = client.get(f"/chats/{conversation_id}").json()
     assert len(opened["messages"]) == 2
     assert opened["messages"][0]["answer"] == body["answer"]
     assert opened["messages"][1]["steps"] == []
+
+
+def test_past_chats_are_scoped_to_the_selected_resident(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
+    a = client.post("/chat", json={"question": "November for A?", "person_id": "p_a"}).json()
+    scripted["model"] = model(("spend_total", {"person_id": "p_d", **NOV}))
+    d = client.post("/chat", json={"question": "November for D?", "person_id": "p_d"}).json()
+    only_a = client.get("/chats?person_id=p_a").json()
+    only_d = client.get("/chats?person_id=p_d").json()
+    assert [row["conversation_id"] for row in only_a] == [a["conversation_id"]]
+    assert [row["conversation_id"] for row in only_d] == [d["conversation_id"]]
+    assert client.get("/chats?person_id=p_b", headers={"X-Caller": "c_1"}).status_code == 403
 
 
 def test_follow_up_look_up_for_groceries(client, scripted):

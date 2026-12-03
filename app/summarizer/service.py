@@ -7,7 +7,7 @@ A conversation holds many turns. The page sends conversation_id with every quest
 start a new one. The last HISTORY turns go to the model; figures from earlier answers in the same conversation are
 allowed by the guards. Each turn still has its own chat_id so a Temporal retry returns the same saved answer.
 
-GET /chats lists the caller's conversations; GET /chats/{id} opens one with its answers, bills and steps.
+GET /chats?person_id=… lists that resident's conversations for the caller; GET /chats/{id} opens one.
 """
 from __future__ import annotations
 
@@ -243,14 +243,22 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     return payload(conversation_id, chat_id, result, bills, steps)
 
 
-def list_conversations(caller_id: str) -> list[dict]:
-    """The caller's past chats, newest first, titled by their first question."""
-    caller = _caller(caller_id, None)
+def list_conversations(caller_id: str, person_id: str | None = None) -> list[dict]:
+    """The caller's past chats for one resident (or chats with no resident if person_id is omitted), newest first."""
+    caller = _caller(caller_id, person_id)
     with db.session() as conn:
-        rows = conn.execute(
-            """select id, person_id, title, created_at, updated_at from conversations
-               where caller_id = ? order by updated_at desc, created_at desc""",
-            (caller.id,)).fetchall()
+        if person_id:
+            rows = conn.execute(
+                """select id, person_id, title, created_at, updated_at from conversations
+                   where caller_id = ? and person_id = ?
+                   order by updated_at desc, created_at desc""",
+                (caller.id, person_id)).fetchall()
+        else:
+            rows = conn.execute(
+                """select id, person_id, title, created_at, updated_at from conversations
+                   where caller_id = ? and person_id is null
+                   order by updated_at desc, created_at desc""",
+                (caller.id,)).fetchall()
     return [{"conversation_id": r["id"], "person_id": r["person_id"], "title": r["title"],
              "created_at": r["created_at"], "updated_at": r["updated_at"]} for r in rows]
 

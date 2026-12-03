@@ -187,8 +187,11 @@
   }
 
   async function refreshList() {
+    const empty = $("chat-list-empty");
+    empty.textContent = "No past chats for this resident yet.";
     try {
-      const rows = await api("/chats");
+      const who = person();
+      const rows = await api(who ? `/chats?person_id=${encodeURIComponent(who)}` : "/chats");
       const list = $("chat-list");
       list.replaceChildren(...rows.map((row) => {
         const button = el("button", {
@@ -200,10 +203,10 @@
         button.addEventListener("click", () => openConversation(row.conversation_id));
         return button;
       }));
-      $("chat-list-empty").hidden = rows.length > 0;
+      empty.hidden = rows.length > 0;
     } catch {
-      $("chat-list-empty").hidden = false;
-      $("chat-list-empty").textContent = "Could not load past chats.";
+      empty.hidden = false;
+      empty.textContent = "Could not load past chats.";
     }
   }
 
@@ -393,6 +396,7 @@
 
   document.addEventListener("personchange", () => {
     newChat();
+    refreshList();
   });
 
   examples();

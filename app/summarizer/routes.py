@@ -3,7 +3,7 @@
     POST /chat              {"question", "person_id"?, "conversation_id"?} in;
                             {"conversation_id", "chat_id", "answer", "figures", "bill_ids", "tools_used",
                              "bills", "steps"} out (service.py)
-    GET  /chats             the caller's conversations (title = first question), newest first
+    GET  /chats?person_id=  that resident's conversations for the caller (title = first question), newest first
     GET  /chats/{id}        one conversation with its turns, bills and steps (owner only)
 
 Built and tested (tests/summarizer, evals E9-E12):
@@ -59,10 +59,13 @@ async def chat(body: dict = Body(...), caller: access.Caller = Depends(ASK)):
 
 
 @router.get("/chats")
-async def chats(caller: access.Caller = Depends(ASK)):
+async def chats(person_id: str | None = None, caller: access.Caller = Depends(ASK)):
     try:
-        return await run_in_threadpool(service.list_conversations, caller.id)
-    except service.Refused as error:
+        if person_id is not None:
+            await run_in_threadpool(receipts.check_person, person_id)
+            caller.check_person(person_id)
+        return await run_in_threadpool(service.list_conversations, caller.id, person_id)
+    except (service.Refused, receipts.Refused) as error:
         raise HTTPException(error.status, error.reason) from None
 
 
