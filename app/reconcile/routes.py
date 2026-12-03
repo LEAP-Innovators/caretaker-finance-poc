@@ -115,11 +115,7 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
 
     caller.check_person(person_id)
     with db.session() as conn:
-        counts = conn.execute("""select count(*) as lines, count(m.id) as matched
-            from card_lines l left join matches m on m.card_line_id=l.id
-            where l.person_id=? and substr(l.line_date,1,7)=?""", (person_id, month)).fetchone()
-        flags = [f for f in steps.list_flags(conn, person_id)
-                 if (f["line_date"] or f["bill_date"] or "").startswith(month + "-")]
+        counts, flags = steps.month_review(conn, person_id, month)
     links = []
     graph_state = "off"
     if graph.on():

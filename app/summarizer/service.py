@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import re
 from datetime import date
 from functools import partial
 
@@ -106,6 +107,8 @@ def step_text(step: dict, names: dict[str, str]) -> str:
     elif step["name"] == "list_bills":
         text = f"Listed the bills for {who}"
         text += f" ({category} only)" if category else f" at {shop}" if shop else ""
+    elif step["name"] == "reconciliation_status":
+        return f"Checked statement lines, matches and open flags for {who} in {arguments.get('month')}."
     elif step["name"] == "open_flags":
         count = found.get("flags", 0)
         return f"Checked what is waiting for a look for {who}: " + (
@@ -133,9 +136,23 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         if person_id and not any(p["id"] == person_id for p in people):
             raise Refused("person_not_found", 404)
     trace: list[dict] = []
-    result = turn.answer(check_question(question), lookups.tools(caller.people), person_id=person_id, today=today,
-                         people=people, complete=complete or partial(turn.gateway_complete, session=chat_id),
-                         trace=trace)
+    question = check_question(question)
+    prompt = re.fullmatch(r"Summarize reconciliation for (\d{4}-(?:0[1-9]|1[0-2]))\.", question)
+    allowed = caller.may("reconcile:read")
+    if prompt and person_id and allowed:
+        month = prompt.group(1)
+        summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
+        name = next(p["name"] for p in people if p["id"] == person_id)
+        text = (f"{name}, {month}: {summary['matched']} of {summary['lines']} statement lines matched. "
+                f"Open flags: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
+                else f"No statement lines or open flags for {name} in {month}.")
+        result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
+                  "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
+        trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month}})
+    else:
+        result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed),
+                             person_id=person_id, today=today, people=people,
+                             complete=complete or partial(turn.gateway_complete, session=chat_id), trace=trace)
     names = {p["id"]: p["name"] for p in people}
     with db.session() as conn:
         bills = _bills(conn, result["bill_ids"], caller)

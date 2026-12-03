@@ -210,3 +210,20 @@ def test_the_worker_rechecks_the_caller(client):
     with pytest.raises(service.Refused) as refused:
         service.ask("ch_x", "How much?", "p_b", "c_1", None, complete=model())
     assert refused.value.reason == "person_not_allowed"
+
+def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
+    waiting_line()
+    waiting_line(person="p_b")
+    waiting_line(line_date="2026-10-20")
+    question = {"question": "Summarize reconciliation for 2026-11.", "person_id": "p_a"}
+    reply = client.post("/chat", json=question).json()
+    assert reply["tools_used"] == ["reconciliation_status"]
+    assert "0 of 1 statement lines matched" in reply["answer"]
+    assert "Open flags: 1" in reply["answer"]
+    assert client.post("/chat", json={**question, "person_id": "p_b"},
+                       headers={"X-Caller": "c_1"}).status_code == 403
+    scripted["model"] = model(("reconciliation_status", {"person_id": "p_a", "month": "2026-11"}),
+                              answer="Open flags: {figure}.", read="open_flag_count")
+    result = client.post("/chat", json={**question, "question": "What needs review in November?"}).json()
+    assert result["answer"] == "Open flags: 1."
+    assert "reconciliation_status" in result["tools_used"]
