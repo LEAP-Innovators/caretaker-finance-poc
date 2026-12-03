@@ -215,10 +215,11 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
     waiting_line()
     waiting_line(person="p_b")
     waiting_line(line_date="2026-10-20")
-    question = {"question": "Summarize reconciliation for 2026-11.", "person_id": "p_a"}
+    question = {"question": "Summarize reconciliation for November 2026.", "person_id": "p_a"}
     reply = client.post("/chat", json=question).json()
     assert reply["tools_used"] == ["reconciliation_status"]
     assert "0 of 1 statement lines matched" in reply["answer"]
+    assert "November 2026" in reply["answer"] and "November 2026" in reply["steps"][0]
     assert "Open flags: 1" in reply["answer"]
     assert client.post("/chat", json={**question, "person_id": "p_b"},
                        headers={"X-Caller": "c_1"}).status_code == 403
@@ -236,5 +237,6 @@ def test_offline_november_spending_question_returns_linked_bills(client, monkeyp
     assert reply.status_code == 200
     body = reply.json()
     assert "$378.01" in body["answer"]
+    assert body["steps"]
     assert len(body["bills"]) == 11
     assert all(bill["person_id"] == "p_a" for bill in body["bills"])
