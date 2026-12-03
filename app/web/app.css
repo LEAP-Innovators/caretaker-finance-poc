@@ -385,6 +385,14 @@ select.control {
 .status > span:not(.badge) { flex: 1 1 220px; }
 .status.error > span { flex: 1 1 0; }
 
+/* Ask tab: one question, one answer, the bills behind it */
+.section-head + .ask-field { margin-top: var(--xl); }
+.ask-examples { margin-top: var(--md); }
+.ask-examples .btn { height: auto; min-height: 32px; padding-block: 6px; white-space: normal; text-align: left; max-width: 100%; line-height: 1.35; }
+.answer-text { font-size: 18px; font-weight: 500; line-height: 1.45; }
+.answer-bills-head { margin: var(--xl) 0 var(--sm); }
+.answer-text.cant-see { color: var(--text-secondary); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

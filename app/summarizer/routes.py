@@ -1,31 +1,55 @@
-"""Summarizer endpoints (owner: Pranathi). See spec section 5.3 for the tools and guards and section 4 for the payload.
+"""Summarizer endpoints (spec 4 and 5.3). Questions run as the AnswerQuestion workflow on Temporal (workflows.py).
 
-To build here:
-    POST /chat     {"question": ..., "person_id": optional} in; {"answer", "figures", "bill_ids", "tools_used"} out
-Read only from the database (app.db.session()); write only to chats. Numbers come from the query tools, never from
-the model.
+    POST /chat     {"question": ..., "person_id": optional} in;
+                   {"chat_id", "answer", "figures", "bill_ids", "tools_used", "bills"} out (service.py)
+Reads the ledger only and writes only to chats. Numbers come from the look-ups (lookups.py), never from the model.
 
-How it runs (copy app/receipts: workflows.py, steps.py, routes.py):
-    workflows.py   AnswerQuestion(chat_id, question, person_id): one step summarizer.answer, called by name
-    steps.py       the step calls turn.answer(...); the model call goes through LiteLLM and shows in Langfuse as
-                   summarizer.answer. Add the module to app/worker.py PARTS
-    routes.py      temporal.run(...) with workflow id chat-<chat id>; Depends(access.require("summarizer:ask")) and
-                   caller.check_person(person_id); look-ups only over caller.people (None means everyone)
-    Fund rules     GraphRAG and PageIndex over seed/fund_rules.pdf, as their own steps, also through LiteLLM
+Built and tested (tests/summarizer, evals E9-E12):
+    lookups.py     spend_total, spend_by, list_bills, open_flags: fixed SQL with parameters, the caller's people only
+    turn.py        the question loop: at most 4 look-ups, the guarded answer
+    guards.py      the answer rules and the guards
+    service.py     one chat: the caller checked again, the answer saved under its chat id
+    Page           app/web/chat.js: question box, answer, the bills behind it as links (app.billLink)
 
-Ready to use (tested in tests/summarizer):
-    turn.answer(question, tools, person_id=...)   the question loop: at most 4 look-ups, guarded answer, payload above
-    turn.Tool(name, description, parameters, fn)  one look-up; return amounts in keys ending _cents
-    guards.py                                     the answer rules and the guards
-
-Already joined up with the other parts:
-    graph.query(cypher, people=caller.people)     read-only Neo4j queries for questions that follow links (app/graph.py
-                                                  lists the nodes); every query keeps to $people
-    llm.embed(texts, purpose="summarizer.index")  vectors through the gateway's poc-embed model, for GraphRAG
-    Page                                          link each bill in bill_ids with app.billLink(bill, "See the bill")
-    MCP                                           the ask tool calls POST /chat with the caller's X-Caller, so it works
-                                                  as soon as the endpoint above answers with the payload above
+Next (Pranathi):
+    Fund rules     PageIndex over seed/fund_rules.pdf as a fund_rules(question) look-up that cites the page, and the
+                   fund-rule check; as their own steps in workflows.py, model calls through LiteLLM
+    GraphRAG       over the graph (graph.query(cypher, people=caller.people) reads Neo4j, every query keeps to
+                   $people; app/graph.py lists the nodes) and llm.embed(texts, purpose="summarizer.index") for vectors
+    MCP            the ask tool calls this endpoint with the caller's X-Caller, so it follows every change here
 """
-from fastapi import APIRouter
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from starlette.concurrency import run_in_threadpool
+
+from .. import access, db, temporal
+from ..receipts import service as receipts
+from . import service
+from .steps import answer_request
+from .workflows import TASK_QUEUE, AnswerQuestion, ChatRequest
 
 router = APIRouter(tags=["summarizer"])
+ASK = access.require("summarizer:ask")
+WAIT = timedelta(seconds=150)
+
+
+@router.post("/chat")
+async def chat(body: dict = Body(...), caller: access.Caller = Depends(ASK)):
+    person_id = body.get("person_id") or None
+    try:
+        question = service.check_question(body.get("question"))
+        if person_id is not None:
+            if not isinstance(person_id, str):
+                raise service.Refused("invalid_person", 422)
+            await run_in_threadpool(receipts.check_person, person_id)
+        caller.check_person(person_id)
+        request = ChatRequest(db.new_id("ch"), question, person_id, caller.id, date.today().isoformat())
+        if not temporal.on():  # tests and offline evals only
+            return await run_in_threadpool(answer_request, request)
+        return await temporal.run(AnswerQuestion.run, request, workflow_id=f"chat-{request.chat_id}",
+                                  task_queue=temporal.queue(TASK_QUEUE), wait=WAIT)
+    except (service.Refused, receipts.Refused, temporal.Refused) as error:
+        raise HTTPException(error.status, error.reason) from None

@@ -20,8 +20,9 @@ from temporalio.worker import Worker
 from . import db, env, temporal
 from .flows import steps as flows_steps
 from .receipts import steps as receipts_steps
+from .summarizer import steps as summarizer_steps
 
-PARTS = [receipts_steps, flows_steps]  # add the reconcile and summarizer steps modules here
+PARTS = [receipts_steps, summarizer_steps, flows_steps]  # add the reconcile steps module here
 RETRY_SECONDS = 5
 log = logging.getLogger("caretaker.worker")
 

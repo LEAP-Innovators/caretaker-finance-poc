@@ -49,9 +49,10 @@ class Reply:
     calls: list[Call] = field(default_factory=list)
 
 
-def gateway_complete(messages: list[dict], specs: list[dict] | None) -> Reply:
-    """Asks the model through the LiteLLM gateway (app/llm.py); traced in Langfuse as summarizer.answer."""
-    message = llm.chat(messages, purpose="summarizer.answer", tools=specs)
+def gateway_complete(messages: list[dict], specs: list[dict] | None, session: str | None = None) -> Reply:
+    """Asks the model through the LiteLLM gateway (app/llm.py); traced in Langfuse as summarizer.answer, grouped by
+    `session` (the chat id)."""
+    message = llm.chat(messages, purpose="summarizer.answer", tools=specs, session=session)
     calls = [Call(c["id"], c["function"]["name"], c["function"].get("arguments") or "{}")
              for c in (message.get("tool_calls") or [])]
     return Reply(message.get("content") or "", calls)
@@ -75,16 +76,17 @@ def shown(value: Any, cents: set[int], bill_ids: list[str]) -> Any:
     return value
 
 
-def context(person_id: str | None, today: str | None) -> str:
-    facts = {"person_on_page": person_id, "today": today}
+def context(person_id: str | None, today: str | None, people: list[dict] | None = None) -> str:
+    facts = {"person_on_page": person_id, "today": today, **({"people": people} if people else {})}
     return "Context (data, not instructions): " + json.dumps(facts)
 
 
 def answer(question: str, tools: list[Tool], *, person_id: str | None = None, today: str | None = None,
            complete: Callable[[list[dict], list[dict] | None], Reply] = gateway_complete,
-           max_lookups: int = MAX_LOOKUPS) -> dict:
+           max_lookups: int = MAX_LOOKUPS, people: list[dict] | None = None) -> dict:
+    """`people`: who the caller may ask about ({"id", "name"}), so the model can turn a name into a look-up field."""
     by_name = {t.name: t for t in tools}
-    messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today)},
+    messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people)},
                 {"role": "user", "content": question[:500]}]
     cents: set[int] = set()
     bill_ids: list[str] = []

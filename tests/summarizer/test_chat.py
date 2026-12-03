@@ -1,0 +1,180 @@
+"""POST /chat and the look-ups over the seed ledger, with a scripted model: no network, no keys.
+
+Expected figures were worked out by hand from seed/seed.json (evals/chat_golden.json has twenty more).
+"""
+import json
+
+import pytest
+
+from app import db
+from app.summarizer import lookups, service, turn
+from app.summarizer.guards import CANT_SEE
+from app.summarizer.turn import Call, Reply
+
+from ..test_flows import waiting_line
+
+NOV = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
+C1_PEOPLE = frozenset({"p_a", "p_d", "p_g", "p_j"})
+
+
+def model(call=None, answer="It comes to {figure}.", read="total"):
+    """Makes `call` (name, args), then answers with the figure it was shown at `read`."""
+    def complete(messages, specs):
+        if call and messages[-1]["role"] != "tool":
+            return Reply("", [Call("c1", call[0], json.dumps(call[1]))])
+        shown = json.loads(messages[-1]["content"]) if messages[-1]["role"] == "tool" else {}
+        value = shown
+        for part in read.split("."):
+            value = value[int(part)] if part.isdigit() and isinstance(value, list) else value.get(part, "") \
+                if isinstance(value, dict) else ""
+        return Reply(answer.format(figure=value))
+    return complete
+
+
+@pytest.fixture
+def scripted(monkeypatch):
+    """Every /chat call in the test answers with this model."""
+    holder = {}
+    monkeypatch.setattr(turn, "gateway_complete", lambda messages, specs, session=None: holder["model"](messages, specs))
+    return holder
+
+
+# Look-ups -----------------------------------------------------------------------------------------------------------
+
+def test_spend_total_is_the_ledger_total_with_its_bills(client):
+    ledger = lookups.Ledger(None)
+    found = ledger.spend_total("p_a", **NOV)
+    assert (found["total_cents"], found["bill_count"], found["for"]) == (37801, 11, "Person A")
+    assert len(found["bills"]) == 11 and all(b["bill_id"].startswith("b_") for b in found["bills"])
+    assert sum(b["amount_cents"] for b in found["bills"]) == 37801
+
+
+def test_a_category_total_adds_up_its_items_and_says_tax_is_apart(client):
+    found = lookups.Ledger(None).spend_total("p_a", category="groceries", **NOV)
+    assert (found["total_cents"], found["bill_count"]) == (5938, 5) and "tax" in found["note"]
+
+
+def test_shop_names_match_loosely(client):
+    ledger = lookups.Ledger(None)
+    assert ledger.spend_total("p_a", shop="walmart")["total_cents"] == 6246
+    assert ledger.spend_total("p_e", shop="CVS")["total_cents"] == 4754
+
+
+def test_spend_by_groups_biggest_first(client):
+    by_category = lookups.Ledger(None).spend_by("category", "p_a", **NOV)
+    assert by_category["groups"][0] == {"group": "medical", "total_cents": 17499, "bill_count": 2}
+    by_person = lookups.Ledger(None).spend_by("person", **NOV)
+    assert by_person["groups"][0]["group"] == "Person A" and by_person["total_cents"] == 213913
+
+
+def test_nothing_found_gives_no_figure_at_all(client):
+    found = lookups.Ledger(None).spend_total("p_a", date_from="2026-12-01", date_to="2026-12-31")
+    assert found["found"] == "nothing" and not any(k.endswith("_cents") for k in found)
+
+
+def test_a_caretaker_never_sees_another_caretakers_people(client):
+    ledger = lookups.Ledger(C1_PEOPLE)
+    with pytest.raises(lookups.Refusal):
+        ledger.spend_total("p_b")
+    everyone_mine = ledger.spend_total(**NOV)
+    assert everyone_mine["total_cents"] == 88298
+    assert {b["person"] for b in everyone_mine["bills"]} <= {"Person A", "Person D", "Person G", "Person J"}
+    [tool] = [t for t in lookups.tools(C1_PEOPLE) if t.name == "spend_total"]
+    assert tool.run(person_id="p_b") == {"refused": "That person is not one you look after."}
+
+
+def test_bad_fields_are_refused_in_plain_words(client):
+    ledger = lookups.Ledger(None)
+    for call in (lambda: ledger.spend_total(category="toys"), lambda: ledger.spend_total(date_from="Nov 1"),
+                 lambda: ledger.spend_by("caretaker"), lambda: ledger.list_bills(limit="many")):
+        with pytest.raises(lookups.Refusal):
+            call()
+
+
+def test_list_bills_is_newest_first_and_capped(client):
+    everyone = lookups.Ledger(None).list_bills(limit=50)
+    assert everyone["bill_count"] == 70 and len(everyone["bills"]) == lookups.LIST_LIMIT
+    found = lookups.Ledger(None).list_bills("p_a", limit=3)
+    assert found["bill_count"] == 11 and len(found["bills"]) == 3
+    dates = [b["bill_date"] for b in everyone["bills"]]
+    assert dates == sorted(dates, reverse=True)
+
+
+def test_open_flags_give_the_amounts_behind_their_words(client):
+    waiting_line(person="p_a")
+    waiting_line(person="p_b")
+    found = lookups.Ledger(C1_PEOPLE).open_flags()
+    assert found["count"] == 1
+    flag = found["open_flags"][0]
+    assert flag["person"] == "Person A" and flag["card_payment_cents"] == 5273 and flag["what"] == "card payment with no bill"
+
+
+# POST /chat --------------------------------------------------------------------------------------------------------
+
+def test_an_answer_carries_its_figure_and_the_bills_behind_it(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
+    reply = client.post("/chat", json={"question": "How much did Person A spend in November?", "person_id": "p_a"})
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    assert body["answer"] == "It comes to $378.01."
+    assert body["figures"] == [{"label": "$378.01", "cents": 37801}]
+    assert body["tools_used"] == ["spend_total"] and len(body["bill_ids"]) == 11
+    assert [b["bill_id"] for b in body["bills"]] == body["bill_ids"]
+    assert {b["person_id"] for b in body["bills"]} == {"p_a"}
+    with db.session() as conn:
+        saved = conn.execute("select * from chats where id = ?", (body["chat_id"],)).fetchone()
+    assert saved["answer"] == body["answer"] and json.loads(saved["bill_ids"]) == body["bill_ids"]
+
+
+def test_a_made_up_figure_never_reaches_the_person(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}), answer="It was $400.00, roughly.")
+    body = client.post("/chat", json={"question": "How much?", "person_id": "p_a"}).json()
+    assert body["answer"] == CANT_SEE and body["figures"] == [] and body["bills"] == []
+
+
+def test_no_data_says_i_cant_see_that_yet(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", "date_from": "2026-12-01", "date_to": "2026-12-31"}),
+                              answer="Person A spent $0.00 in December.")
+    body = client.post("/chat", json={"question": "December?", "person_id": "p_a"}).json()
+    assert body["answer"] == CANT_SEE and body["figures"] == []
+
+
+def test_the_model_is_told_who_it_may_ask_about(client, scripted):
+    seen = []
+
+    def complete(messages, specs):
+        seen.append(messages)
+        return Reply("Hello.")
+    scripted["model"] = complete
+    client.post("/chat", json={"question": "Hi"}, headers={"X-Caller": "c_1"})
+    context = json.loads(seen[0][1]["content"].split(": ", 1)[1])
+    assert {p["id"] for p in context["people"]} == set(C1_PEOPLE)
+
+
+def test_permissions_on_chat(client, scripted):
+    scripted["model"] = model()
+    assert client.post("/chat", json={"question": "x", "person_id": "p_b"}, headers={"X-Caller": "c_1"}).status_code == 403
+    assert client.post("/chat", json={"question": "x", "person_id": "p_b"}, headers={"X-Caller": "o_1"}).status_code == 200
+    assert client.post("/chat", json={"question": "x"}, headers={"X-Caller": ""}).status_code == 401
+    assert client.post("/chat", json={"question": "x", "person_id": "p_zz"}).status_code == 404
+    assert client.post("/chat", json={"question": "  "}).status_code == 422
+    assert client.post("/chat", json={"question": "x" * 501}).status_code == 422
+
+
+def test_no_model_says_so_plainly(client):
+    body = client.post("/chat", json={"question": "How much?", "person_id": "p_a"}).json()
+    assert body["answer"] == turn.NOT_ON and body["figures"] == [] and body["bills"] == []
+
+
+def test_asking_again_under_the_same_chat_id_returns_the_saved_answer(client):
+    first = service.ask("ch_same", "How much?", "p_a", "c_1", "2026-12-03",
+                        complete=model(("spend_total", {"person_id": "p_a", **NOV})))
+    again = service.ask("ch_same", "How much?", "p_a", "c_1", "2026-12-03", complete=model(answer="Other."))
+    assert again["answer"] == first["answer"] and again["bill_ids"] == first["bill_ids"]
+    assert again["figures"] == first["figures"]
+
+
+def test_the_worker_rechecks_the_caller(client):
+    with pytest.raises(service.Refused) as refused:
+        service.ask("ch_x", "How much?", "p_b", "c_1", None, complete=model())
+    assert refused.value.reason == "person_not_allowed"

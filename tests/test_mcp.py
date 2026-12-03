@@ -119,7 +119,12 @@ def test_list_flags_keeps_to_the_callers_people(served):
     assert all(f["kind"] == "missing_receipt" for f in everyone)
 
 
-def test_ask_uses_the_summarizer_endpoint(served):
-    result = call(served, "c_1", "ask", question="How much went on groceries?", person_id="p_a")
-    assert refusal(result) == "The question part is not switched on yet."  # until POST /chat is built
+def test_ask_gives_the_same_guarded_answer_as_the_page(served, monkeypatch):
+    from app.summarizer import turn
+    from .summarizer.test_chat import NOV, model
+    scripted = model(("spend_total", {"person_id": "p_a", "category": "groceries", **NOV}))
+    monkeypatch.setattr(turn, "gateway_complete", lambda messages, specs, session=None: scripted(messages, specs))
+    answer = call(served, "c_1", "ask", question="How much went on groceries?", person_id="p_a").structured_content
+    assert answer["answer"] == "It comes to $59.38." and answer["figures"] == [{"label": "$59.38", "cents": 5938}]
+    assert len(answer["bill_ids"]) == 5 and {b["person_id"] for b in answer["bills"]} == {"p_a"}
     assert refusal(call(served, "c_1", "ask", question="x", person_id="p_b")) == "person_not_allowed"

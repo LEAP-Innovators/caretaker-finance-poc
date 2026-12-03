@@ -210,3 +210,29 @@ def test_an_agent_scan_crosses_the_receipts_nexus_endpoint(live_env):
     assert "nexus_operation_completed_event_attributes" in kinds
     status, steps = asyncio.run(history(f"receipts-scan-{draft['draft_id']}"))
     assert status == "COMPLETED" and steps == ["receipts.read_photo", "receipts.make_draft"]
+
+
+@temporal_up
+@gateway_up
+def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_env, monkeypatch):
+    import asyncio
+    monkeypatch.setenv("LITELLM_URL", "http://localhost:4000")
+    monkeypatch.setenv("LITELLM_KEY", dotenv("LITELLM_KEY"))
+    monkeypatch.setenv("MODEL", "poc-check")  # the gateway's own fixed answer: no provider, no key
+    from app.main import app
+    with TestClient(app, headers={"X-Caller": "c_1"}) as client:
+        reply = client.post("/chat", json={"question": "What is milk?", "person_id": "p_a"})
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    assert body["answer"] == "groceries" and body["figures"] == [] and body["bills"] == []
+    status, steps = asyncio.run(history(f"chat-{body['chat_id']}"))
+    assert status == "COMPLETED" and steps == ["summarizer.answer"]
+    auth = (dotenv("LANGFUSE_PUBLIC_KEY"), dotenv("LANGFUSE_SECRET_KEY"))
+    for _ in range(30):
+        found = httpx.get("http://localhost:3100/api/public/v2/observations", auth=auth, params={"limit": 50}).json()["data"]
+        mine = [o for o in found if o.get("sessionId") == body["chat_id"]]
+        if mine:
+            assert mine[0]["name"] == "summarizer.answer"
+            return
+        time.sleep(1)
+    pytest.fail("the chat's model call never reached Langfuse")

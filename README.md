@@ -10,9 +10,10 @@ A finance bot over the bills caretakers upload for the people they look after. T
 
 The spec (what each part builds, the shared contract, rubrics and evals) is the Caretaker Finance Bot PoC Spec.
 
-Reconciliation and Summarizer start with their rules already in place and tested (`tests/reconcile`,
-`tests/summarizer`): the statement reader, matcher and unusual-amount check, and the question loop with its answer
-guards. What is left for each is listed at the top of its `routes.py`.
+Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
+unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
+workflow, the Ask tab with the bills behind each answer, and evals E9 to E12. What is left for each part (for the
+Summarizer: the fund rules with PageIndex, and GraphRAG) is listed at the top of its `routes.py`.
 
 ## Run it
 
@@ -86,7 +87,7 @@ same checks, so an agent never sees or does more than the person it acts for.
 .venv\Scripts\python -m evals.run --live
 ```
 
-The plain eval run needs no Azure and no model. `--live` reads the labelled photos with Azure (keys in `.env`).
+The plain eval run needs no Azure and no model: E9 to E12 use a scripted model that makes each golden question's look-up. `--live` reads the labelled photos with Azure and asks the golden questions to the real model behind the gateway (keys in `.env`).
 `tests/test_platform_live.py` runs a scan through Temporal, a call through LiteLLM into Langfuse, a saved bill through
 matching into Neo4j, and an agent's scan across the Nexus endpoint when `docker compose` is up; it is skipped otherwise.
 Add your eval cases to `CHECKS` in `evals/run.py`; every Must has to pass before you merge.

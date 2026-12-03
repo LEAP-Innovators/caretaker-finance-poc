@@ -200,18 +200,47 @@
       </div>
     </section>
 
-    <!-- Ask tab (Pranathi): build in /web/chat.js with the classes listed at the top of app.css -->
+    <!-- Ask tab: /web/chat.js -->
     <section id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
       <header class="page-head">
         <p class="eyebrow person-line"></p>
         <h1 class="headline">Ask</h1>
-        <p class="subtitle">Questions about spending, answered from the ledger.</p>
+        <p class="subtitle">Questions about spending, answered from saved bills.</p>
       </header>
-      <div id="chat-root" class="card">
-        <div class="state">
-          <p class="title">Coming next</p>
-          <p class="subtitle body-sm">Questions about spending will be answered here.</p>
-        </div>
+      <div id="chat-root" class="stack">
+        <form id="ask-form" class="card" novalidate>
+          <div class="section-head">
+            <p class="eyebrow">Question</p>
+            <h2 class="title">Ask about spending</h2>
+            <p class="subtitle">Every amount comes from saved bills, and the bills behind it are listed.</p>
+          </div>
+          <div class="field ask-field" id="f-question">
+            <label class="label" for="question">Your question</label>
+            <input id="question" class="control" maxlength="500" autocomplete="off" enterkeyhint="send">
+            <p class="help" id="h-question"></p>
+          </div>
+          <div class="badges ask-examples" id="ask-examples" aria-label="Example questions"></div>
+          <div class="upload-row">
+            <p id="ask-status" class="status grow" role="status" aria-live="polite"></p>
+            <button type="submit" id="ask-button" class="btn primary">Ask</button>
+          </div>
+        </form>
+
+        <section id="answer" class="card" aria-labelledby="answer-text" hidden>
+          <div class="section-head">
+            <p class="eyebrow" id="answer-question"></p>
+            <p class="title answer-text" id="answer-text"></p>
+          </div>
+          <div id="answer-bills" hidden>
+            <p class="eyebrow answer-bills-head" id="answer-bills-head"></p>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Date</th><th>Shop</th><th class="num">Bill total</th><th><span class="visually-hidden">Open</span></th></tr></thead>
+                <tbody id="answer-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
   </main>

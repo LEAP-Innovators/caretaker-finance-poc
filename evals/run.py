@@ -1,7 +1,8 @@
 """All PoC evals in one run (spec section 12). Prints each case, then the section 1.1 numbers, and exits 1 if a Must fails.
 
     .venv/Scripts/python -m evals.run          offline: the reader's saved answers, no Azure, no model
-    .venv/Scripts/python -m evals.run --live   E1 reads the 30 labelled photos with Azure (AZURE_DI_ENDPOINT, AZURE_DI_KEY)
+    .venv/Scripts/python -m evals.run --live   E1 reads the 30 labelled photos with Azure (AZURE_DI_ENDPOINT, AZURE_DI_KEY),
+                                               and E9-E12 ask the real model behind the gateway (evals/summarizer_eval.py)
 
 Each part adds its cases to CHECKS: Receipts E1-E4 and E13 (Pushkar), Reconciliation E5-E8 (Tanuj), Summarizer E9-E12
 (Pranathi). A check returns (passed, detail). Expected answers come from seed/labelled.json and seed/statements/planted.json,
@@ -16,6 +17,8 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+
+from evals import summarizer_eval
 
 ROOT = Path(__file__).resolve().parent.parent
 LABELLED = json.loads((ROOT / "seed" / "labelled.json").read_text(encoding="utf-8"))
@@ -122,8 +125,14 @@ CHECKS = [
     ("E2", "Pushkar", "S1", False, e2_categories),
     ("E3", "Pushkar", "M2", True, e3_duplicates),
     ("E4", "Pushkar", "S1", True, e4_reader_regressions),
+    ("E9", "Pranathi", "M5", True, summarizer_eval.e9),
+    ("E10", "Pranathi", "M6", True, summarizer_eval.e10),
+    ("E11", "Pranathi", "M7", True, summarizer_eval.e11),
+    ("E12", "Pranathi", "M5", True, summarizer_eval.e12),
     ("E13", "Pushkar", "M8", True, e13_repo_scan),
 ]
+LIVE = {"E1": e1_reading, "E9": summarizer_eval.e9, "E10": summarizer_eval.e10, "E11": summarizer_eval.e11,
+        "E12": summarizer_eval.e12}
 
 
 def main(argv: list[str] | None = None, out=print) -> int:
@@ -135,7 +144,7 @@ def main(argv: list[str] | None = None, out=print) -> int:
         env.load()
     failed_must = 0
     for case, owner, rubric, must, check in CHECKS:
-        passed, detail = e1_reading(args.live) if case == "E1" else check()
+        passed, detail = LIVE[case](args.live) if case in LIVE else check()
         failed_must += must and not passed
         out(f"{'ok  ' if passed else 'FAIL'} {case:<4} {rubric:<3} {owner:<9} {detail}")
     out("all Musts pass" if not failed_must else f"{failed_must} Must check(s) failed")

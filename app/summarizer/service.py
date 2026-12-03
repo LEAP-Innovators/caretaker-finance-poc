@@ -1,0 +1,91 @@
+"""POST /chat: one question in, one guarded answer out, saved in chats (spec 4 and 5.3).
+
+    {"chat_id", "answer", "figures": [{"label", "cents"}], "bill_ids", "tools_used",
+     "bills": [{"bill_id", "person_id", "shop", "bill_date", "total_cents"}]}
+
+The look-ups (lookups.py) keep to the caller's people; the question loop and its guards are in turn.py. "bills" are the
+bills behind bill_ids, for the links on the page. Reads the ledger only; writes only to chats.
+"""
+from __future__ import annotations
+
+import json
+from functools import partial
+
+from fastapi import HTTPException
+
+from .. import access, db
+from . import lookups, turn
+from .guards import dollars_in
+
+MAX_QUESTION = 500
+
+
+def money_text(cents: int) -> str:
+    return f"${cents / 100:,.2f}"
+
+
+class Refused(Exception):
+    def __init__(self, reason: str, status: int = 400):
+        self.reason, self.status = reason, status
+        super().__init__(reason)
+
+
+def check_question(question) -> str:
+    if not isinstance(question, str) or not question.strip() or len(question) > MAX_QUESTION:
+        raise Refused("invalid_question", 422)
+    return question.strip()
+
+
+def _caller(caller_id: str, person_id: str | None) -> access.Caller:
+    """The caller again, from access.json: a request that reached the worker is checked once more."""
+    try:
+        found = access.caller(caller_id)
+        if not found.may("summarizer:ask"):
+            raise HTTPException(403, "not_allowed")
+        found.check_person(person_id)
+    except HTTPException as refused:
+        raise Refused(str(refused.detail), refused.status_code) from None
+    return found
+
+
+def _people(conn, caller: access.Caller) -> list[dict]:
+    rows = conn.execute("select id, name from people order by name").fetchall()
+    return [r for r in rows if caller.sees(r["id"])]
+
+
+def _bills(conn, bill_ids: list[str], caller: access.Caller) -> list[dict]:
+    if not bill_ids:
+        return []
+    rows = conn.execute(f"""select id as bill_id, person_id, shop, bill_date, total_cents from bills
+                            where id in ({', '.join('?' * len(bill_ids))})""", bill_ids).fetchall()
+    order = {bill_id: n for n, bill_id in enumerate(bill_ids)}
+    return sorted((r for r in rows if caller.sees(r["person_id"])), key=lambda r: order[r["bill_id"]])
+
+
+def payload(chat_id: str, result: dict, bills: list[dict]) -> dict:
+    return {"chat_id": chat_id, "answer": result["answer"],
+            "figures": [{"label": money_text(cents), "cents": cents} for cents in result["figures"]],
+            "bill_ids": [b["bill_id"] for b in bills], "tools_used": result["tools_used"], "bills": bills}
+
+
+def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, today: str | None,
+        complete=None) -> dict:
+    """Answers once per chat id: asked again (a retried step), the saved answer comes back."""
+    caller = _caller(caller_id, person_id)
+    with db.session() as conn:
+        saved = conn.execute("select * from chats where id = ?", (chat_id,)).fetchone()
+        if saved:
+            ids = json.loads(saved["bill_ids"])
+            result = {"answer": saved["answer"], "figures": dollars_in(saved["answer"]), "tools_used": []}
+            return payload(chat_id, result, _bills(conn, ids, caller))
+        people = _people(conn, caller)
+        if person_id and not any(p["id"] == person_id for p in people):
+            raise Refused("person_not_found", 404)
+    result = turn.answer(check_question(question), lookups.tools(caller.people), person_id=person_id, today=today,
+                         people=people, complete=complete or partial(turn.gateway_complete, session=chat_id))
+    with db.session() as conn:
+        bills = _bills(conn, result["bill_ids"], caller)
+        conn.execute("insert into chats (id, question, answer, bill_ids, created_at) values (?, ?, ?, ?, ?)",
+                     (chat_id, question.strip(), result["answer"], json.dumps([b["bill_id"] for b in bills]),
+                      db.now()))
+    return payload(chat_id, result, bills)
