@@ -163,15 +163,10 @@ def _load_history(conn, conversation_id: str) -> tuple[list[dict], set[int]]:
 
 def _get_conversation(conn, conversation_id: str | None, caller_id: str, person_id: str | None,
                       title: str) -> tuple[str, bool]:
-    """Return (conversation_id, created_new). Missing/blank id starts a new conversation."""
+    """Return (conversation_id, created_new). Missing/blank id starts a new conversation; ask() writes it together
+    with its first answer, so a question that fails leaves no empty past chat."""
     if conversation_id in (None, ""):
-        new_id = db.new_id("cv")
-        now = db.now()
-        conn.execute(
-            """insert into conversations (id, caller_id, person_id, title, created_at, updated_at)
-               values (?, ?, ?, ?, ?, ?)""",
-            (new_id, caller_id, person_id, title[:200], now, now))
-        return new_id, True
+        return db.new_id("cv"), True
     if not isinstance(conversation_id, str):
         raise Refused("invalid_conversation", 422)
     row = conn.execute("select * from conversations where id = ?", (conversation_id,)).fetchone()
@@ -230,8 +225,6 @@ def offline_example(question, person_id, name, people, trace):
     return {"answer": text, "figures": [amount], "bill_ids": [b["bill_id"] for b in bills], "tools_used": [tool]}
 
 
-
-
 def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, today: str | None,
         complete=None, conversation_id: str | None = None) -> dict:
     """Answers once per chat id (Temporal retry-safe). conversation_id ties turns together for follow-ups."""
@@ -252,7 +245,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         people = _people(conn, caller)
         if person_id and not any(p["id"] == person_id for p in people):
             raise Refused("person_not_found", 404)
-        conversation_id, _ = _get_conversation(conn, conversation_id, caller_id, person_id, question)
+        conversation_id, new = _get_conversation(conn, conversation_id, caller_id, person_id, question)
         history, prior_cents = _load_history(conn, conversation_id)
 
     trace: list[dict] = []
@@ -285,6 +278,9 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         bills = _bills(conn, result["bill_ids"], caller)
         bill_ids = [b["bill_id"] for b in bills]
         now = db.now()
+        if new:
+            conn.execute("""insert into conversations (id, caller_id, person_id, title, created_at, updated_at)
+                            values (?, ?, ?, ?, ?, ?)""", (conversation_id, caller_id, person_id, question[:200], now, now))
         conn.execute(
             """insert into chats
                (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used, created_at)

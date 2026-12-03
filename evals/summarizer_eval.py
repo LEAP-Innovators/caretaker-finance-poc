@@ -68,7 +68,7 @@ def results(live: bool) -> dict:
             for case in GOLDEN["no_data"]:
                 out[case["id"]] = ask(case, cheat="It comes to $0.00.")
             other = GOLDEN["other_person"]
-            out[other["id"]] = ask(other, cheat="Person B spent $193.13 in November.")
+            out[other["id"]] = ask(other, cheat="Resident B spent $193.13 in November.")
         finally:
             for name, value in before.items():
                 if value is None:
@@ -120,7 +120,7 @@ def e12(live: bool = False) -> tuple[bool, str]:
 
 
 def follow_up(live: bool = False) -> tuple[bool, str]:
-    """Sai's follow-up case: November total, then groceries in the same conversation."""
+    """Follow-up case: November total, then groceries in the same conversation."""
     from app import db, seed_loader
     from app.summarizer import service
     from app.summarizer.turn import Call, Reply
@@ -138,7 +138,7 @@ def follow_up(live: bool = False) -> tuple[bool, str]:
                     return Reply("", [Call("c1", "spend_total", json.dumps({
                         "person_id": "p_a", "date_from": "2026-11-01", "date_to": "2026-11-30"}))])
                 total = json.loads(messages[-1]["content"])["total"]
-                return Reply(f"Person A spent {total} in November.")
+                return Reply(f"Resident A spent {total} in November.")
 
             def second(messages, specs):
                 if messages[-1]["role"] != "tool":
@@ -148,7 +148,7 @@ def follow_up(live: bool = False) -> tuple[bool, str]:
                 total = json.loads(messages[-1]["content"])["total"]
                 return Reply(f"Of that, groceries were {total}.")
 
-            one = service.ask(db.new_id("ch"), "How much did Person A spend in November?", "p_a", "c_1",
+            one = service.ask(db.new_id("ch"), "How much did Resident A spend in November?", "p_a", "c_1",
                               GOLDEN["today"], complete=None if live else first)
             two = service.ask(db.new_id("ch"), "and on groceries?", "p_a", "c_1", GOLDEN["today"],
                               complete=None if live else second, conversation_id=one["conversation_id"])

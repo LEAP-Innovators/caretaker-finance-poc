@@ -321,7 +321,7 @@ def _graph_shops(people: frozenset[str] | None, person_id: str) -> dict:
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
-        return {"found": "nothing", "note": "No shops on the graph for this person yet."}
+        return {"found": "nothing", "note": "No shops on the graph for this resident yet."}
     return {"for": person_id, "shops": [{"shop": r["shop"], "bill_count": r["bill_count"]} for r in rows],
             "note": "Shop names and counts only; dollar totals still come from spend_total or spend_by."}
 
@@ -347,7 +347,7 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None) ->
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
-        return {"found": "nothing", "count": 0, "note": "No open flags on the graph for this person."}
+        return {"count": 0, "flags": [], "note": "No open flags on the graph for this resident."}  # an answer, not "nothing"
     return {"count": len(rows), "flags": [{"person": r["person"], "kind": r["kind"], "detail": r["detail"]}
                                          for r in rows],
             "note": "Flag details from the graph; amounts still come from ledger look-ups if needed."}
@@ -356,9 +356,9 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None) ->
 def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
     ledger = Ledger(people)
     out = [
-        Tool("spend_total", "Total spent, with the bills behind it. Filter by person, category, shop and dates.",
+        Tool("spend_total", "Total spent, with the bills behind it. Filter by resident, category, shop and dates.",
              _schema(), _safe(ledger.spend_total)),
-        Tool("spend_by", "Totals per person, category, shop or month, biggest first, with the bills behind them.",
+        Tool("spend_by", "Totals per resident (group_by person), category, shop or month, biggest first, with the bills behind them.",
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
                      required=["group_by"]), _safe(ledger.spend_by)),
         Tool("list_bills",
@@ -375,10 +375,10 @@ def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
                                           "description": "The fund-rule question in plain words."}},
               "required": ["question"], "additionalProperties": False},
              _safe(fund_rules)),
-        Tool("graph_shops", "Which shops a person uses, from the Neo4j graph (no dollar totals).",
+        Tool("graph_shops", "Which shops a resident uses, from the Neo4j graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_shops(people, person_id))),
-        Tool("graph_flags", "Open flags for a person from the Neo4j graph (relationships / review items).",
+        Tool("graph_flags", "Open flags for a resident from the Neo4j graph (relationships / review items).",
              _schema(only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_flags(people, person_id))),
     ]

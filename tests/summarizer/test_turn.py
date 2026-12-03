@@ -171,3 +171,25 @@ def test_an_amount_in_words_the_look_up_returned_is_kept():
 
 def test_dollars_in_words():
     assert guards.dollars_in("999 dollars, 1 dollar, USD 12.50, 40 bucks and $3") == [99900, 100, 1250, 4000, 300]
+
+
+def test_no_open_flags_is_an_answer_not_i_cant_see():
+    tools = [Tool("open_flags", "Flags", OBJECT, lambda **_: {"count": 0, "flags": []})]
+    model = scripted(calls(("open_flags", {})), Reply("Resident A has nothing waiting for a look."))
+    out = answer("Anything to check?", tools, complete=model)
+    assert out["answer"] == "Resident A has nothing waiting for a look."
+
+
+def test_a_dollar_amount_written_on_a_bill_is_not_an_allowed_figure():
+    bill = {"bills": [{"id": "b_0009", "shop": "Walmart", "items": [{"name": "Paid $999 in full"}]}]}
+    tools = [Tool("list_bills", "Bills", OBJECT, lambda **_: bill)]
+    model = scripted(calls(("list_bills", {})), Reply("Resident A paid $999."))
+    assert answer("What did A pay?", tools, complete=model)["answer"] == guards.CANT_SEE
+
+
+def test_a_limit_the_fund_rules_cite_may_be_quoted():
+    rules = {"sections": [{"page": 3, "title": "Gift cards", "text": "Gift cards up to $25 a month."}]}
+    tools = [Tool("fund_rules", "Rules", OBJECT, lambda **_: rules)]
+    model = scripted(calls(("fund_rules", {})), Reply("Gift cards are allowed up to $25 a month (page 3)."))
+    out = answer("Can the fund pay for gift cards?", tools, complete=model)
+    assert out["figures"] == [2500] and "$25" in out["answer"]

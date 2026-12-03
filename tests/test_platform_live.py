@@ -231,7 +231,7 @@ def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_en
     auth = (dotenv("LANGFUSE_PUBLIC_KEY"), dotenv("LANGFUSE_SECRET_KEY"))
     for _ in range(30):
         found = httpx.get("http://localhost:3100/api/public/v2/observations", auth=auth, params={"limit": 50}).json()["data"]
-        mine = [o for o in found if o.get("sessionId") == body["chat_id"]]
+        mine = [o for o in found if o.get("sessionId") == body["conversation_id"]]  # grouped per conversation
         if mine:
             assert mine[0]["name"] == "summarizer.answer"
             return

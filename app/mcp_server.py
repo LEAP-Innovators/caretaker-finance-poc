@@ -30,8 +30,8 @@ from . import access, db, temporal
 from .flows import service as flows
 from .receipts import reading, service as receipts
 
-INSTRUCTIONS = ("Bills that caretakers upload for the people they look after. Amounts are whole cents. Every tool acts "
-                "only for the people the caller looks after. Bills are read into drafts; a person checks and saves them.")
+INSTRUCTIONS = ("Bills that care home staff upload for the residents they look after. Amounts are whole cents. Every tool "
+                "acts only for the caller's residents. Bills are read into drafts; a staff member checks and saves them.")
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 MAX_PHOTO_TEXT = (reading.MAX_IMAGE_BYTES * 4) // 3 + 4
 MAX_ROWS = 100
@@ -76,7 +76,7 @@ def _flags(person_id: str | None, people) -> list[dict]:
 def build() -> MCPServer:
     server = MCPServer(name="caretaker-finance", title="Caretaker Finance", instructions=INSTRUCTIONS)
 
-    @server.tool(structured_output=True, description="Read a photo of a bill into a draft for a person to check. Does not save the bill.")
+    @server.tool(structured_output=True, description="Read a photo of a bill into a draft for a staff member to check. Does not save the bill.")
     async def scan_bill(person_id: str, photo_base64: str, ctx: Context) -> dict[str, Any]:
         caller_for(ctx, "receipts:write")
         if len(photo_base64) > MAX_PHOTO_TEXT:
@@ -96,7 +96,7 @@ def build() -> MCPServer:
         keep = ("draft_id", "person_id", "shop", "bill_date", "total_cents", "tax_cents", "items", "needs_check",
                 "possible_duplicate_of")
         return {**{key: draft.get(key) for key in keep},
-                "next_step": "A person checks this draft and saves it on the Receipts tab."}
+                "next_step": "A staff member checks this draft and saves it on the Receipts tab."}
 
     @server.tool(structured_output=True, description="Saved bills, newest first. Month is YYYY-MM.", annotations=READ_ONLY)
     async def list_bills(ctx: Context, person_id: str | None = None, month: str | None = None) -> dict[str, Any]:
@@ -106,7 +106,7 @@ def build() -> MCPServer:
         except receipts.Refused as refused:
             raise ToolError(refused.reason) from None
 
-    @server.tool(structured_output=True, description="Open flags a person should look at: possible copies, card payments with no bill, "
+    @server.tool(structured_output=True, description="Open flags a staff member should look at: possible copies, card payments with no bill, "
                              "amounts that differ, matches to choose.", annotations=READ_ONLY)
     async def list_flags(ctx: Context, person_id: str | None = None) -> dict[str, Any]:
         found = caller_for(ctx, "reconcile:read", person_id)

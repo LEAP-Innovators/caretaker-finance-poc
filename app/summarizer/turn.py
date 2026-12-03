@@ -98,7 +98,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     cents: set[int] = set(prior_cents or ())
     bill_ids: list[str] = []
     used: list[str] = []
-    read: list[str] = []  # look-ups that found something (not refused, not empty)
+    saw_data = False  # a look-up found something (not refused, not empty)
     lookups = 0
     reply = Reply()
     try:
@@ -114,64 +114,58 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 result = "No more look-ups in this turn; answer with what you have."
                 if lookups < max_lookups:
                     lookups += 1
-                    result = run(by_name.get(call.name), call, cents, bill_ids, used, trace, read)
+                    result, hit = run(by_name.get(call.name), call, cents, bill_ids, used, trace)
+                    saw_data = saw_data or hit
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
     except llm.ModelOff:
         return {"answer": NOT_ON, "figures": [], "bill_ids": [], "tools_used": []}
-    # E12: look-ups ran but none found data — never invent "no spending"; use the fixed CANT_SEE text.
-    if used and not read:
+    # E12: look-ups ran but none found data: never invent "no spending"; use the fixed CANT_SEE text.
+    if used and not saw_data:
         return {"answer": CANT_SEE, "figures": [], "bill_ids": [], "tools_used": used}
-    # Only look-ups that found something count as data read; follow-ups may also restate a prior figure.
-    read_any = bool(read) or bool(prior_cents)
-    text, figures = guard(reply.text, read_any=read_any, known_cents=cents, tool_names=tuple(by_name))
+    # Only look-ups that found something count as data read; a follow-up may also restate an earlier answer's figure.
+    text, figures = guard(reply.text, read_any=saw_data or bool(prior_cents), known_cents=cents,
+                          tool_names=tuple(by_name))
     if text.startswith(CANT_SEE):
         return {"answer": text, "figures": [], "bill_ids": [], "tools_used": used}
     return {"answer": text, "figures": figures, "bill_ids": bill_ids, "tools_used": used}
 
 
 def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str],
-        trace: list[dict] | None = None, read: list[str] | None = None) -> str:
+        trace: list[dict] | None = None) -> tuple[str, bool]:
     """One look-up. Its text goes back to the model; what it returned is noted only when it worked.
+    Returns (tool text for the model, whether the look-up found usable data).
     `trace` gets what was asked and how much came back (counts only, never figures), for "how I worked this out"."""
     if tool is None:  # made up or not offered: never called
-        return "This look-up is not available."
+        return "This look-up is not available.", False
     try:
         arguments = json.loads(call.arguments or "{}")
         if not isinstance(arguments, dict):
             raise ValueError
     except ValueError:
-        return "The look-up could not read its inputs. Try again with the listed fields."
+        return "The look-up could not read its inputs. Try again with the listed fields.", False
     try:
         result = tool.run(**arguments)
     except TypeError:
-        return "The look-up could not read its inputs. Try again with the listed fields."
+        return "The look-up could not read its inputs. Try again with the listed fields.", False
     except Exception:
-        return "That look-up failed."
+        return "That look-up failed.", False
     found_cents, found_ids = set(), []
     text = json.dumps(shown(result, found_cents, found_ids), ensure_ascii=False)[:6000]
-    # Dollar strings inside look-up text (fund-rule pages cite $60, $25, …) are allowed too.
-    found_cents |= set(dollars_in(text))
+    # The fund-rule pages cite their own limits ($60, $25, ...): those may be quoted. Not for other look-ups, whose
+    # text holds words read off bills (an item called "Paid $999" must not make $999 an allowed figure).
+    if tool.name == "fund_rules":
+        found_cents |= set(dollars_in(text))
     cents |= found_cents
     bill_ids.extend(i for i in found_ids if i not in bill_ids)
     if tool.name not in used:
         used.append(tool.name)
     info = found(result)
-    if read is not None and _hit(info, found_cents):
-        read.append(tool.name)
     if trace is not None:
         trace.append({"name": tool.name, "arguments": arguments, "found": info})
-    return text
-
-
-def _hit(info: dict, found_cents: set[int]) -> bool:
-    """True when a look-up returned something the answer can rest on (not empty / refused)."""
-    if not info or info.get("nothing") or info.get("refused"):
-        return False
-    if found_cents or info.get("pages"):
-        return True
-    return (info.get("bills") or 0) > 0 or (info.get("flags") or 0) > 0
+    # Found something unless refused or empty. "No open flags" (0) is still an answer the look-up gave.
+    return text, bool(info) and not ({"refused", "nothing"} & set(info))
 
 
 def found(result) -> dict:
@@ -181,7 +175,7 @@ def found(result) -> dict:
         return {}
     if "refused" in result:
         return {"refused": str(result["refused"])}
-    if result.get("found") in ("nothing", "incomplete"):
+    if result.get("found") == "nothing":
         return {"nothing": True}
     if "sections" in result:
         pages = sorted({s.get("page") for s in result["sections"] if s.get("page")})

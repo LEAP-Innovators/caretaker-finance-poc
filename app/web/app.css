@@ -422,7 +422,9 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 .chat-history-label { margin: 0; }
 .chat-list { display: grid; gap: 4px; }
 .chat-list-item {
-  width: 100%; text-align: left; padding: 8px 10px; border-radius: var(--r-md); border: 0;
+  /* the top and bottom space is a see-through border, not padding: the two-line cut then hides the third line */
+  width: 100%; text-align: left; padding: 0 10px; border-radius: var(--r-md); border: 8px solid transparent;
+  border-inline-width: 0;
   background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; line-height: 1.35;
   cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }

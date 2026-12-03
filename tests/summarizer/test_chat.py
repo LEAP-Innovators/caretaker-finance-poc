@@ -366,3 +366,22 @@ def test_the_offline_groceries_answer_says_when_an_amount_is_missing(client):
                                   C1_PEOPLE, [])
     assert out["answer"].startswith("I can't give an exact total for Resident A: 1 item has no amount")
     assert out["figures"] == [] and "b_unread" in out["bill_ids"]
+
+
+def test_a_question_that_fails_leaves_no_empty_past_chat(client):
+    def failing(messages, specs):
+        raise RuntimeError("gateway gone")
+    with pytest.raises(RuntimeError):
+        service.ask("ch_fail", "How much in November?", "p_a", "c_1", "2026-12-03", complete=failing)
+    assert service.list_conversations("c_1", "p_a") == []
+
+
+def test_no_open_flags_on_the_graph_is_an_answer(client, monkeypatch):
+    from app import graph
+    monkeypatch.setattr(graph, "on", lambda: True)
+    monkeypatch.setattr(graph, "query", lambda *a, **k: [])
+    flags = next(t for t in lookups.tools(C1_PEOPLE) if t.name == "graph_flags")
+    model_ = lambda messages, specs: (Reply("", [Call("c1", "graph_flags", json.dumps({"person_id": "p_j"}))])
+                                      if messages[-1]["role"] != "tool" else Reply("Nothing is waiting for Resident J."))
+    out = turn.answer("Anything waiting?", [flags], person_id="p_j", complete=model_)
+    assert out["answer"] == "Nothing is waiting for Resident J."

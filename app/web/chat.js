@@ -372,13 +372,15 @@
   });
   // Keep wheel scrolling inside the chat, not the page behind the popover.
   panel.addEventListener("wheel", (event) => {
-    if (!panel.matches(":popover-open")) return;
+    if (!panel.matches(":popover-open") || event.ctrlKey) return;  // Ctrl + wheel still zooms the page
     const history = event.target.closest(".chat-history");
     const scroller = history || thread;
     const top = scroller.scrollTop;
     const max = scroller.scrollHeight - scroller.clientHeight;
     if (max <= 0) { event.preventDefault(); return; }
-    const next = Math.min(max, Math.max(0, top + event.deltaY));
+    // Firefox reports wheel steps in lines (deltaMode 1) or pages (2), not pixels.
+    const step = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? scroller.clientHeight : 1;
+    const next = Math.min(max, Math.max(0, top + event.deltaY * step));
     if (next !== top) scroller.scrollTop = next;
     event.preventDefault();
   }, { passive: false });
