@@ -44,6 +44,7 @@ def read(csv_text: str, month: str) -> list[dict]:
     Money out is negative, as in the file."""
     insist(isinstance(month, str) and MONTH.fullmatch(month) is not None, "invalid_month")
     year, number = int(month[:4]), int(month[5:])
+    insist(year >= 1, "invalid_month")
     first, last = date(year, number, 1), date(year, number, calendar.monthrange(year, number)[1])
     insist(isinstance(csv_text, str) and "\0" not in csv_text, "invalid_statement_format")
     try:

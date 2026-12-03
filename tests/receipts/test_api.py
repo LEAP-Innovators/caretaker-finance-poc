@@ -146,5 +146,5 @@ def test_bad_list_filters_are_refused(client, query, reason):
 
 
 def test_the_page_and_categories_are_served(client):
-    assert "Caretaker Finance" in client.get("/").text
+    assert "<title>NDC PRIMITIVES</title>" in client.get("/").text
     assert client.get("/receipts/categories").json()[0] == "groceries"
