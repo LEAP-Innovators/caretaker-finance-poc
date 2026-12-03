@@ -227,3 +227,14 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
     result = client.post("/chat", json={**question, "question": "What needs review in November?"}).json()
     assert result["answer"] == "Open flags: 1."
     assert "reconciliation_status" in result["tools_used"]
+
+def test_offline_november_spending_question_returns_linked_bills(client, monkeypatch):
+    monkeypatch.delenv("LITELLM_URL", raising=False)
+    reply = client.post("/chat", headers={"X-Caller": "c_1"}, json={
+        "person_id": "p_a", "question": "spend of person a in november",
+    })
+    assert reply.status_code == 200
+    body = reply.json()
+    assert "$378.01" in body["answer"]
+    assert len(body["bills"]) == 11
+    assert all(bill["person_id"] == "p_a" for bill in body["bills"])
