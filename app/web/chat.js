@@ -72,8 +72,15 @@
     }));
   }
 
-  const toEnd = (node) => node.scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "end" });
-  const toStart = (node) => node.scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
+  // Scroll inside #chat-thread only — scrollIntoView can move the page behind the popover.
+  const scrollThread = (top, smooth = !still()) => {
+    thread.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
+  };
+  const toEnd = (node) => {
+    const top = node.offsetTop + node.offsetHeight - thread.clientHeight + 24;
+    scrollThread(top);
+  };
+  const toStart = (node) => scrollThread(node.offsetTop - 16);
 
   function addTurn(question, phases = PHASES) {
     const orb = el("span", { className: "orb working", ariaHidden: "true" });
@@ -108,7 +115,12 @@
     node.addEventListener("toggle", () => {
       if (!node.open) return;
       requestAnimationFrame(() => {
-        node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: still() ? "auto" : "smooth" });
+        const top = node.offsetTop - 12;
+        const bottom = node.offsetTop + node.offsetHeight;
+        if (top < thread.scrollTop) scrollThread(top);
+        else if (bottom > thread.scrollTop + thread.clientHeight) {
+          scrollThread(bottom - thread.clientHeight + 12);
+        }
       });
     });
     return node;
@@ -156,7 +168,7 @@
       $("chat-messages").append(mine, bot);
       showAnswer({ mine, bot, orb, thinking: null, body }, msg, false);
     }
-    thread.scrollTop = thread.scrollHeight;
+    scrollThread(thread.scrollHeight, false);
   }
 
   function failTurn(turn, error) {
@@ -350,11 +362,23 @@
     if (open) {
       refreshList();
       (touch() ? panel : $("question")).focus({ preventScroll: true });
-      thread.scrollTop = thread.scrollHeight;
+      scrollThread(thread.scrollHeight, false);
     } else if (panel.contains(document.activeElement) || document.activeElement === document.body) {
       launcher.focus({ preventScroll: true });
     }
   });
+  // Keep wheel scrolling inside the chat, not the page behind the popover.
+  panel.addEventListener("wheel", (event) => {
+    if (!panel.matches(":popover-open")) return;
+    const history = event.target.closest(".chat-history");
+    const scroller = history || thread;
+    const top = scroller.scrollTop;
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    if (max <= 0) { event.preventDefault(); return; }
+    const next = Math.min(max, Math.max(0, top + event.deltaY));
+    if (next !== top) scroller.scrollTop = next;
+    event.preventDefault();
+  }, { passive: false });
   document.addEventListener("askreconciliation", event => {
     panel.showPopover();
     if ($("question").disabled) return;

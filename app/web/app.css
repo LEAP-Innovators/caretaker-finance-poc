@@ -404,20 +404,20 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
   position: fixed; inset: auto var(--xxl) 92px auto; margin: 0; padding: 0;
   width: min(560px, 100vw - 32px); height: min(640px, 100dvh - 180px);  /* stays below the top bar */
   background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--r-xl);
-  box-shadow: var(--shadow-raised); overflow: hidden;
+  box-shadow: var(--shadow-raised); overflow: hidden; overscroll-behavior: contain;
   opacity: 0; translate: 0 12px;
   transition: opacity var(--normal) var(--ease-out), translate var(--normal) var(--ease-out),
     display var(--normal) allow-discrete, overlay var(--normal) allow-discrete;
 }
 .chat-panel:popover-open { display: flex; flex-direction: column; opacity: 1; translate: 0 0; }
 .chat-panel:focus { outline: none; }
-.chat-head { display: flex; align-items: center; gap: var(--sm); padding: var(--md) var(--sm) var(--md) var(--lg); border-bottom: 1px solid var(--border); }
+.chat-head { flex: none; display: flex; align-items: center; gap: var(--sm); padding: var(--md) var(--sm) var(--md) var(--lg); border-bottom: 1px solid var(--border); }
 .chat-head-text { flex: 1; min-width: 0; }
 .chat-head .title { font-size: 16px; }
-.chat-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.chat-body { flex: 1 1 0; min-height: 0; display: flex; overflow: hidden; }
 .chat-history {
   width: 148px; flex-shrink: 0; border-right: 1px solid var(--border); padding: var(--md); overflow-y: auto;
-  display: grid; align-content: start; gap: var(--sm);
+  overscroll-behavior: contain; display: grid; align-content: start; gap: var(--sm);
 }
 .chat-history-label { margin: 0; }
 .chat-list { display: grid; gap: 4px; }
@@ -430,15 +430,19 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 .chat-list-item.active { background: var(--accent-surface); color: var(--text-accent); }
 #chat-list-empty { margin: 0; }
 .chat-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-/* flex column (not grid) so expanding "bills behind this answer" keeps the thread scrollable */
+/* 0% flex-basis keeps thread height capped so overflow can scroll; tighter gaps between turns */
 .chat-thread {
-  flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  flex: 1 1 0%; min-height: 0; overflow-x: hidden; overflow-y: scroll; overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: var(--lg);
-  display: flex; flex-direction: column; align-items: stretch; gap: var(--xl);
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--md);
 }
 .ask-examples { display: grid; justify-items: start; gap: var(--sm); margin-top: var(--md); }
 .ask-examples .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; text-align: left; max-width: 100%; line-height: 1.35; }
-#chat-messages { display: grid; gap: var(--xl); }
+#chat-welcome { flex: none; }
+#chat-messages {
+  display: grid; gap: var(--md); flex: none; width: 100%;
+  align-content: start; justify-items: stretch;
+}
 #chat-messages:empty { display: none; }
 #chat-welcome[hidden] { display: none; }
 .msg-user {
@@ -454,7 +458,7 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 .bill-list li:first-child { border-top: 0; }
 .bill-list .what { flex: 1; min-width: 0; }
 .bill-list .when { color: var(--text-secondary); }
-.chat-input { padding: var(--md) var(--lg) var(--lg); border-top: 1px solid var(--border); }
+.chat-input { flex: none; padding: var(--md) var(--lg) var(--lg); border-top: 1px solid var(--border); }
 .chat-input .status:empty { display: none; }
 .chat-input .status { margin-bottom: var(--sm); }
 .chat-input-row { display: flex; gap: var(--sm); }
