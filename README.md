@@ -32,7 +32,8 @@ Open http://127.0.0.1:8080. The first start fills the database from `seed/`, so 
 Delete the `data` folder to start again.
 
 The demo bill is `seed/photos/demo_walmart_person_a.jpg`. It reads without Azure: the reader's answers for the seed
-photos are saved in `seed/drafts`.
+photos are saved in `seed/drafts`. A new photo read with Azure is kept in `data/drafts` (git-ignored), so a
+real bill's text never goes into the repo.
 
 ## The platform
 

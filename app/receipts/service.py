@@ -45,17 +45,16 @@ def read_photo(photo: bytes, reader=None) -> tuple[bytes, dict]:
     """The cleaned photo and the reader's answer. A photo read before is answered from the cache, so it is never sent
     to Azure twice; a new photo needs the reader."""
     image = reading.normalized_image(photo)
-    cache = db.draft_cache()
-    key = hashlib.sha256(photo).hexdigest()
-    cached = cache / f"{key}.json"
-    if cached.exists():
-        return image, json.loads(cached.read_text(encoding="utf-8"))
+    name = f"{hashlib.sha256(photo).hexdigest()}.json"
+    for cache in (db.draft_cache(), db.read_cache()):  # the seed's answers, then bills read on this machine
+        if (cache / name).exists():
+            return image, json.loads((cache / name).read_text(encoding="utf-8"))
     reader = reader if reader is not None else reading.reader_from_env()
     if reader is None:
         raise Refused("reader_off", 503)
     result = reader.analyze(image)
-    cache.mkdir(parents=True, exist_ok=True)
-    cached.write_text(json.dumps(result), encoding="utf-8")
+    db.read_cache().mkdir(parents=True, exist_ok=True)  # git-ignored: a real bill's full text stays off GitHub
+    (db.read_cache() / name).write_text(json.dumps(result), encoding="utf-8")
     return image, result
 
 

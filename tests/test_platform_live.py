@@ -66,6 +66,7 @@ def live_env(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "poc.db"))
     monkeypatch.setenv("PHOTO_DIR", str(tmp_path / "photos"))
     monkeypatch.setenv("DRAFT_CACHE", str(cache))
+    monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
     monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "default")  # test runs stay out of the demo namespace

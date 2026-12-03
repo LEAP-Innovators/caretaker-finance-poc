@@ -29,6 +29,7 @@ Already joined up with the other parts:
     Graph and MCP                      card lines, matches and flags are written into the graph (app/graph.py), and the
                                        MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
+from datetime import datetime
 import hashlib
 import json
 from pathlib import PureWindowsPath
@@ -65,7 +66,9 @@ async def import_statement(file: UploadFile, person_id: str = Form(...), month: 
             # Unique workflow execution, stable ledger import ID.
             return await temporal.run(ReconcileStatement.run, request,
                                       workflow_id=f"reconcile-{db.new_id('run')}",
-                                      task_queue=temporal.queue(TASK_QUEUE))
+                                      task_queue=temporal.queue(TASK_QUEUE),
+                                      summary=f"Match {await run_in_threadpool(db.person_name, person_id)}'s "
+                                              f"{datetime.strptime(month, '%Y-%m'):%B %Y} card statement to saved bills")
         for step in (steps.read_lines, steps.match, steps.check_unusual):
             await run_in_threadpool(step, request)
         return await run_in_threadpool(steps.finish, request)

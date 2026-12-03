@@ -33,7 +33,9 @@ class AnswerQuestion:
     @workflow.run
     async def run(self, request: ChatRequest) -> dict:
         return await workflow.execute_activity(
-            "summarizer.answer", request, result_type=dict, start_to_close_timeout=timedelta(seconds=150),
+            "summarizer.answer", request, result_type=dict,
+            summary="Look up the saved bills, ask the model, check every figure against the bills",
+            start_to_close_timeout=timedelta(seconds=150),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), maximum_attempts=2))
 
 
