@@ -126,6 +126,37 @@ def test_an_answer_carries_its_figure_and_the_bills_behind_it(client, scripted):
     assert saved["answer"] == body["answer"] and json.loads(saved["bill_ids"]) == body["bill_ids"]
 
 
+def test_the_answer_says_how_it_was_worked_out_in_plain_words(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", "category": "groceries", **NOV}))
+    body = client.post("/chat", json={"question": "Groceries?", "person_id": "p_a"}).json()
+    assert body["steps"] == ["Added up groceries spending for Person A in November 2026: 5 bills"]
+
+
+def test_steps_name_no_ids_and_no_amounts(client):
+    names = {"p_a": "Person A"}
+    cases = [
+        ({"name": "spend_by", "arguments": {"group_by": "shop", "date_from": "2026-11-10", "date_to": "2026-11-20"},
+          "found": {"bills": 1}}, "Compared all spending by shop for everyone you can see from Nov 10 to Nov 20, 2026: 1 bill"),
+        ({"name": "list_bills", "arguments": {"person_id": "p_a", "shop": "walmart"}, "found": {"nothing": True}},
+         "Listed the bills for Person A at walmart: no saved bills match"),
+        ({"name": "open_flags", "arguments": {}, "found": {"flags": 2}},
+         "Checked what is waiting for a look for everyone you can see: 2 open"),
+        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That person is not one you look after."}},
+         "Tried a look-up that was turned down: That person is not one you look after."),
+        ({"name": "spend_total", "arguments": {"person_id": "p_zz", "date_from": "bad"}, "found": {"bills": 3}},
+         "Added up all spending for someone else: 3 bills"),
+    ]
+    for step, text in cases:
+        assert service.step_text(step, names) == text
+
+
+def test_a_refused_look_up_shows_as_a_step_with_no_figure(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_b", **NOV}), answer="Hello.")
+    body = client.post("/chat", json={"question": "Person B?"}, headers={"X-Caller": "c_1"}).json()
+    assert body["steps"] == ["Tried a look-up that was turned down: That person is not one you look after."]
+    assert body["figures"] == [] and "p_b" not in json.dumps(body["steps"])
+
+
 def test_a_made_up_figure_never_reaches_the_person(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}), answer="It was $400.00, roughly.")
     body = client.post("/chat", json={"question": "How much?", "person_id": "p_a"}).json()
@@ -172,6 +203,7 @@ def test_asking_again_under_the_same_chat_id_returns_the_saved_answer(client):
     again = service.ask("ch_same", "How much?", "p_a", "c_1", "2026-12-03", complete=model(answer="Other."))
     assert again["answer"] == first["answer"] and again["bill_ids"] == first["bill_ids"]
     assert again["figures"] == first["figures"]
+    assert first["steps"] and again["steps"] == []
 
 
 def test_the_worker_rechecks_the_caller(client):

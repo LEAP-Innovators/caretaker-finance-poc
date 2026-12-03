@@ -51,6 +51,19 @@ def test_the_same_bill_again_is_saved_with_a_duplicate_flag(client):
     assert "Walmart bill from Nov 14" in detail and kept["id"] not in detail
     listed = client.get("/bills", params={"person_id": "p_a"}).json()
     assert [f["kind"] for row in listed if row["id"] == again["id"] for f in row["open_flags"]] == ["duplicate_bill"]
+    assert [row["open_flags"] for row in listed if row["id"] == kept["id"]] == [[]]
+
+
+def test_every_listed_bill_has_its_own_items_only(client):
+    listed = client.get("/bills").json()
+    with db.session() as conn:
+        counts = {r["bill_id"]: r["n"] for r in conn.execute(
+            "select bill_id, count(*) as n from bill_items group by bill_id").fetchall()}
+        first = conn.execute("select description from bill_items where bill_id = ? order by rowid",
+                             (listed[0]["id"],)).fetchall()
+    assert len(listed) == 70 and all(len(row["items"]) == counts[row["id"]] for row in listed)
+    assert [i["description"] for i in listed[0]["items"]] == [r["description"] for r in first]
+    assert all("bill_id" not in i for row in listed for i in row["items"])
 
 
 def test_the_same_bill_for_another_person_is_not_a_duplicate(client):

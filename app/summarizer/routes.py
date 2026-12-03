@@ -1,7 +1,7 @@
 """Summarizer endpoints (spec 4 and 5.3). Questions run as the AnswerQuestion workflow on Temporal (workflows.py).
 
     POST /chat     {"question": ..., "person_id": optional} in;
-                   {"chat_id", "answer", "figures", "bill_ids", "tools_used", "bills"} out (service.py)
+                   {"chat_id", "answer", "figures", "bill_ids", "tools_used", "bills", "steps"} out (service.py)
 Reads the ledger only and writes only to chats. Numbers come from the look-ups (lookups.py), never from the model.
 
 Built and tested (tests/summarizer, evals E9-E12):
@@ -9,7 +9,8 @@ Built and tested (tests/summarizer, evals E9-E12):
     turn.py        the question loop: at most 4 look-ups, the guarded answer
     guards.py      the answer rules and the guards
     service.py     one chat: the caller checked again, the answer saved under its chat id
-    Page           app/web/chat.js: question box, answer, the bills behind it as links (app.billLink)
+    Page           app/web/chat.js: the chat behind the floating button on every tab; each answer with the
+                   look-ups it made ("steps") and the bills behind it as links (app.billLink)
 
 Next (Pranathi):
     Fund rules     PageIndex over seed/fund_rules.pdf as a fund_rules(question) look-up that cites the page, and the

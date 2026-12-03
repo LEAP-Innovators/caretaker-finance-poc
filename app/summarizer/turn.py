@@ -83,8 +83,9 @@ def context(person_id: str | None, today: str | None, people: list[dict] | None 
 
 def answer(question: str, tools: list[Tool], *, person_id: str | None = None, today: str | None = None,
            complete: Callable[[list[dict], list[dict] | None], Reply] = gateway_complete,
-           max_lookups: int = MAX_LOOKUPS, people: list[dict] | None = None) -> dict:
-    """`people`: who the caller may ask about ({"id", "name"}), so the model can turn a name into a look-up field."""
+           max_lookups: int = MAX_LOOKUPS, people: list[dict] | None = None, trace: list[dict] | None = None) -> dict:
+    """`people`: who the caller may ask about ({"id", "name"}), so the model can turn a name into a look-up field.
+    `trace`, if given, gets one entry per look-up that ran: {"name", "arguments", "found"} (see run)."""
     by_name = {t.name: t for t in tools}
     messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people)},
                 {"role": "user", "content": question[:500]}]
@@ -105,7 +106,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 result = "No more look-ups in this turn; answer with what you have."
                 if lookups < max_lookups:
                     lookups += 1
-                    result = run(by_name.get(call.name), call, cents, bill_ids, used)
+                    result = run(by_name.get(call.name), call, cents, bill_ids, used, trace)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
@@ -117,8 +118,10 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     return {"answer": text, "figures": figures, "bill_ids": bill_ids, "tools_used": used}
 
 
-def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str]) -> str:
-    """One look-up. Its text goes back to the model; what it returned is noted only when it worked."""
+def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str],
+        trace: list[dict] | None = None) -> str:
+    """One look-up. Its text goes back to the model; what it returned is noted only when it worked.
+    `trace` gets what was asked and how much came back (counts only, never figures), for "how I worked this out"."""
     if tool is None:  # made up or not offered: never called
         return "This look-up is not available."
     try:
@@ -139,4 +142,19 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
     bill_ids.extend(i for i in found_ids if i not in bill_ids)
     if tool.name not in used:
         used.append(tool.name)
+    if trace is not None:
+        trace.append({"name": tool.name, "arguments": arguments, "found": found(result)})
     return text
+
+
+def found(result) -> dict:
+    """How much a look-up found, without any amount: {"refused": text} | {"nothing": True} | {"bills": n} | {"flags": n}."""
+    if not isinstance(result, dict):
+        return {}
+    if "refused" in result:
+        return {"refused": str(result["refused"])}
+    if result.get("found") == "nothing":
+        return {"nothing": True}
+    if "count" in result:
+        return {"flags": result["count"]}
+    return {"bills": result.get("bill_count", len(result.get("bills", [])))}

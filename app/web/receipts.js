@@ -4,7 +4,7 @@
   const { api, el, money, cents, person, personName } = window.app;
   const $ = (id) => document.getElementById(id);
   const MESSAGES = {
-    reader_off: "The bill reader is off on this machine, and this photo has not been read before.",
+    reader_off: "The bill reader is not switched on yet, so this photo can't be read.",
     receipt_reader_unavailable: "The bill reader did not answer. Try again in a minute.",
     receipt_image_only: "That file is not a JPEG or PNG photo.",
     receipt_too_large: "That photo is over 4 MB.",
@@ -24,6 +24,7 @@
   const TAX_HELP = "Leave empty if none.";
   const say = (error) => MESSAGES[error.reason] ?? "The bill service did not answer. Try again.";
   const METHOD = { words: "From words", history: "Learned", shop: "From shop", model: "Suggested" };
+  const FLAG = { duplicate_bill: "Possible copy", amount_mismatch: "Amount differs", unusual_amount: "Unusual amount" };
   const ERROR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
   const dayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -36,7 +37,8 @@
   let photoUrl = null;
   let forLine = null;  // the card payment the person was sent here to upload a bill for
 
-  api("/receipts/categories").then((list) => { categories = list; });
+  const loadCategories = () => api("/receipts/categories").then((list) => { categories = list; }).catch(() => {});
+  loadCategories();
 
   // Step 1: choose a photo and read it. The chosen photo shows in the well, and again beside the check step.
   const drop = $("drop");
@@ -79,6 +81,7 @@
     status($("scan-status"), "Reading the bill. This can take a few seconds.");
     try {
       draft = await api("/receipts/scan", { method: "POST", body: form });
+      if (!categories.length) await loadCategories();
       status($("scan-status"), "");
       showDraft();
     } catch (error) {
@@ -273,7 +276,7 @@
     showBillsState(bills.length ? "rows" : "empty");
     $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "", id: `bill-${bill.id}` },
       cell("nowrap", "Date", day(bill.bill_date)),
-      cell("cell-main lead", "Shop", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", "Possible copy", f.detail)]).flat()),
+      cell("cell-main lead", "Shop", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", FLAG[f.kind] ?? "Check it", f.detail)]).flat()),
       cell("", "Categories", el("span", { className: "badges" },
         ...[...new Set(bill.items.map((i) => i.category))].map((c) => badge("neutral", c[0].toUpperCase() + c.slice(1))))),
       cell("num lead-figure", "Total", money(bill.total_cents)))));

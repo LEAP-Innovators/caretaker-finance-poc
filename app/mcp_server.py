@@ -122,9 +122,12 @@ def build() -> MCPServer:
                                       headers={"X-Caller": found.id}, timeout=120)
         if reply.status_code in (404, 405):
             raise ToolError("The question part is not switched on yet.")
-        body = reply.json()
-        if reply.status_code != 200:
-            raise ToolError(str(body.get("detail", reply.status_code)))
+        try:
+            body = reply.json()
+        except ValueError:
+            body = None
+        if reply.status_code != 200 or not isinstance(body, dict):
+            raise ToolError(str(body.get("detail", reply.status_code)) if isinstance(body, dict) else "ask_failed")
         return body
 
     return server

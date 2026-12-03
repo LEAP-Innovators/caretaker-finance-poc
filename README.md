@@ -12,7 +12,7 @@ The spec (what each part builds, the shared contract, rubrics and evals) is the 
 
 Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
 unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
-workflow, the Ask tab with the bills behind each answer, and evals E9 to E12. What is left for each part (for the
+workflow, the Ask chat (a floating button on every tab) with the bills behind each answer, and evals E9 to E12. What is left for each part (for the
 Summarizer: the fund rules with PageIndex, and GraphRAG) is listed at the top of its `routes.py`.
 
 ## Run it

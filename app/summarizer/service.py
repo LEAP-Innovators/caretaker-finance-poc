@@ -1,14 +1,18 @@
 """POST /chat: one question in, one guarded answer out, saved in chats (spec 4 and 5.3).
 
     {"chat_id", "answer", "figures": [{"label", "cents"}], "bill_ids", "tools_used",
-     "bills": [{"bill_id", "person_id", "shop", "bill_date", "total_cents"}]}
+     "bills": [{"bill_id", "person_id", "shop", "bill_date", "total_cents"}], "steps": [str]}
+
+"steps" say in plain words which look-ups ran ("how I worked this out"); a saved answer asked again has none.
 
 The look-ups (lookups.py) keep to the caller's people; the question loop and its guards are in turn.py. "bills" are the
 bills behind bill_ids, for the links on the page. Reads the ledger only; writes only to chats.
 """
 from __future__ import annotations
 
+import calendar
 import json
+from datetime import date
 from functools import partial
 
 from fastapi import HTTPException
@@ -62,10 +66,57 @@ def _bills(conn, bill_ids: list[str], caller: access.Caller) -> list[dict]:
     return sorted((r for r in rows if caller.sees(r["person_id"])), key=lambda r: order[r["bill_id"]])
 
 
-def payload(chat_id: str, result: dict, bills: list[dict]) -> dict:
+def payload(chat_id: str, result: dict, bills: list[dict], steps: list[str] | None = None) -> dict:
     return {"chat_id": chat_id, "answer": result["answer"],
             "figures": [{"label": money_text(cents), "cents": cents} for cents in result["figures"]],
-            "bill_ids": [b["bill_id"] for b in bills], "tools_used": result["tools_used"], "bills": bills}
+            "bill_ids": [b["bill_id"] for b in bills], "tools_used": result["tools_used"], "bills": bills,
+            "steps": steps or []}
+
+
+def _when(arguments: dict) -> str:
+    """ " in November 2026", " from Nov 10 to Nov 20, 2026", " from Nov 10, 2026" or "" (no dates)."""
+    try:
+        start = date.fromisoformat(arguments["date_from"]) if arguments.get("date_from") else None
+        end = date.fromisoformat(arguments["date_to"]) if arguments.get("date_to") else None
+    except (TypeError, ValueError):
+        return ""
+    short = lambda d: f"{d:%b} {d.day}"
+    if start and end and start.day == 1 and (start.year, start.month) == (end.year, end.month)             and end.day == calendar.monthrange(end.year, end.month)[1]:
+        return f" in {start:%B %Y}"
+    if start and end:
+        return f" from {short(start)} to {short(end)}, {end.year}" if start.year == end.year else             f" from {short(start)}, {start.year} to {short(end)}, {end.year}"
+    if start:
+        return f" from {short(start)}, {start.year}"
+    return f" up to {short(end)}, {end.year}" if end else ""
+
+
+def step_text(step: dict, names: dict[str, str]) -> str:
+    """One look-up in plain words, with no ids and no amounts (the answer has those)."""
+    arguments, found = step.get("arguments") or {}, step.get("found") or {}
+    if "refused" in found:
+        return f"Tried a look-up that was turned down: {found['refused']}"
+    person = arguments.get("person_id")
+    who = names.get(person, "someone else") if person else "everyone you can see"
+    category, shop = arguments.get("category"), arguments.get("shop")
+    what = f"{category} spending" if category else f"spending at {shop}" if shop else "all spending"
+    if step["name"] == "spend_total":
+        text = f"Added up {what} for {who}"
+    elif step["name"] == "spend_by":
+        text = f"Compared {what} by {arguments.get('group_by', 'group')} for {who}"
+    elif step["name"] == "list_bills":
+        text = f"Listed the bills for {who}"
+        text += f" ({category} only)" if category else f" at {shop}" if shop else ""
+    elif step["name"] == "open_flags":
+        count = found.get("flags", 0)
+        return f"Checked what is waiting for a look for {who}: " + (
+            "nothing open" if not count else "1 open" if count == 1 else f"{count} open")
+    else:
+        text = f"Looked at saved bills for {who}"
+    text += _when(arguments)
+    if found.get("nothing"):
+        return text + ": no saved bills match"
+    count = found.get("bills", 0)
+    return text + (": 1 bill" if count == 1 else f": {count} bills")
 
 
 def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, today: str | None,
@@ -81,11 +132,14 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         people = _people(conn, caller)
         if person_id and not any(p["id"] == person_id for p in people):
             raise Refused("person_not_found", 404)
+    trace: list[dict] = []
     result = turn.answer(check_question(question), lookups.tools(caller.people), person_id=person_id, today=today,
-                         people=people, complete=complete or partial(turn.gateway_complete, session=chat_id))
+                         people=people, complete=complete or partial(turn.gateway_complete, session=chat_id),
+                         trace=trace)
+    names = {p["id"]: p["name"] for p in people}
     with db.session() as conn:
         bills = _bills(conn, result["bill_ids"], caller)
         conn.execute("insert into chats (id, question, answer, bill_ids, created_at) values (?, ?, ?, ?, ?)",
                      (chat_id, question.strip(), result["answer"], json.dumps([b["bill_id"] for b in bills]),
                       db.now()))
-    return payload(chat_id, result, bills)
+    return payload(chat_id, result, bills, [step_text(step, names) for step in trace])

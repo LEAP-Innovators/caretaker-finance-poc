@@ -250,11 +250,21 @@ def bills(person_id: str | None = None, month: str | None = None, category: str 
         rows = conn.execute(f"""select b.id, b.person_id, b.shop, b.bill_date, b.total_cents, b.tax_cents,
                                 b.duplicate_of from bills b where {' and '.join(where)}
                                 order by b.bill_date desc, b.created_at desc, b.id""", args).fetchall()
+        ids = [row["id"] for row in rows]
+        items: dict[str, list] = {i: [] for i in ids}
+        flags: dict[str, list] = {i: [] for i in ids}
+        for start in range(0, len(ids), 500):  # SQLite takes at most 999 values in one query
+            part = ids[start:start + 500]
+            marks = ", ".join("?" * len(part))
+            for item in conn.execute(f"""select bill_id, description, quantity, total_cents, category from bill_items
+                                          where bill_id in ({marks}) order by rowid""", part).fetchall():
+                items[item.pop("bill_id")].append(item)
+            for flag in conn.execute(f"""select bill_id, id, kind, detail from flags
+                                          where status = 'open' and bill_id in ({marks}) order by created_at, id""",
+                                     part).fetchall():
+                flags[flag.pop("bill_id")].append(flag)
         for row in rows:
-            row["items"] = conn.execute("""select description, quantity, total_cents, category from bill_items
-                                           where bill_id = ? order by rowid""", (row["id"],)).fetchall()
-            row["open_flags"] = conn.execute("select id, kind, detail from flags where bill_id = ? and status = 'open'",
-                                             (row["id"],)).fetchall()
+            row["items"], row["open_flags"] = items[row["id"]], flags[row["id"]]
     return rows
 
 
