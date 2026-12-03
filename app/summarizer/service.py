@@ -122,6 +122,47 @@ def step_text(step: dict, names: dict[str, str]) -> str:
     return text + (": 1 bill" if count == 1 else f": {count} bills")
 
 
+def offline_example(question, person_id, name, people):
+    """Answer the demo's November 2026 starter questions from the same scoped ledger."""
+    prompts = {
+        f"How much did {name} spend in November?": "total",
+        f"How much went on groceries for {name} in November?": "groceries",
+        f"Which shop cost the most for {name} in November?": "shop",
+    }
+    normalized = " ".join(question.casefold().rstrip("?.!").split())
+    normalized = normalized.removesuffix(" 2026")
+    kind = {q.casefold().rstrip("?"): value for q, value in prompts.items()}.get(normalized)
+    if re.fullmatch(r"(?:total )?(?:spend|spending|expenses) (?:of|for) " +
+                    re.escape(name.casefold()) + r" in november", normalized):
+        kind = "total"
+    if not kind:
+        return None
+    ledger = lookups.Ledger(people)
+    filters = dict(person_id=person_id, date_from="2026-11-01", date_to="2026-11-30")
+    if kind == "groceries":
+        filters["category"] = "groceries"
+    if kind == "shop":
+        data = ledger.spend_by("shop", **filters)
+        tool = "spend_by"
+    else:
+        data = ledger.spend_total(**filters)
+        tool = "spend_total"
+    if data.get("found") == "nothing":
+        return {"answer": f"No saved bills match this question for {name} in November 2026.",
+                "bill_ids": [], "figures": [], "tools_used": [tool]}
+    bills = data["bills"]
+    if kind == "shop":
+        amount = data["groups"][0]["total_cents"]
+        shops = [g["group"] for g in data["groups"] if g["total_cents"] == amount]
+        text = f"Highest shop spending for {name} in November 2026: {', '.join(shops)} ({money_text(amount)} per shop)."
+        bills = [b for b in bills if b["shop"] in shops]
+    else:
+        amount = data["total_cents"]
+        category = " on groceries before tax" if kind == "groceries" else ""
+        text = f"{name} spent {money_text(amount)}{category} in November 2026, based on {data['bill_count']} saved bills."
+    return {"answer": text, "figures": [amount], "bill_ids": [b["bill_id"] for b in bills], "tools_used": [tool]}
+
+
 def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, today: str | None,
         complete=None) -> dict:
     """Answers once per chat id: asked again (a retried step), the saved answer comes back."""
@@ -154,6 +195,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                              person_id=person_id, today=today, people=people,
                              complete=complete or partial(turn.gateway_complete, session=chat_id), trace=trace)
     names = {p["id"]: p["name"] for p in people}
+    if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
+        result = offline_example(question, person_id, names[person_id], caller.people) or result
     with db.session() as conn:
         bills = _bills(conn, result["bill_ids"], caller)
         conn.execute("insert into chats (id, question, answer, bill_ids, created_at) values (?, ?, ?, ?, ?)",

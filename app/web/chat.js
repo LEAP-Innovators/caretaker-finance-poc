@@ -55,8 +55,8 @@
     const name = personName();
     $("chat-about").textContent = name ? `About ${name}, from saved bills` : "";
     $("question").placeholder = name ? `Ask about ${name}'s spending` : "Ask about spending";
-    const list = name ? [`How much did ${name} spend in November?`, `How much went on groceries for ${name} in November?`,
-      `Which shop cost the most for ${name} in November?`] : [];
+    const list = name ? [`How much did ${name} spend in November 2026?`, `How much went on groceries for ${name} in November 2026?`,
+      `Which shop cost the most for ${name} in November 2026?`] : [];
     $("ask-examples").replaceChildren(...list.map((text) => {
       const button = el("button", { type: "button", className: "btn outline sm", textContent: text });
       button.addEventListener("click", () => { $("question").value = text; ask(); });
