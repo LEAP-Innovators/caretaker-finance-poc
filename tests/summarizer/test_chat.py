@@ -250,3 +250,49 @@ def test_recently_saved_bill_can_have_an_older_purchase_date(client):
     assert latest_purchase != old
     assert ledger.list_bills("p_a", limit=1)["bills"][0]["bill_id"] == latest_purchase
     assert ledger.list_bills("p_a", limit=1, order_by="saved_at")["bills"][0]["bill_id"] == old
+
+
+def _bill_with_an_unread_item(person_id="p_a"):
+    """A saved $100.00 clinic bill whose medical item has no amount on it (the reader could not read it)."""
+    with db.session() as conn:
+        owner = conn.execute("select caretaker_id from people where id = ?", (person_id,)).fetchone()
+        conn.execute("""insert into bills (id, person_id, caretaker_id, shop, bill_date, total_cents, tax_cents, photo_path,
+                        status, created_at) values ('b_unread', ?, ?, 'Brookside Clinic', '2026-11-20', 10000, null,
+                        null, 'saved', ?)""", (person_id, owner["caretaker_id"], db.now()))
+        conn.execute("""insert into bill_items (id, bill_id, description, quantity, total_cents, category)
+                        values ('i_unread', 'b_unread', 'Office visit', '1', null, 'medical')""")
+
+
+def test_an_item_with_no_amount_never_becomes_a_zero_total(client):
+    _bill_with_an_unread_item()
+    ledger = lookups.Ledger(C1_PEOPLE)
+    total = ledger.spend_total("p_a", category="medical", **NOV)
+    assert total["found"] == "incomplete" and "total_cents" not in total and total["items_without_amount"] == 1
+    assert any(b["bill_id"] == "b_unread" and "amount_cents" not in b for b in total["bills"])
+    by_category = ledger.spend_by("category", person_id="p_a", **NOV)
+    medical = next(g for g in by_category["groups"] if g["group"] == "medical")
+    assert "total_cents" not in medical and medical["items_without_amount"] == 1
+    assert "total_cents" not in by_category  # a grand total with an unknown part in it is not a total
+    assert ledger.spend_total("p_a", **NOV)["total_cents"] > 0  # the bill's own total is known: no change there
+
+
+def test_an_incomplete_total_gives_the_chat_no_figure_to_show(client, monkeypatch):
+    _bill_with_an_unread_item()
+
+    def complete(messages, specs):
+        if messages[-1]["role"] != "tool":
+            return Reply("", [Call("c1", "spend_total", json.dumps({"person_id": "p_a", "category": "medical", **NOV}))])
+        return Reply("Resident A spent $0.00 on medical in November.")
+
+    out = turn.answer("Medical spending in November?", lookups.tools(C1_PEOPLE), person_id="p_a", complete=complete)
+    assert out["answer"] == CANT_SEE and out["figures"] == []
+
+
+def test_the_offline_groceries_answer_says_when_an_amount_is_missing(client):
+    _bill_with_an_unread_item()
+    with db.session() as conn:
+        conn.execute("update bill_items set category = 'groceries' where id = 'i_unread'")
+    out = service.offline_example("How much went on groceries for Resident A in November?", "p_a", "Resident A",
+                                  C1_PEOPLE, [])
+    assert out["answer"].startswith("I can't give an exact total for Resident A: 1 item has no amount")
+    assert out["figures"] == [] and "b_unread" in out["bill_ids"]

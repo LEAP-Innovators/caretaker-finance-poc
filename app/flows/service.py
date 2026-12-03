@@ -4,6 +4,7 @@ Without Temporal (tests and offline evals) the same steps run in the API process
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
@@ -31,19 +32,69 @@ def _sync_now(person_id: str | None) -> str:
 
 async def bill_saved(bill_id: str, person_id: str) -> dict:
     """{"matched": [...], "flags": [...], "graph": "synced" | "behind" | "off"}. Never fails: the bill is saved
-    already, and anything left undone here is caught up by the next run."""
+    already, with its follow-up work in pending_work; that is marked done here, or left for catch_up when it failed."""
     try:
-        if temporal.on():
-            return await temporal.run(BillSaved.run, BillSavedRequest(bill_id, person_id),
-                                      workflow_id=f"bill-saved-{bill_id}", task_queue=temporal.queue(TASK_QUEUE),
-                                      wait=AFTER_SAVE_WAIT,
-                                      summary=f"After a bill is saved for {await run_in_threadpool(db.person_name, person_id)}: "
-                                              "match it to the card statement, update the graph")
-        result = await run_in_threadpool(rematch.bill_saved, bill_id)
-        return {**result, "graph": await run_in_threadpool(_sync_now, person_id)}
+        result = await _run_bill_saved(bill_id, person_id)
     except Exception as error:  # the bill stays saved whatever happens here
         log.warning("After-save flow for %s did not finish (%s)", bill_id, type(error).__name__)
+        await run_in_threadpool(_tried, bill_id, type(error).__name__)
         return {"matched": [], "flags": [], "graph": "behind"}
+    await run_in_threadpool(_tried, bill_id, None)
+    return result
+
+
+async def _run_bill_saved(bill_id: str, person_id: str) -> dict:
+    if temporal.on():
+        return await temporal.run(BillSaved.run, BillSavedRequest(bill_id, person_id),
+                                  workflow_id=f"bill-saved-{bill_id}", task_queue=temporal.queue(TASK_QUEUE),
+                                  wait=AFTER_SAVE_WAIT,
+                                  summary=f"After a bill is saved for {await run_in_threadpool(db.person_name, person_id)}: "
+                                          "match it to the card statement, update the graph")
+    result = await run_in_threadpool(rematch.bill_saved, bill_id)
+    return {**result, "graph": await run_in_threadpool(_sync_now, person_id)}
+
+
+def _tried(bill_id: str, error: str | None) -> None:
+    """One more try of a bill's follow-up work: done when there was no error, else the error type is kept."""
+    with db.session() as conn:
+        conn.execute("""update pending_work set tries = tries + 1, last_error = ?,
+                        done_at = case when ? is null then ? end
+                        where bill_id = ? and kind = 'bill_saved' and done_at is null""",
+                     (error, error, db.now(), bill_id))
+
+
+def _undone(limit: int) -> list[dict]:
+    with db.session() as conn:
+        return conn.execute("""select bill_id, person_id from pending_work where kind = 'bill_saved' and done_at is null
+                               order by created_at limit ?""", (limit,)).fetchall()
+
+
+async def catch_up(limit: int = 20) -> int:
+    """Runs follow-up work left undone (Temporal was down, the app stopped mid-way), oldest first. Matching a bill
+    again changes nothing, so a try that did more than it recorded is safe to repeat. Returns how many are done now."""
+    done = 0
+    for row in await run_in_threadpool(_undone, limit):
+        await bill_saved(row["bill_id"], row["person_id"])
+        done += not any(r["bill_id"] == row["bill_id"] for r in await run_in_threadpool(_undone, limit))
+    return done
+
+
+_background: set[asyncio.Task] = set()
+
+
+def catch_up_soon() -> None:
+    """Starts catch_up in the background unless one runs already: at app start, and after a save whose own work
+    went through (so the platform is up). The caller does not wait for it."""
+    if any(not task.done() for task in _background):
+        return
+    task = asyncio.get_running_loop().create_task(catch_up())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+def stop_catching_up() -> None:
+    for task in list(_background):
+        task.cancel()
 
 
 async def sync_graph_at_start() -> bool:

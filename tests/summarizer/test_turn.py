@@ -26,9 +26,18 @@ def broken(**_):
     raise RuntimeError("database gone")
 
 
+def refusing(**_):
+    return {"refused": "That resident is not one you look after."}
+
+
+def empty(**_):
+    return {"found": "nothing", "note": "No saved bills match."}
+
+
 OBJECT = {"type": "object", "properties": {}}
 TOOLS = [Tool("spend_total", "Total spent", OBJECT, spend_total), Tool("list_bills", "Bills", OBJECT, list_bills),
-         Tool("broken", "Always fails", OBJECT, broken)]
+         Tool("broken", "Always fails", OBJECT, broken), Tool("refusing", "Says no", OBJECT, refusing),
+         Tool("empty", "Finds nothing", OBJECT, empty)]
 
 
 def scripted(*replies):
@@ -138,3 +147,27 @@ def test_plain_hides_ids_numbers_and_tool_names(text, shown):
 
 def test_dollars_in():
     assert guards.dollars_in("$1,204.50, $3 and $ 0.99 but not 4.50") == [120450, 300, 99]
+
+
+@pytest.mark.parametrize("tool", ["refusing", "empty"])
+def test_a_refused_or_empty_look_up_reads_no_data_so_no_amount_gets_through(tool):
+    model = scripted(calls((tool, {})), Reply("Resident B spent 999 dollars in November."))
+    out = answer("How much did Resident B spend?", TOOLS, complete=model)
+    assert out["answer"] == guards.CANT_SEE and out["figures"] == []
+
+
+@pytest.mark.parametrize("text", ["Resident A spent 999 dollars.", "Resident A spent USD 999.", "About 40 bucks a day."])
+def test_an_amount_in_words_no_look_up_returned_is_replaced(text):
+    model = scripted(calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})), Reply(text))
+    assert answer("How much?", TOOLS, complete=model)["answer"] == guards.CANT_SEE
+
+
+def test_an_amount_in_words_the_look_up_returned_is_kept():
+    model = scripted(calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
+                     Reply("Resident A spent 12,345.67 dollars in November."))
+    out = answer("How much?", TOOLS, complete=model)
+    assert out["answer"] == "Resident A spent 12,345.67 dollars in November." and out["figures"] == [1234567]
+
+
+def test_dollars_in_words():
+    assert guards.dollars_in("999 dollars, 1 dollar, USD 12.50, 40 bucks and $3") == [99900, 100, 1250, 4000, 300]

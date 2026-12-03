@@ -91,3 +91,15 @@ create table if not exists chats (               -- Summarizer
   bill_ids   text not null default '[]',          -- JSON list
   created_at text not null
 );
+
+create table if not exists pending_work (         -- work that must follow a commit (an outbox), kept until it is done
+  id         text primary key,
+  kind       text not null,                       -- bill_saved: match the bill to card lines, update the graph
+  bill_id    text not null references bills(id),
+  person_id  text not null references people(id),
+  tries      integer not null default 0,
+  last_error text,                                -- the error type of the last try, never its message
+  created_at text not null,
+  done_at    text
+);
+create index if not exists pending_work_undone on pending_work (done_at, created_at);

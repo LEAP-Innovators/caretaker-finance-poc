@@ -35,8 +35,10 @@ async def lifespan(_app):
     stop = asyncio.Event()
     steps = asyncio.create_task(worker.serve(stop)) if worker.in_app() else None
     await flows.sync_graph_at_start()
+    flows.catch_up_soon()  # follow-up work a stop or an outage left undone
     async with mcp_server.mount.running():
         yield
+    flows.stop_catching_up()
     stop.set()
     if steps:
         await asyncio.wait_for(steps, 20)

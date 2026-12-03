@@ -159,6 +159,11 @@ def offline_example(question, person_id, name, people, trace):
     if data.get("found") == "nothing":
         return {"answer": f"No saved bills match this question for {name} in November 2026.",
                 "bill_ids": [], "figures": [], "tools_used": [tool]}
+    if data.get("found") == "incomplete" or "total_cents" not in data:  # an item with no amount: no exact figure
+        count = data.get("items_without_amount", 1)
+        return {"answer": f"I can't give an exact total for {name}: {count} {'item has' if count == 1 else 'items have'} "
+                          "no amount on the bill. You can check it on the Receipts tab.",
+                "bill_ids": [b["bill_id"] for b in data.get("bills", [])], "figures": [], "tools_used": [tool]}
     bills = data["bills"]
     if kind == "shop":
         amount = data["groups"][0]["total_cents"]

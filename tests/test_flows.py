@@ -98,6 +98,54 @@ def test_the_bill_is_saved_even_when_the_flow_fails(client, monkeypatch):
     assert saved["id"] in [b["id"] for b in client.get("/bills", params={"person_id": "p_a"}).json()]
 
 
+def pending(bill_id):
+    with db.session() as conn:
+        return conn.execute("select * from pending_work where bill_id = ?", (bill_id,)).fetchone()
+
+
+def test_a_saved_bill_keeps_its_follow_up_work_until_it_is_done(client):
+    saved = save_demo_bill(client)
+    row = pending(saved["id"])
+    assert row["kind"] == "bill_saved" and row["done_at"] is not None and row["tries"] == 1
+
+
+def test_follow_up_work_that_failed_is_kept_and_done_on_the_next_catch_up(client, monkeypatch):
+    import asyncio
+    from app.flows import service as flows
+    line, line_flag = waiting_line()
+    real = rematch.bill_saved
+
+    def broken(bill_id):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(rematch, "bill_saved", broken)
+    saved = save_demo_bill(client)
+    row = pending(saved["id"])
+    assert row["done_at"] is None and row["tries"] == 1 and row["last_error"] == "RuntimeError"
+    assert flag(line_flag)["status"] == "open"  # nothing matched yet, but the work is not lost
+
+    monkeypatch.setattr(rematch, "bill_saved", real)
+    assert asyncio.run(flows.catch_up()) == 1
+    assert pending(saved["id"])["done_at"] is not None and flag(line_flag)["status"] == "closed"
+    assert asyncio.run(flows.catch_up()) == 0  # done work is never run again
+
+
+def test_a_bill_and_its_follow_up_work_are_written_together(client, monkeypatch):
+    from app.receipts import service
+    draft = scan(client).json()
+
+    def no_room(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(service, "_follow_up", no_room)
+    with pytest.raises(RuntimeError):
+        service.save(draft["draft_id"], checked(draft))
+    with db.session() as conn:  # neither the bill nor its work: the draft can be saved again
+        assert conn.execute("select saved_bill_id from drafts where id = ?", (draft["draft_id"],)).fetchone()[
+            "saved_bill_id"] is None
+        assert conn.execute("select count(*) as n from pending_work").fetchone()["n"] == 0
+
+
 # Graph payload -----------------------------------------------------------------------------------------------------
 
 def test_the_graph_holds_one_persons_part_with_links(client):

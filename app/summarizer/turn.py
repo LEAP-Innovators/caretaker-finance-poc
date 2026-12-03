@@ -92,6 +92,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     cents: set[int] = set()
     bill_ids: list[str] = []
     used: list[str] = []
+    read: list[str] = []  # look-ups that found something (not refused, not empty)
     lookups = 0
     try:
         while True:
@@ -106,20 +107,21 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 result = "No more look-ups in this turn; answer with what you have."
                 if lookups < max_lookups:
                     lookups += 1
-                    result = run(by_name.get(call.name), call, cents, bill_ids, used, trace)
+                    result = run(by_name.get(call.name), call, cents, bill_ids, used, trace, read)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
     except llm.ModelOff:
         return {"answer": NOT_ON, "figures": [], "bill_ids": [], "tools_used": []}
-    text, figures = guard(reply.text, read_any=bool(used), known_cents=cents, tool_names=tuple(by_name))
+    # Only look-ups that found something count as data read: a refused or empty one gives no grounds for a figure.
+    text, figures = guard(reply.text, read_any=bool(read), known_cents=cents, tool_names=tuple(by_name))
     if text.startswith(CANT_SEE):
         return {"answer": text, "figures": [], "bill_ids": [], "tools_used": used}
     return {"answer": text, "figures": figures, "bill_ids": bill_ids, "tools_used": used}
 
 
 def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str],
-        trace: list[dict] | None = None) -> str:
+        trace: list[dict] | None = None, read: list[str] | None = None) -> str:
     """One look-up. Its text goes back to the model; what it returned is noted only when it worked.
     `trace` gets what was asked and how much came back (counts only, never figures), for "how I worked this out"."""
     if tool is None:  # made up or not offered: never called
@@ -142,8 +144,11 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
     bill_ids.extend(i for i in found_ids if i not in bill_ids)
     if tool.name not in used:
         used.append(tool.name)
+    info = found(result)
+    if read is not None and not ({"refused", "nothing"} & set(info)):
+        read.append(tool.name)
     if trace is not None:
-        trace.append({"name": tool.name, "arguments": arguments, "found": found(result)})
+        trace.append({"name": tool.name, "arguments": arguments, "found": info})
     return text
 
 

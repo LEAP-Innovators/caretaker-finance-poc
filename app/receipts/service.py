@@ -170,9 +170,19 @@ def checked(body: dict) -> dict:
     return {"shop": shop.strip(), "bill_date": bill_date, "total_cents": total, "tax_cents": tax, "items": clean}
 
 
+def _follow_up(conn, bill_id: str, person_id: str) -> None:
+    """The work that must follow this save (matching it to card lines, the graph), written in the same commit as the
+    bill, so neither is ever there without the other. app/flows runs it and marks it done; flows.catch_up runs what
+    failed again."""
+    conn.execute("""insert into pending_work (id, kind, bill_id, person_id, tries, created_at)
+                    values (?, 'bill_saved', ?, ?, 0, ?)""", (db.new_id("w"), bill_id, person_id, db.now()))
+
+
 def save(draft_id: str, body: dict) -> dict:
     values = checked(body)
     with db.session() as conn:
+        # Take the write lock before reading the draft: a second save of the same draft waits here, then sees it saved.
+        conn.execute("begin immediate")
         draft = conn.execute("select * from drafts where id = ?", (draft_id,)).fetchone()
         if not draft:
             raise Refused("draft_not_found", 404)
@@ -202,6 +212,7 @@ def save(draft_id: str, body: dict) -> dict:
             conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
                             values (?, 'duplicate_bill', ?, ?, 'open', ?)""", (flag["id"], bill_id, detail, db.now()))
             flags.append(flag)
+        _follow_up(conn, bill_id, owner["id"])
         conn.execute("update drafts set saved_bill_id = ? where id = ?", (bill_id, draft_id))
     return {**bill, "status": "saved", "duplicate_of": copies[0]["id"] if copies else None, "flags": flags}
 

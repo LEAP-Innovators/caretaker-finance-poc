@@ -37,6 +37,7 @@
   let draft = null;
   let photoUrl = null;
   let forLine = null;  // the card payment the person was sent here to upload a bill for
+  let reads = 0;  // each photo read gets a number; an answer that comes back after something newer is dropped
 
   const loadCategories = () => api("/receipts/categories").then((list) => { categories = list; }).catch(() => {});
   loadCategories();
@@ -76,19 +77,27 @@
     const file = $("photo").files[0];
     if (!file) { status($("scan-status"), "Choose a photo of a bill first.", "error"); return; }
     const form = new FormData();
+    const who = person();
+    const ticket = ++reads;
     form.append("photo", file);
-    form.append("person_id", person());
+    form.append("person_id", who);
     busy($("scan-button"), true, "Reading…");
     status($("scan-status"), "Reading the bill. This can take a few seconds.");
+    // Read for one resident: if the resident changed (or another read started) meanwhile, the answer is dropped,
+    // so a bill is never shown, or saved, under someone else's name.
+    const current = () => ticket === reads && who === person();
     try {
-      draft = await api("/receipts/scan", { method: "POST", body: form });
+      const read = await api("/receipts/scan", { method: "POST", body: form });
+      if (!current()) return;
+      draft = read;
       if (!categories.length) await loadCategories();
+      if (!current()) { draft = null; return; }
       status($("scan-status"), "");
       showDraft();
     } catch (error) {
-      status($("scan-status"), say(error), "error");
+      if (current()) status($("scan-status"), say(error), "error");
     } finally {
-      busy($("scan-button"), false, "Read bill");
+      if (ticket === reads) busy($("scan-button"), false, "Read bill");
     }
   });
 
@@ -307,6 +316,8 @@
   // A bill read in the chat: the same photo goes in the well and the draft opens at the check step.
   document.addEventListener("checkdraft", async (event) => {
     const { draft: read, file } = event.detail;
+    reads++;  // this draft is newer than any read still running on this tab
+    busy($("scan-button"), false, "Read bill");
     const files = new DataTransfer();
     files.items.add(file);
     $("photo").files = files.files;
@@ -329,10 +340,15 @@
   $("bills-retry").addEventListener("click", () => loadBills());
   $("month").addEventListener("change", () => loadBills());
   document.addEventListener("personchange", () => {
-    const wasChecking = draft !== null;
+    const wasReading = $("scan-button").disabled;
+    reads++;  // a read still running belongs to the resident before
+    busy($("scan-button"), false, "Read bill");
+    const wasChecking = draft !== null || wasReading;
     closeDraft();
     showForLine(null);
-    status($("scan-status"), wasChecking ? `The bill you were checking was not saved. Read it again to save it for ${personName()}.` : "");
+    status($("scan-status"), wasReading
+      ? `Reading stopped because the resident changed. Read the photo again to save it for ${personName()}.`
+      : wasChecking ? `The bill you were checking was not saved. Read it again to save it for ${personName()}.` : "");
     loadBills();
   });
 })();

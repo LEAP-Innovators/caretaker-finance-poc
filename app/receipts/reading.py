@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import threading
 from pathlib import Path
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -409,8 +410,16 @@ class LocalImages:
 
     def put(self, key: str, image: bytes) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
-        with open(self._path(key), "xb") as file:  # never overwrite a kept photo
-            file.write(image)
+        path = self._path(key)
+        part = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.part")
+        part.write_bytes(image)  # written in full first, so a stopped write never leaves half a photo under the key
+        try:
+            os.link(part, path)  # never overwrite a kept photo
+        except FileExistsError:
+            if path.read_bytes() != image:  # the same step tried again writes the same photo: fine
+                raise
+        finally:
+            part.unlink(missing_ok=True)
 
     def get(self, key: str) -> bytes:
         return self._path(key).read_bytes()
