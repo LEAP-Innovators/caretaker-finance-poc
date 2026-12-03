@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from app import db
-from tests.conftest import checked, scan
+from tests.conftest import DEMO_PHOTO, checked, scan
 
 
 def test_seed_is_loaded_once(client):
@@ -64,6 +64,60 @@ def test_every_listed_bill_has_its_own_items_only(client):
     assert len(listed) == 70 and all(len(row["items"]) == counts[row["id"]] for row in listed)
     assert [i["description"] for i in listed[0]["items"]] == [r["description"] for r in first]
     assert all("bill_id" not in i for row in listed for i in row["items"])
+
+
+def test_two_saves_of_one_draft_at_the_same_moment_make_one_bill(client, monkeypatch):
+    import threading
+    import time
+    from app.receipts import duplicates, service
+    draft = scan(client).json()
+    slow = duplicates.possible_copies
+
+    def possible_copies(*args, **kwargs):  # both saves are inside the check at the same time
+        time.sleep(0.3)
+        return slow(*args, **kwargs)
+
+    monkeypatch.setattr(duplicates, "possible_copies", possible_copies)
+    outcomes = []
+
+    def save():
+        try:
+            outcomes.append(service.save(draft["draft_id"], checked(draft))["id"])
+        except service.Refused as refused:
+            outcomes.append(refused.reason)
+
+    threads = [threading.Thread(target=save) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(o.startswith("b_") for o in outcomes) == [False, True] and "draft_already_saved" in outcomes
+    with db.session() as conn:
+        assert conn.execute("select count(*) as n from bills where photo_path = ?",
+                            (draft["draft_id"],)).fetchone()["n"] == 1
+
+
+def test_a_scan_step_that_is_tried_again_after_keeping_the_photo_still_makes_the_draft(client, monkeypatch):
+    from app.receipts import categories, service
+    photo = DEMO_PHOTO.read_bytes()
+    real = categories.categorize
+
+    def cut_off(*args, **kwargs):
+        raise RuntimeError("worker stopped")
+
+    monkeypatch.setattr(categories, "categorize", cut_off)
+    with pytest.raises(RuntimeError):
+        service.scan(photo, "p_a", draft_id="d_retry")  # the photo is kept, the draft is not written
+    monkeypatch.setattr(categories, "categorize", real)
+    assert service.scan(photo, "p_a", draft_id="d_retry")["draft_id"] == "d_retry"  # Temporal's retry
+
+
+def test_a_kept_photo_is_never_replaced_by_a_different_one(tmp_path):
+    from app.receipts import reading
+    images = reading.LocalImages(tmp_path)
+    images.put("d_1", b"first")
+    images.put("d_1", b"first")  # the same step again: fine
+    with pytest.raises(FileExistsError):
+        images.put("d_1", b"other")
+    assert images.get("d_1") == b"first"
 
 
 def test_the_same_bill_for_another_person_is_not_a_duplicate(client):

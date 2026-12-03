@@ -56,6 +56,8 @@ async def save(draft_id: str, body: dict = Body(...), caller: access.Caller = De
     except service.Refused as error:
         refused(error.reason, error.status)
     after = await flows.bill_saved(bill["id"], bill["person_id"])
+    if after["graph"] != "behind":  # this save's work went through: older work left undone can run now
+        flows.catch_up_soon()
     return {**bill, "flags": bill["flags"] + after["flags"], "matched_card_lines": after["matched"],
             "graph": after["graph"]}
 

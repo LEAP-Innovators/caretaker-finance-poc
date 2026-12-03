@@ -34,7 +34,11 @@ LONG_NUMBER = re.compile(r"(?<![\d.,$])\d{6,}(?![\d.,])")
 CLAIMED_CHANGE = re.compile(r"\bI(?:'ve| have)?\s+(?:now\s+|just\s+)?(?:changed|updated|sent|deleted|removed|marked|"
                             r"moved|approved|paid|posted|recorded|saved|created|cancelled|matched|fixed)\b", re.I)
 FIGURE = re.compile(r"\$\s?\d|\d")
-DOLLARS = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{2}))?(?!\d)")
+AMOUNT = r"(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{2}))?"
+# An amount of money however it is written: $999, USD 999, 999 dollars, 40 bucks. Each one must be a figure a look-up
+# returned, or the answer is replaced.
+DOLLARS = re.compile(rf"\$\s?{AMOUNT}(?!\d)|\bUSD\s?{AMOUNT}(?!\d)|(?<![\d.,]){AMOUNT}\s*(?:dollars?|bucks|USD)\b",
+                     re.I)
 
 
 def plain(text: str, tool_names: tuple[str, ...] = ()) -> str:
@@ -48,7 +52,12 @@ def plain(text: str, tool_names: tuple[str, ...] = ()) -> str:
 
 def dollars_in(text: str) -> list[int]:
     """Every dollar amount in the text, in cents, in order."""
-    return [int(whole.replace(",", "")) * 100 + int(cents or 0) for whole, cents in DOLLARS.findall(text or "")]
+    found = []
+    for match in DOLLARS.finditer(text or ""):
+        groups = match.groups()
+        whole, cents = next((groups[i], groups[i + 1]) for i in (0, 2, 4) if groups[i] is not None)
+        found.append(int(whole.replace(",", "")) * 100 + int(cents or 0))
+    return found
 
 
 def guard(text: str, *, read_any: bool, known_cents: set[int], tool_names: tuple[str, ...] = ()) -> tuple[str, list[int]]:

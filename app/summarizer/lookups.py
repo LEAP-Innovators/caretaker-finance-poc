@@ -37,6 +37,8 @@ FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
 TAX_NOTE = "Category amounts add up the items in that category; tax is not in any category."
+INCOMPLETE = ("Some items in these bills have no amount on the bill, so there is no exact total. Say the total can't be "
+              "given because of that, how many items have no amount, and that the bill can be checked on the Receipts tab.")
 NOTHING = ("No saved bills match these filters, so there is no figure to give. Answer: I can't see that yet, "
            "and suggest another person, month or shop.")
 KINDS = {"duplicate_bill": "possible copy of another bill", "missing_receipt": "card payment with no bill",
@@ -108,16 +110,20 @@ class Ledger:
                 inside = [i for i in row["items"] if i["category"] == category]
                 if not inside:
                     continue
-                row["amount_cents"] = sum(i["total_cents"] or 0 for i in inside)
+                unread = sum(i["total_cents"] is None for i in inside)  # no amount on the bill: unknown, never 0
+                row["amount_cents"] = None if unread else sum(i["total_cents"] for i in inside)
+                row["items_without_amount"] = unread
             else:
                 row["amount_cents"] = row["total_cents"]
+                row["items_without_amount"] = 0
             found.append(row)
         return found
 
     @staticmethod
     def behind(bills: list[dict]) -> dict:
         listed = [{"bill_id": b["id"], "person": b["person"], "shop": b["shop"], "bill_date": b["bill_date"],
-                   "amount_cents": b["amount_cents"]} for b in bills[:MAX_BILLS]]
+                   **({"amount_cents": b["amount_cents"]} if b["amount_cents"] is not None
+                      else {"amount": "not known: an item has no amount on the bill"})} for b in bills[:MAX_BILLS]]
         return {"bills": listed, **({"bills_not_listed": len(bills) - MAX_BILLS} if len(bills) > MAX_BILLS else {})}
 
     def spend_total(self, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> dict:
@@ -125,8 +131,11 @@ class Ledger:
         if not bills:
             return {"found": "nothing", "note": NOTHING}
         out = {"for": self._who(person_id), "category": category or "all", "shop": shop or "all",
-               "date_from": date_from, "date_to": date_to, "total_cents": sum(b["amount_cents"] for b in bills),
-               "bill_count": len(bills), **self.behind(bills)}
+               "date_from": date_from, "date_to": date_to, "bill_count": len(bills), **self.behind(bills)}
+        unread = sum(b["items_without_amount"] for b in bills)
+        if unread:  # a total with an unknown part is not a total: no figure, and the model is told why
+            return {"found": "incomplete", **out, "items_without_amount": unread, "note": INCOMPLETE}
+        out["total_cents"] = sum(b["amount_cents"] for b in bills)
         return {**out, "note": TAX_NOTE} if category else out
 
     def spend_by(self, group_by, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> dict:
@@ -135,26 +144,31 @@ class Ledger:
         bills = self.bills(person_id, category, shop, date_from, date_to)
         groups: dict[str, dict] = {}
 
-        def add(name: str, cents: int, bill_id: str):
-            group = groups.setdefault(name, {"group": name, "total_cents": 0, "bills": set()})
-            group["total_cents"] += cents
+        def add(name: str, cents: int | None, bill_id: str, unread: int = 0):
+            group = groups.setdefault(name, {"group": name, "total_cents": 0, "bills": set(), "unread": 0})
+            group["total_cents"] += cents or 0
+            group["unread"] += unread + (cents is None and not unread)
             group["bills"].add(bill_id)
 
         for bill in bills:
             if group_by == "category":
                 for item in bill["items"]:
                     if not category or item["category"] == category:
-                        add(item["category"], item["total_cents"] or 0, bill["id"])
+                        add(item["category"], item["total_cents"], bill["id"])
             else:
                 name = {"person": bill["person"], "shop": bill["shop"], "month": bill["bill_date"][:7]}[group_by]
-                add(name, bill["amount_cents"], bill["id"])
+                add(name, bill["amount_cents"], bill["id"], bill["items_without_amount"])
         ordered = sorted(groups.values(), key=lambda g: (-g["total_cents"], g["group"]))
         if not ordered:
             return {"found": "nothing", "note": NOTHING}
+        unread = sum(g["unread"] for g in ordered)
         out = {"group_by": group_by, "for": self._who(person_id),
-               "groups": [{"group": g["group"], "total_cents": g["total_cents"], "bill_count": len(g["bills"])}
-                          for g in ordered],
-               "total_cents": sum(g["total_cents"] for g in ordered), **self.behind(bills)}
+               "groups": [{"group": g["group"], "bill_count": len(g["bills"]),
+                           **({"items_without_amount": g["unread"]} if g["unread"] else {"total_cents": g["total_cents"]})}
+                          for g in ordered], **self.behind(bills)}
+        if unread:  # a group with an unknown part has no total, and so has the whole
+            return {**out, "items_without_amount": unread, "note": INCOMPLETE}
+        out["total_cents"] = sum(g["total_cents"] for g in ordered)
         return {**out, "note": TAX_NOTE} if group_by == "category" or category else out
 
     def list_bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None, limit=10, order_by='bill_date') -> dict:
