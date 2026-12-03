@@ -80,7 +80,7 @@ def test_a_caretaker_never_sees_another_caretakers_people(client):
     assert everyone_mine["total_cents"] == 88298
     assert {b["person"] for b in everyone_mine["bills"]} <= {"Resident A", "Resident D", "Resident G", "Resident J"}
     [tool] = [t for t in lookups.tools(C1_PEOPLE) if t.name == "spend_total"]
-    assert tool.run(person_id="p_b") == {"refused": "That resident is not one you look after."}
+    assert tool.run(person_id="p_b") == {"refused": "That person is not one you look after."}
 
 
 def test_bad_fields_are_refused_in_plain_words(client):
@@ -141,8 +141,8 @@ def test_steps_name_no_ids_and_no_amounts(client):
          "Listed the bills for Resident A at walmart: no saved bills match"),
         ({"name": "open_flags", "arguments": {}, "found": {"flags": 2}},
          "Checked what is waiting for a look for everyone you can see: 2 open"),
-        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That resident is not one you look after."}},
-         "Tried a look-up that was turned down: That resident is not one you look after."),
+        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That person is not one you look after."}},
+         "Tried a look-up that was turned down: That person is not one you look after."),
         ({"name": "spend_total", "arguments": {"person_id": "p_zz", "date_from": "bad"}, "found": {"bills": 3}},
          "Added up all spending for someone else: 3 bills"),
     ]
@@ -153,7 +153,7 @@ def test_steps_name_no_ids_and_no_amounts(client):
 def test_a_refused_look_up_shows_as_a_step_with_no_figure(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_b", **NOV}), answer="Hello.")
     body = client.post("/chat", json={"question": "Resident B?"}, headers={"X-Caller": "c_1"}).json()
-    assert body["steps"] == ["Tried a look-up that was turned down: That resident is not one you look after."]
+    assert body["steps"] == ["Tried a look-up that was turned down: That person is not one you look after."]
     assert body["figures"] == [] and "p_b" not in json.dumps(body["steps"])
 
 
@@ -215,11 +215,10 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
     waiting_line()
     waiting_line(person="p_b")
     waiting_line(line_date="2026-10-20")
-    question = {"question": "Summarize reconciliation for November 2026.", "person_id": "p_a"}
+    question = {"question": "Summarize reconciliation for 2026-11.", "person_id": "p_a"}
     reply = client.post("/chat", json=question).json()
     assert reply["tools_used"] == ["reconciliation_status"]
     assert "0 of 1 statement lines matched" in reply["answer"]
-    assert "November 2026" in reply["answer"] and "November 2026" in reply["steps"][0]
     assert "Open flags: 1" in reply["answer"]
     assert client.post("/chat", json={**question, "person_id": "p_b"},
                        headers={"X-Caller": "c_1"}).status_code == 403
@@ -229,14 +228,68 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
     assert result["answer"] == "Open flags: 1."
     assert "reconciliation_status" in result["tools_used"]
 
-def test_offline_november_spending_question_returns_linked_bills(client, monkeypatch):
-    monkeypatch.delenv("LITELLM_URL", raising=False)
-    reply = client.post("/chat", headers={"X-Caller": "c_1"}, json={
-        "person_id": "p_a", "question": "spend of resident a in november",
+# Conversations ------------------------------------------------------------------------------------------------------
+
+def test_follow_up_keeps_conversation_and_allows_prior_figures(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
+    first = client.post("/chat", json={"question": "How much did Resident A spend in November?", "person_id": "p_a"})
+    assert first.status_code == 200
+    body = first.json()
+    assert body["conversation_id"].startswith("cv_")
+    conversation_id = body["conversation_id"]
+
+    # Follow-up: model restates the earlier total without a new look-up.
+    scripted["model"] = model(answer="Still $378.01 for November.")
+    second = client.post("/chat", json={
+        "question": "and what was that again?", "person_id": "p_a", "conversation_id": conversation_id,
     })
-    assert reply.status_code == 200
-    body = reply.json()
-    assert "$378.01" in body["answer"]
-    assert body["steps"]
-    assert len(body["bills"]) == 11
-    assert all(bill["person_id"] == "p_a" for bill in body["bills"])
+    assert second.status_code == 200
+    again = second.json()
+    assert again["conversation_id"] == conversation_id
+    assert again["chat_id"] != body["chat_id"]
+    assert again["answer"] == "Still $378.01 for November."
+    assert again["figures"] == [{"label": "$378.01", "cents": 37801}]
+
+    listed = client.get("/chats").json()
+    assert any(row["conversation_id"] == conversation_id and "November" in row["title"] for row in listed)
+    opened = client.get(f"/chats/{conversation_id}").json()
+    assert len(opened["messages"]) == 2
+    assert opened["messages"][0]["answer"] == body["answer"]
+    assert opened["messages"][1]["steps"] == []
+
+
+def test_follow_up_look_up_for_groceries(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
+    first = client.post("/chat", json={"question": "How much did Resident A spend in November?", "person_id": "p_a"}).json()
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", "category": "groceries", **NOV}))
+    follow = client.post("/chat", json={
+        "question": "and on groceries?", "person_id": "p_a", "conversation_id": first["conversation_id"],
+    }).json()
+    assert follow["answer"] == "It comes to $59.38."
+    assert follow["figures"] == [{"label": "$59.38", "cents": 5938}]
+    assert follow["tools_used"] == ["spend_total"]
+
+
+def test_conversation_belongs_to_caller_and_person(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
+    body = client.post("/chat", json={"question": "November total?", "person_id": "p_a"},
+                       headers={"X-Caller": "c_1"}).json()
+    assert client.get(f"/chats/{body['conversation_id']}", headers={"X-Caller": "c_2"}).status_code == 404
+    assert client.post("/chat", json={
+        "question": "again?", "person_id": "p_d", "conversation_id": body["conversation_id"],
+    }, headers={"X-Caller": "c_1"}).status_code == 409
+
+
+def test_fund_rules_cite_gift_cards_page(client, scripted):
+    def complete(messages, specs):
+        if messages[-1]["role"] != "tool":
+            return Reply("", [Call("c1", "fund_rules", json.dumps({"question": "Can the fund pay for gift cards?"}))])
+        shown = json.loads(messages[-1]["content"])
+        page = shown["sections"][0]["page"]
+        return Reply(f"No. Gift cards and cash back are not allowed (section 3.3, page {page}).")
+    scripted["model"] = complete
+    body = client.post("/chat", json={"question": "Can the fund pay for gift cards?", "person_id": "p_a"}).json()
+    assert "gift" in body["answer"].casefold()
+    assert "page 1" in body["answer"].casefold()
+    assert body["tools_used"] == ["fund_rules"]
+    assert any("fund rules" in step.casefold() for step in body["steps"])

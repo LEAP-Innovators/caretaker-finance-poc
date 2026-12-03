@@ -53,9 +53,9 @@ def fresh():
 
 def test_a_figure_comes_from_the_look_up_as_dollars():
     model = scripted(calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
-                     Reply("Resident A spent $12,345.67 in November."))
+                     Reply("Person A spent $12,345.67 in November."))
     out = answer("How much in November?", TOOLS, person_id="p_a", complete=model)
-    assert out == {"answer": "Resident A spent $12,345.67 in November.", "figures": [1234567], "bill_ids": [],
+    assert out == {"answer": "Person A spent $12,345.67 in November.", "figures": [1234567], "bill_ids": [],
                    "tools_used": ["spend_total"]}
     tool_message = model.seen[1][0][-1]
     assert tool_message["role"] == "tool" and '"total": "$12,345.67"' in tool_message["content"]
@@ -64,7 +64,7 @@ def test_a_figure_comes_from_the_look_up_as_dollars():
 
 def test_a_dollar_figure_no_look_up_returned_is_replaced():
     model = scripted(calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
-                     Reply("Resident A spent $12,345.67, about $400 a day."))
+                     Reply("Person A spent $12,345.67, about $400 a day."))
     out = answer("How much?", TOOLS, complete=model)
     assert out["answer"] == guards.CANT_SEE and out["figures"] == [] and out["bill_ids"] == []
 
@@ -102,7 +102,7 @@ def test_at_most_four_look_ups_then_no_tools_are_offered():
 
 def test_bad_inputs_and_failures_read_nothing():
     model = scripted(calls(("spend_total", {"nope": 1}), ("broken", {})),
-                     Reply("Resident A spent $12,345.67."))
+                     Reply("Person A spent $12,345.67."))
     out = answer("How much?", TOOLS, complete=model)
     assert out["answer"] == guards.CANT_SEE and out["tools_used"] == []
     tool_texts = [m["content"] for m in model.seen[1][0] if m["role"] == "tool"]

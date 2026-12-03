@@ -69,6 +69,25 @@ def session():
         conn.close()
 
 
+def _column_names(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row["name"] for row in conn.execute(f"pragma table_info({table})").fetchall()}
+
+
+def _ensure_summarizer(conn: sqlite3.Connection) -> None:
+    """Older PoC DBs had a flat chats table; add conversation columns without wiping seed data."""
+    cols = _column_names(conn, "chats")
+    if "conversation_id" not in cols:
+        conn.execute("alter table chats add column conversation_id text")
+    cols = _column_names(conn, "chats")
+    if "figures" not in cols:
+        conn.execute("alter table chats add column figures text not null default '[]'")
+    if "steps" not in cols:
+        conn.execute("alter table chats add column steps text not null default '[]'")
+    if "tools_used" not in cols:
+        conn.execute("alter table chats add column tools_used text not null default '[]'")
+
+
 def init() -> None:
     with session() as conn:
         conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+        _ensure_summarizer(conn)

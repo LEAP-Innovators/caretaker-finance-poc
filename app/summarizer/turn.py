@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .. import llm
-from .guards import CANT_SEE, RULES, guard
+from .guards import CANT_SEE, RULES, dollars_in, guard
 
 MAX_LOOKUPS = 4
 NOT_ON = "The question helper is not switched on here yet."
@@ -83,16 +83,23 @@ def context(person_id: str | None, today: str | None, people: list[dict] | None 
 
 def answer(question: str, tools: list[Tool], *, person_id: str | None = None, today: str | None = None,
            complete: Callable[[list[dict], list[dict] | None], Reply] = gateway_complete,
-           max_lookups: int = MAX_LOOKUPS, people: list[dict] | None = None, trace: list[dict] | None = None) -> dict:
+           max_lookups: int = MAX_LOOKUPS, people: list[dict] | None = None, trace: list[dict] | None = None,
+           history: list[dict] | None = None, prior_cents: set[int] | None = None) -> dict:
     """`people`: who the caller may ask about ({"id", "name"}), so the model can turn a name into a look-up field.
-    `trace`, if given, gets one entry per look-up that ran: {"name", "arguments", "found"} (see run)."""
+    `trace`, if given, gets one entry per look-up that ran: {"name", "arguments", "found"} (see run).
+    `history`: earlier turns in this conversation as {"question", "answer"} (oldest first); sent before the new question.
+    `prior_cents`: dollar figures (cents) from earlier answers in the same conversation; allowed in follow-ups."""
     by_name = {t.name: t for t in tools}
-    messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people)},
-                {"role": "user", "content": question[:500]}]
-    cents: set[int] = set()
+    messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people)}]
+    for turn in history or []:
+        messages.append({"role": "user", "content": (turn.get("question") or "")[:500]})
+        messages.append({"role": "assistant", "content": (turn.get("answer") or "")[:900]})
+    messages.append({"role": "user", "content": question[:500]})
+    cents: set[int] = set(prior_cents or ())
     bill_ids: list[str] = []
     used: list[str] = []
     lookups = 0
+    reply = Reply()
     try:
         while True:
             offer = [t.spec() for t in tools] if lookups < max_lookups else None
@@ -112,7 +119,9 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
     except llm.ModelOff:
         return {"answer": NOT_ON, "figures": [], "bill_ids": [], "tools_used": []}
-    text, figures = guard(reply.text, read_any=bool(used), known_cents=cents, tool_names=tuple(by_name))
+    # Follow-ups may restate a figure from an earlier answer; look-ups this turn still count as "read".
+    read_any = bool(used) or bool(prior_cents)
+    text, figures = guard(reply.text, read_any=read_any, known_cents=cents, tool_names=tuple(by_name))
     if text.startswith(CANT_SEE):
         return {"answer": text, "figures": [], "bill_ids": [], "tools_used": used}
     return {"answer": text, "figures": figures, "bill_ids": bill_ids, "tools_used": used}
@@ -138,6 +147,8 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
         return "That look-up failed."
     found_cents, found_ids = set(), []
     text = json.dumps(shown(result, found_cents, found_ids), ensure_ascii=False)[:6000]
+    # Dollar strings inside look-up text (fund-rule pages cite $60, $25, …) are allowed too.
+    found_cents |= set(dollars_in(text))
     cents |= found_cents
     bill_ids.extend(i for i in found_ids if i not in bill_ids)
     if tool.name not in used:
@@ -148,13 +159,19 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
 
 
 def found(result) -> dict:
-    """How much a look-up found, without any amount: {"refused": text} | {"nothing": True} | {"bills": n} | {"flags": n}."""
+    """How much a look-up found, without any amount: {"refused": text} | {"nothing": True} | {"bills": n} | {"flags": n}
+    | {"pages": [n, ...]}."""
     if not isinstance(result, dict):
         return {}
     if "refused" in result:
         return {"refused": str(result["refused"])}
     if result.get("found") == "nothing":
         return {"nothing": True}
+    if "sections" in result:
+        pages = sorted({s.get("page") for s in result["sections"] if s.get("page")})
+        return {"pages": pages} if pages else {"nothing": True}
+    if "shops" in result:
+        return {"bills": len(result["shops"])}
     if "count" in result:
         return {"flags": result["count"]}
     return {"bills": result.get("bill_count", len(result.get("bills", [])))}
