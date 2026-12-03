@@ -67,7 +67,7 @@ class Ledger:
         if person_id in (None, ""):
             return None
         if self.people is not None and person_id not in self.people:
-            raise Refusal("That person is not one you look after.")
+            raise Refusal("That resident is not one you look after.")
         return person_id
 
     def bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> list[dict]:
@@ -199,7 +199,7 @@ class Ledger:
 
     def reconciliation_status(self, person_id, month):
         if not self._person(person_id):
-            raise Refusal("Choose one person for reconciliation.")
+            raise Refusal("Choose one resident for reconciliation.")
         if not isinstance(month, str) or len(month) != 7:
             raise Refusal("Choose a month in YYYY-MM format.")
         _day(month + "-01", "month")
@@ -219,8 +219,8 @@ class Ledger:
 
 
 FILTERS = {
-    "person_id": {"type": "string", "description": "One person's id, from the people in the context. Leave out for "
-                                                   "everyone the caretaker looks after."},
+    "person_id": {"type": "string", "description": "One resident's id, from the residents in the context. Leave out for "
+                                                   "every resident you look after."},
     "category": {"type": "string", "enum": list(CATEGORIES)},
     "shop": {"type": "string", "description": "Shop name, for example Walmart"},
     "date_from": {"type": "string", "description": "First day, YYYY-MM-DD"},

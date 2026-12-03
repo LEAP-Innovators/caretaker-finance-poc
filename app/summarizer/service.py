@@ -98,6 +98,13 @@ def _when(arguments: dict) -> str:
     return f" up to {short(end)}, {end.year}" if end else ""
 
 
+def month_label(month):
+    try:
+        return date.fromisoformat(month + "-01").strftime("%B %Y")
+    except (TypeError, ValueError):
+        return "the selected month"
+
+
 def step_text(step: dict, names: dict[str, str]) -> str:
     """One look-up in plain words, with no ids and no amounts (the answer has those)."""
     arguments, found = step.get("arguments") or {}, step.get("found") or {}
@@ -115,7 +122,7 @@ def step_text(step: dict, names: dict[str, str]) -> str:
         text = f"Listed the bills for {who}"
         text += f" ({category} only)" if category else f" at {shop}" if shop else ""
     elif step["name"] == "reconciliation_status":
-        return f"Checked statement lines, matches and open flags for {who} in {arguments.get('month')}."
+        return f"Checked statement lines, matches and open flags for {who} in {month_label(arguments.get('month'))}."
     elif step["name"] == "open_flags":
         count = found.get("flags", 0)
         return f"Checked what is waiting for a look for {who}: " + (
@@ -200,14 +207,18 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
 
     trace: list[dict] = []
     prompt = re.fullmatch(r"Summarize reconciliation for (\d{4}-(?:0[1-9]|1[0-2]))\.", question)
+    month = prompt.group(1) if prompt else None
+    if not month:
+        named = re.fullmatch(r"Summarize reconciliation for ([A-Za-z]+) ([0-9]{4})\.", question)
+        if named and named[1] in calendar.month_name[1:] and int(named[2]) > 0:
+            month = f"{named[2]}-{list(calendar.month_name).index(named[1]):02}"
     allowed = caller.may("reconcile:read")
-    if prompt and person_id and allowed:
-        month = prompt.group(1)
+    if month and person_id and allowed:
         summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
         name = next(p["name"] for p in people if p["id"] == person_id)
-        text = (f"{name}, {month}: {summary['matched']} of {summary['lines']} statement lines matched. "
+        text = (f"{name}, {month_label(month)}: {summary['matched']} of {summary['lines']} statement lines matched. "
                 f"Open flags: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
-                else f"No statement lines or open flags for {name} in {month}.")
+                else f"No statement lines or open flags for {name} in {month_label(month)}.")
         result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
                   "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
         trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month}})

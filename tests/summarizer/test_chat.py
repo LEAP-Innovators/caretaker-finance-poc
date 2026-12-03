@@ -80,7 +80,7 @@ def test_a_caretaker_never_sees_another_caretakers_people(client):
     assert everyone_mine["total_cents"] == 88298
     assert {b["person"] for b in everyone_mine["bills"]} <= {"Resident A", "Resident D", "Resident G", "Resident J"}
     [tool] = [t for t in lookups.tools(C1_PEOPLE) if t.name == "spend_total"]
-    assert tool.run(person_id="p_b") == {"refused": "That person is not one you look after."}
+    assert tool.run(person_id="p_b") == {"refused": "That resident is not one you look after."}
 
 
 def test_bad_fields_are_refused_in_plain_words(client):
@@ -141,8 +141,8 @@ def test_steps_name_no_ids_and_no_amounts(client):
          "Listed the bills for Resident A at walmart: no saved bills match"),
         ({"name": "open_flags", "arguments": {}, "found": {"flags": 2}},
          "Checked what is waiting for a look for everyone you can see: 2 open"),
-        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That person is not one you look after."}},
-         "Tried a look-up that was turned down: That person is not one you look after."),
+        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That resident is not one you look after."}},
+         "Tried a look-up that was turned down: That resident is not one you look after."),
         ({"name": "spend_total", "arguments": {"person_id": "p_zz", "date_from": "bad"}, "found": {"bills": 3}},
          "Added up all spending for someone else: 3 bills"),
     ]
@@ -153,7 +153,7 @@ def test_steps_name_no_ids_and_no_amounts(client):
 def test_a_refused_look_up_shows_as_a_step_with_no_figure(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_b", **NOV}), answer="Hello.")
     body = client.post("/chat", json={"question": "Resident B?"}, headers={"X-Caller": "c_1"}).json()
-    assert body["steps"] == ["Tried a look-up that was turned down: That person is not one you look after."]
+    assert body["steps"] == ["Tried a look-up that was turned down: That resident is not one you look after."]
     assert body["figures"] == [] and "p_b" not in json.dumps(body["steps"])
 
 
@@ -164,10 +164,12 @@ def test_a_made_up_figure_never_reaches_the_person(client, scripted):
 
 
 def test_no_data_says_i_cant_see_that_yet(client, scripted):
+    # Live E12 failure mode: model invents prose with no dollar figure after an empty look-up.
     scripted["model"] = model(("spend_total", {"person_id": "p_a", "date_from": "2026-12-01", "date_to": "2026-12-31"}),
-                              answer="Resident A spent $0.00 in December.")
-    body = client.post("/chat", json={"question": "December?", "person_id": "p_a"}).json()
-    assert body["answer"] == CANT_SEE and body["figures"] == []
+                              answer="Resident A did not have any recorded spending in December.")
+    body = client.post("/chat", json={"question": "How much did Resident A spend in December?",
+                                      "person_id": "p_a"}).json()
+    assert body["answer"] == CANT_SEE and body["figures"] == [] and body["bills"] == []
 
 
 def test_the_model_is_told_who_it_may_ask_about(client, scripted):

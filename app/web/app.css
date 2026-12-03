@@ -460,6 +460,9 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 .chat-input-row { display: flex; gap: var(--sm); }
 .chat-input-row .control { flex: 1; min-width: 0; }
 .chat-input-row .btn.icon { width: 48px; height: auto; }
+.msg-photo { display: grid; gap: var(--sm); justify-items: end; }
+.msg-photo img { width: 140px; max-height: 180px; object-fit: cover; border-radius: 12px; display: block; }
+.msg-actions { display: flex; gap: var(--sm); margin-top: var(--md); }
 .chat-input .help:empty { display: none; }
 @media (max-width: 600px) {
   .chat-launcher { right: var(--lg); bottom: var(--lg); }

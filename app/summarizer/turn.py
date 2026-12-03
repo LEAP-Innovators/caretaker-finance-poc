@@ -98,6 +98,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     cents: set[int] = set(prior_cents or ())
     bill_ids: list[str] = []
     used: list[str] = []
+    saw_data = False
     lookups = 0
     reply = Reply()
     try:
@@ -113,12 +114,16 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 result = "No more look-ups in this turn; answer with what you have."
                 if lookups < max_lookups:
                     lookups += 1
-                    result = run(by_name.get(call.name), call, cents, bill_ids, used, trace)
+                    result, hit = run(by_name.get(call.name), call, cents, bill_ids, used, trace)
+                    saw_data = saw_data or hit
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
     except llm.ModelOff:
         return {"answer": NOT_ON, "figures": [], "bill_ids": [], "tools_used": []}
+    # E12: look-ups ran but none found data — never invent "no spending"; use the fixed CANT_SEE text.
+    if used and not saw_data:
+        return {"answer": CANT_SEE, "figures": [], "bill_ids": [], "tools_used": used}
     # Follow-ups may restate a figure from an earlier answer; look-ups this turn still count as "read".
     read_any = bool(used) or bool(prior_cents)
     text, figures = guard(reply.text, read_any=read_any, known_cents=cents, tool_names=tuple(by_name))
@@ -128,23 +133,24 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
 
 
 def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str],
-        trace: list[dict] | None = None) -> str:
+        trace: list[dict] | None = None) -> tuple[str, bool]:
     """One look-up. Its text goes back to the model; what it returned is noted only when it worked.
+    Returns (tool text for the model, whether the look-up found usable data).
     `trace` gets what was asked and how much came back (counts only, never figures), for "how I worked this out"."""
     if tool is None:  # made up or not offered: never called
-        return "This look-up is not available."
+        return "This look-up is not available.", False
     try:
         arguments = json.loads(call.arguments or "{}")
         if not isinstance(arguments, dict):
             raise ValueError
     except ValueError:
-        return "The look-up could not read its inputs. Try again with the listed fields."
+        return "The look-up could not read its inputs. Try again with the listed fields.", False
     try:
         result = tool.run(**arguments)
     except TypeError:
-        return "The look-up could not read its inputs. Try again with the listed fields."
+        return "The look-up could not read its inputs. Try again with the listed fields.", False
     except Exception:
-        return "That look-up failed."
+        return "That look-up failed.", False
     found_cents, found_ids = set(), []
     text = json.dumps(shown(result, found_cents, found_ids), ensure_ascii=False)[:6000]
     # Dollar strings inside look-up text (fund-rule pages cite $60, $25, …) are allowed too.
@@ -153,9 +159,19 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
     bill_ids.extend(i for i in found_ids if i not in bill_ids)
     if tool.name not in used:
         used.append(tool.name)
+    info = found(result)
     if trace is not None:
-        trace.append({"name": tool.name, "arguments": arguments, "found": found(result)})
-    return text
+        trace.append({"name": tool.name, "arguments": arguments, "found": info})
+    return text, _hit(info, found_cents)
+
+
+def _hit(info: dict, found_cents: set[int]) -> bool:
+    """True when a look-up returned something the answer can rest on (not empty / refused)."""
+    if not info or info.get("nothing") or info.get("refused"):
+        return False
+    if found_cents or info.get("pages"):
+        return True
+    return (info.get("bills") or 0) > 0 or (info.get("flags") or 0) > 0
 
 
 def found(result) -> dict:
@@ -174,4 +190,9 @@ def found(result) -> dict:
         return {"bills": len(result["shops"])}
     if "count" in result:
         return {"flags": result["count"]}
-    return {"bills": result.get("bill_count", len(result.get("bills", [])))}
+    if "open_flag_count" in result or "matched" in result:
+        return {"flags": result.get("open_flag_count", 0),
+                "bills": result.get("matched", result.get("lines", 0))}
+    if "total_cents" in result or "bill_count" in result:
+        return {"bills": result.get("bill_count") or (1 if "total_cents" in result else 0)}
+    return {"bills": len(result.get("bills", []))}
