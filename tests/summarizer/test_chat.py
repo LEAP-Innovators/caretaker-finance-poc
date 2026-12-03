@@ -240,3 +240,13 @@ def test_offline_november_spending_question_returns_linked_bills(client, monkeyp
     assert body["steps"]
     assert len(body["bills"]) == 11
     assert all(bill["person_id"] == "p_a" for bill in body["bills"])
+
+def test_recently_saved_bill_can_have_an_older_purchase_date(client):
+    ledger = lookups.Ledger(C1_PEOPLE)
+    latest_purchase = ledger.list_bills("p_a", limit=1)["bills"][0]["bill_id"]
+    with db.session() as conn:
+        old = conn.execute("select id from bills where person_id='p_a' and status='saved' order by bill_date limit 1").fetchone()["id"]
+        conn.execute("update bills set created_at=? where id=?", ("2099-01-01T00:00:00Z", old))
+    assert latest_purchase != old
+    assert ledger.list_bills("p_a", limit=1)["bills"][0]["bill_id"] == latest_purchase
+    assert ledger.list_bills("p_a", limit=1, order_by="saved_at")["bills"][0]["bill_id"] == old
