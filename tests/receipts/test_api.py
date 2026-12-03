@@ -139,6 +139,30 @@ def test_a_photo_is_sent_to_the_reader_once_and_then_answered_from_the_cache(cli
     assert "bill_date" in first["needs_check"]  # nothing read for the date: a person fills it
 
 
+def test_a_new_reading_is_kept_outside_the_repo_and_the_seed_answers_stay_as_they_are(client, tmp_path):
+    from app import db
+    from app.receipts import service
+    image = io.BytesIO()
+    Image.new("RGB", (320, 420), "white").save(image, "PNG")
+    seed_answers = sorted(p.name for p in db.draft_cache().iterdir())
+
+    class Reader:
+        def analyze(self, photo):
+            return {"content": "", "pages": [], "documents": [{"fields": {
+                "MerchantName": {"valueString": "Kroger", "confidence": 0.9}}}]}
+
+    service.scan(image.getvalue(), "p_c", reader=Reader())
+    assert sorted(p.name for p in db.draft_cache().iterdir()) == seed_answers  # nothing new next to the seed answers
+    assert db.read_cache() == tmp_path / "reads" and len(list(db.read_cache().glob("*.json"))) == 1
+
+
+def test_by_default_new_readings_go_to_the_git_ignored_data_folder(monkeypatch):
+    from app import db
+    monkeypatch.delenv("READ_CACHE", raising=False)
+    assert db.read_cache() == db.ROOT / "data" / "drafts"
+    assert "data/" in (db.ROOT / ".gitignore").read_text(encoding="utf-8").split()
+
+
 @pytest.mark.parametrize("query,reason", [({"month": "2026-13"}, "invalid_month"), ({"category": "snacks"}, "invalid_category")])
 def test_bad_list_filters_are_refused(client, query, reason):
     reply = client.get("/bills", params=query)

@@ -40,7 +40,8 @@ async def scan(photo: UploadFile = File(...), person_id: str = Form(...), caller
         key = await run_in_threadpool(service.keep_upload, data)
         draft_id = db.new_id("d")
         return await temporal.run(ScanBill.run, ScanRequest(key, person_id, draft_id),
-                                  workflow_id=f"receipts-scan-{draft_id}", task_queue=temporal.queue(TASK_QUEUE))
+                                  workflow_id=f"receipts-scan-{draft_id}", task_queue=temporal.queue(TASK_QUEUE),
+                                  summary=f"Read a bill photo for {await run_in_threadpool(db.person_name, person_id)}")
     except (service.Refused, temporal.Refused) as error:
         refused(error.reason, error.status)
     except reading.ScanFailure as failure:

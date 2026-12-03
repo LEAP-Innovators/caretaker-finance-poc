@@ -53,7 +53,8 @@ async def chat(body: dict = Body(...), caller: access.Caller = Depends(ASK)):
         if not temporal.on():  # tests and offline evals only
             return await run_in_threadpool(answer_request, request)
         return await temporal.run(AnswerQuestion.run, request, workflow_id=f"chat-{request.chat_id}",
-                                  task_queue=temporal.queue(TASK_QUEUE), wait=WAIT)
+                                  task_queue=temporal.queue(TASK_QUEUE), wait=WAIT,
+                                  summary=f"Answer a question about {await run_in_threadpool(db.person_name, person_id)}")
     except (service.Refused, receipts.Refused, temporal.Refused) as error:
         raise HTTPException(error.status, error.reason) from None
 

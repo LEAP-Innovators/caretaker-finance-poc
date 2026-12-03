@@ -49,12 +49,13 @@ class BillSaved:
     @workflow.run
     async def run(self, request: BillSavedRequest) -> dict:
         result = await workflow.execute_activity(
-            "reconcile.rematch_bill", request.bill_id, result_type=dict, start_to_close_timeout=timedelta(seconds=30),
+            "reconcile.rematch_bill", request.bill_id, result_type=dict,
+            summary="Match the new bill to a card payment", start_to_close_timeout=timedelta(seconds=30),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3))
         try:
             await workflow.execute_activity(
                 "graph.sync", SyncRequest(request.person_id), result_type=dict,
-                start_to_close_timeout=timedelta(seconds=30),
+                summary="Update this resident in the graph", start_to_close_timeout=timedelta(seconds=30),
                 retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=2))
             graph = "synced"
         except ActivityError as error:
@@ -67,7 +68,8 @@ class SyncGraph:
     @workflow.run
     async def run(self, request: SyncRequest) -> dict:
         return await workflow.execute_activity(
-            "graph.sync", request, result_type=dict, start_to_close_timeout=timedelta(seconds=120),
+            "graph.sync", request, result_type=dict, summary="Copy all bills and card payments into the graph",
+            start_to_close_timeout=timedelta(seconds=120),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=5))
 
 

@@ -81,10 +81,12 @@ def refusal(error: BaseException) -> Refused:
     return Refused("workflow_failed", 500)
 
 
-async def start(workflow: Any, request: Any, *, workflow_id: str, task_queue: str) -> bool:
-    """Starts the workflow and does not wait. False when the server is not there or this id is running already."""
+async def start(workflow: Any, request: Any, *, workflow_id: str, task_queue: str, summary: str | None = None) -> bool:
+    """Starts the workflow and does not wait. False when the server is not there or this id is running already.
+    `summary`: one plain line the Temporal screen shows for this run."""
     try:
-        await (await client()).start_workflow(workflow, request, id=workflow_id, task_queue=task_queue)
+        await (await client()).start_workflow(workflow, request, id=workflow_id, task_queue=task_queue,
+                                              static_summary=summary)
         return True
     except WorkflowAlreadyStartedError:
         return False
@@ -112,13 +114,15 @@ async def ensure_endpoint(name: str, task_queue: str) -> None:
             raise
 
 
-async def run(workflow: Any, request: Any, *, workflow_id: str, task_queue: str, wait: timedelta = WAIT) -> Any:
-    """Starts the workflow (or joins it, if this id already runs) and returns its result."""
+async def run(workflow: Any, request: Any, *, workflow_id: str, task_queue: str, wait: timedelta = WAIT,
+              summary: str | None = None) -> Any:
+    """Starts the workflow (or joins it, if this id already runs) and returns its result. `summary`: one plain line
+    the Temporal screen shows for this run (no amounts or card numbers: the screen is for staff who run the system)."""
     try:
         connected = await client()
         try:
             handle = await connected.start_workflow(workflow, request, id=workflow_id, task_queue=task_queue,
-                                                    execution_timeout=wait)
+                                                    execution_timeout=wait, static_summary=summary)
         except WorkflowAlreadyStartedError:  # the same request again: wait for the run already going
             handle = connected.get_workflow_handle(workflow_id)
         return await asyncio.wait_for(handle.result(), wait.total_seconds() + 5)

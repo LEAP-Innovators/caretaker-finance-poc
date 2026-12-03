@@ -90,9 +90,9 @@ class Ledger:
             where.append("b.bill_date <= ?")
             args.append(end)
         with db.session() as conn:
-            rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents
+            rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents, b.created_at, b.rowid as save_sequence
                                     from bills b join people p on p.id = b.person_id where {' and '.join(where)}
-                                    order by b.bill_date desc, b.id""", args).fetchall()
+                                    order by b.bill_date desc, b.created_at desc, b.rowid desc""", args).fetchall()
             items = conn.execute(f"""select i.bill_id, i.category, i.total_cents from bill_items i
                                      join bills b on b.id = i.bill_id where {' and '.join(where)}""", args).fetchall()
         by_bill: dict[str, list[dict]] = {}
@@ -157,12 +157,16 @@ class Ledger:
                "total_cents": sum(g["total_cents"] for g in ordered), **self.behind(bills)}
         return {**out, "note": TAX_NOTE} if group_by == "category" or category else out
 
-    def list_bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None, limit=10) -> dict:
+    def list_bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None, limit=10, order_by='bill_date') -> dict:
         try:
             limit = max(1, min(int(limit), LIST_LIMIT))
         except (TypeError, ValueError):
             raise Refusal("limit must be a number from 1 to 20") from None
         bills = self.bills(person_id, category, shop, date_from, date_to)
+        if order_by == "saved_at":
+            bills.sort(key=lambda b: (b["created_at"], b["save_sequence"]), reverse=True)
+        elif order_by != "bill_date":
+            raise Refusal("Choose bill_date or saved_at for the order.")
         if not bills:
             return {"found": "nothing", "note": NOTHING}
         return {"bills": [{"bill_id": b["id"], "person": b["person"], "shop": b["shop"], "bill_date": b["bill_date"],
@@ -343,8 +347,12 @@ def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
         Tool("spend_by", "Totals per person, category, shop or month, biggest first, with the bills behind them.",
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
                      required=["group_by"]), _safe(ledger.spend_by)),
-        Tool("list_bills", "The bills themselves, newest first: shop, date, total and categories.",
-             _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT}}), _safe(ledger.list_bills)),
+        Tool("list_bills",
+             "List saved bills. For recently added, uploaded or saved bills use order_by=saved_at; "
+             "leave purchase-date filters empty unless requested. For latest purchases use bill_date.",
+             _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT},
+                      "order_by": {"type": "string", "enum": ["bill_date", "saved_at"]}}),
+             _safe(ledger.list_bills)),
         Tool("fund_rules",
              "Look up the Community Living Support Fund rules (gift cards, barber, receipts, limits). "
              "Returns matching sections with page numbers to cite.",
@@ -363,7 +371,7 @@ def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
     if reconciliation:
         out.extend([
             Tool("reconciliation_status",
-                 "Monthly statement lines, matched bills and open review issues for one person.",
+                 "Monthly statement lines, matched bills and open review issues for one resident.",
                  _schema({"month": {"type": "string", "description": "YYYY-MM"}},
                          required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
             Tool("open_flags",

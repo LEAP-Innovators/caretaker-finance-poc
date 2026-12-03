@@ -34,6 +34,7 @@ def served(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "poc.db"))
     monkeypatch.setenv("PHOTO_DIR", str(tmp_path / "photos"))
     monkeypatch.setenv("DRAFT_CACHE", str(cache))
+    monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
     for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
                  "TEMPORAL_ADDRESS", "NEO4J_URI"):

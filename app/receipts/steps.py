@@ -4,6 +4,7 @@ from __future__ import annotations
 import nexusrpc.handler
 from temporalio import activity, nexus
 
+from .. import db
 from ..temporal import refuse
 from . import reading, service
 from .workflows import NEXUS_ENDPOINT, TASK_QUEUE, WORKFLOWS, ReceiptsService, ScanBill, ScanRequest
@@ -43,7 +44,9 @@ class ReceiptsNexus:
     @nexus.workflow_run_operation
     async def read_receipt(self, ctx: nexus.WorkflowRunOperationContext,
                            request: ScanRequest) -> nexus.WorkflowHandle[dict]:
-        return await ctx.start_workflow(ScanBill.run, request, id=f"receipts-scan-{request.draft_id}")
+        return await ctx.start_workflow(ScanBill.run, request, id=f"receipts-scan-{request.draft_id}",
+                                        static_summary=f"Read a bill photo for {db.person_name(request.person_id)} "
+                                                       "(asked by an agent)")
 
 
 NEXUS = [ReceiptsNexus()]

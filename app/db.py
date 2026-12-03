@@ -2,7 +2,9 @@
 
 DB_PATH      the database file (data/poc.db)
 PHOTO_DIR    private bill photos (data/photos)
-DRAFT_CACHE  saved reader answers by photo hash (seed/drafts), so a bill read once is never sent to Azure again
+DRAFT_CACHE  the seed's saved reader answers by photo hash (seed/drafts): read only, part of the repo
+READ_CACHE   new reader answers by photo hash (data/drafts, git-ignored): a real bill's full text never lands in
+             the repo, and a bill read once is never sent to Azure again
 """
 from __future__ import annotations
 
@@ -34,6 +36,10 @@ def draft_cache() -> Path:
     return path("DRAFT_CACHE", "seed/drafts")
 
 
+def read_cache() -> Path:
+    return path("READ_CACHE", "data/drafts")
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -53,6 +59,15 @@ def connect() -> sqlite3.Connection:
     conn.row_factory = _row
     conn.execute("pragma foreign_keys = on")
     return conn
+
+
+def person_name(person_id: str | None) -> str:
+    """A resident's name for labels such as Temporal summaries; the id when it is not known."""
+    if not person_id:
+        return "every resident"
+    with session() as conn:
+        row = conn.execute("select name from people where id = ?", (person_id,)).fetchone()
+    return row["name"] if row else person_id
 
 
 @contextmanager

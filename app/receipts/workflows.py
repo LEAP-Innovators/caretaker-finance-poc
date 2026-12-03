@@ -38,10 +38,12 @@ class ScanBill:
     @workflow.run
     async def run(self, request: ScanRequest) -> dict:
         await workflow.execute_activity(
-            "receipts.read_photo", request.upload_key, start_to_close_timeout=timedelta(seconds=60),
+            "receipts.read_photo", request.upload_key, summary="Read the photo with Azure Document Intelligence",
+            start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), maximum_attempts=3))
         return await workflow.execute_activity(
-            "receipts.make_draft", request, result_type=dict, start_to_close_timeout=timedelta(seconds=45),
+            "receipts.make_draft", request, result_type=dict, summary="Turn the reading into a draft: items, categories, copies",
+            start_to_close_timeout=timedelta(seconds=45),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3))
 
 

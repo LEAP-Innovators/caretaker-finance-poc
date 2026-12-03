@@ -36,7 +36,9 @@ async def bill_saved(bill_id: str, person_id: str) -> dict:
         if temporal.on():
             return await temporal.run(BillSaved.run, BillSavedRequest(bill_id, person_id),
                                       workflow_id=f"bill-saved-{bill_id}", task_queue=temporal.queue(TASK_QUEUE),
-                                      wait=AFTER_SAVE_WAIT)
+                                      wait=AFTER_SAVE_WAIT,
+                                      summary=f"After a bill is saved for {await run_in_threadpool(db.person_name, person_id)}: "
+                                              "match it to the card statement, update the graph")
         result = await run_in_threadpool(rematch.bill_saved, bill_id)
         return {**result, "graph": await run_in_threadpool(_sync_now, person_id)}
     except Exception as error:  # the bill stays saved whatever happens here
@@ -49,7 +51,8 @@ async def sync_graph_at_start() -> bool:
     if not (temporal.on() and graph.on()):
         return False
     return await temporal.start(SyncGraph.run, SyncRequest(), workflow_id="graph-sync-all",
-                                task_queue=temporal.queue(TASK_QUEUE))
+                                task_queue=temporal.queue(TASK_QUEUE),
+                                summary="Copy every resident's bills and card payments into the graph")
 
 
 async def scan_via_nexus(photo: bytes, person_id: str) -> dict:
@@ -62,4 +65,6 @@ async def scan_via_nexus(photo: bytes, person_id: str) -> dict:
     call = NexusScan(temporal.endpoint(NEXUS_ENDPOINT), {"upload_key": key, "person_id": person_id,
                                                          "draft_id": draft_id})
     return await temporal.run(ScanViaNexus.run, call, workflow_id=f"nexus-scan-{draft_id}",
-                              task_queue=temporal.queue(TASK_QUEUE))
+                              task_queue=temporal.queue(TASK_QUEUE),
+                              summary=f"An agent asks the receipts service to read a bill for "
+                                      f"{await run_in_threadpool(db.person_name, person_id)}")
