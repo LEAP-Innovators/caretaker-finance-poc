@@ -20,6 +20,7 @@ from datetime import date
 from typing import Any
 
 from .. import db
+from ..reconcile import steps as reconcile
 from ..receipts.categories import CATEGORIES
 from ..receipts.names import shop_key
 from .turn import Tool
@@ -187,6 +188,19 @@ class Ledger:
             flags.append(flag)
         return {"open_flags": flags, "count": len(flags)}
 
+    def reconciliation_status(self, person_id, month):
+        if not self._person(person_id):
+            raise Refusal("Choose one person for reconciliation.")
+        if not isinstance(month, str) or len(month) != 7:
+            raise Refusal("Choose a month in YYYY-MM format.")
+        _day(month + "-01", "month")
+        with db.session() as conn:
+            counts, flags = reconcile.month_review(conn, person_id, month)
+        return {**counts, "month": month, "open_flag_count": len(flags),
+                "flags": [{"kind": KINDS.get(f["kind"], f["kind"]), "detail": f["detail"],
+                           "bill_id": f["bill_id"], "card_payment_cents": abs(f["amount_cents"] or 0)
+                           if f["amount_cents"] is not None else None} for f in flags[:20]]}
+
     def _who(self, person_id: str | None) -> str:
         if not person_id:
             return "everyone you can see"
@@ -220,7 +234,7 @@ def _safe(fn):
     return run
 
 
-def tools(people: frozenset[str] | None) -> list[Tool]:
+def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
     ledger = Ledger(people)
     return [
         Tool("spend_total", "Total spent, with the bills behind it. Filter by person, category, shop and dates.",
@@ -230,6 +244,10 @@ def tools(people: frozenset[str] | None) -> list[Tool]:
                      required=["group_by"]), _safe(ledger.spend_by)),
         Tool("list_bills", "The bills themselves, newest first: shop, date, total and categories.",
              _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT}}), _safe(ledger.list_bills)),
+    ] + ([
+        Tool("reconciliation_status", "Monthly statement lines, matched bills and open review issues for one person.",
+             _schema({"month": {"type": "string", "description": "YYYY-MM"}},
+                     required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
         Tool("open_flags", "Things still to look at: possible copies, card payments with no bill, amounts that differ.",
              _schema(only=("person_id",)), _safe(ledger.open_flags)),
-    ]
+    ] if reconciliation else [])

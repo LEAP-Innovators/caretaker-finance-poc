@@ -100,3 +100,12 @@ def finish(request: StatementRequest) -> dict:
 
 
 ACTIVITIES = [read_lines, match, check_unusual, finish]
+
+
+def month_review(conn, person_id, month):
+    counts = conn.execute("""select count(*) as lines, count(m.id) as matched
+        from card_lines l left join matches m on m.card_line_id=l.id
+        where l.person_id=? and substr(l.line_date,1,7)=?""", (person_id, month)).fetchone()
+    flags = [f for f in list_flags(conn, person_id)
+             if (f["line_date"] or f["bill_date"] or "").startswith(month + "-")]
+    return counts, flags

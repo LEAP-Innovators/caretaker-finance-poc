@@ -14,7 +14,11 @@
   const queue = node("div","recon-queue");
   const count = node("span","badge neutral");
   const evidence = node("div","recon-evidence");
-  const review = node("section","recon-review",node("header","recon-head",node("h2","title","Review queue"),count),queue);
+  const ask = node("button","btn outline sm","Ask about this month");
+  ask.onclick = () => {
+    if (month.reportValidity()) document.dispatchEvent(new CustomEvent("askreconciliation", {detail: month.value}));
+  };
+  const review = node("section","recon-review",node("header","recon-head",node("h2","title","Review queue"),count,ask),queue);
   root.replaceChildren(stats,node("div","recon-layout",review,node("aside","recon-side",form,evidence)));
   const types = {choose_match:"Choose a bill",duplicate_bill:"Possible duplicate",missing_receipt:"Missing receipt",
     amount_mismatch:"Amount difference",unusual_amount:"Unusual amount"};

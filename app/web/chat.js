@@ -191,6 +191,12 @@
       launcher.focus({ preventScroll: true });
     }
   });
+  document.addEventListener("askreconciliation", event => {
+    panel.showPopover();
+    if ($("question").disabled) return;
+    $("question").value = `Summarize reconciliation for ${event.detail}.`;
+    ask();
+  });
   panel.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); panel.hidePopover(); }
   });
