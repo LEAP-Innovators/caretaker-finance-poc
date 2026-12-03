@@ -1,9 +1,10 @@
 """The Summarizer on Temporal (the pattern is in app/temporal.py).
 
-    AnswerQuestion(chat_id, question, person_id, caller_id, today)
+    AnswerQuestion(chat_id, question, person_id, caller_id, today, conversation_id?)
       1. summarizer.answer    the question loop (turn.py) over the look-ups (lookups.py); the model call goes through
-                              LiteLLM and shows in Langfuse as summarizer.answer, grouped by chat id. The answer is
-                              saved in chats under the chat id, so a retried step returns the same answer.
+                              LiteLLM and shows in Langfuse as summarizer.answer, grouped by conversation id. The
+                              answer is saved under the chat id (one turn), so a retried step returns the same answer.
+                              conversation_id ties turns together for follow-ups.
 
 Next steps for the fund rules (PageIndex, GraphRAG) are added here as their own steps, called by name.
 This file holds only the workflow: it imports nothing from the app, so Temporal can replay it safely.
@@ -26,6 +27,7 @@ class ChatRequest:
     person_id: str | None
     caller_id: str
     today: str | None = None
+    conversation_id: str | None = None
 
 
 @workflow.defn(name="AnswerQuestion")

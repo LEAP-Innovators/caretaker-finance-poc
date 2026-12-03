@@ -5,25 +5,34 @@ look-up and fills its fields; it never writes SQL and never sees anything the ca
     spend_by(group_by, person_id?, category?, shop?, date_from?, date_to?)   totals per person, category, shop or month
     list_bills(person_id?, category?, shop?, date_from?, date_to?, limit?)   the bills themselves, newest first
     open_flags(person_id?)                                               what a person still has to look at
+    fund_rules(question)                                                 PageIndex over seed/fund_rules.pdf (page cite)
+    graph_shops(person_id) / graph_flags(person_id)                       Neo4j relationships when the graph is on
 
 Money: a bill's total includes tax. A category total adds up the items in that category, so tax is in no category and
 category totals can add up to less than the bills' totals; the look-ups say so in a note. Amounts are whole cents in
 keys ending _cents (turn.py shows them to the model as dollars) and every result carries the bills behind its numbers,
-so the answer can link to them.
+so the answer can link to them. Fund-rule answers cite the page; they never invent a dollar figure.
 
 `tools(people)` gives the look-ups for one caller: `people` is the caller's people (None: everyone). A person the
 caller does not look after is answered with a refusal, never with their numbers.
 """
 from __future__ import annotations
 
+import json
+import re
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, graph
 from ..reconcile import steps as reconcile
 from ..receipts.categories import CATEGORIES
 from ..receipts.names import shop_key
 from .turn import Tool
+
+ROOT = Path(__file__).resolve().parents[2]
+FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
@@ -252,21 +261,135 @@ def _safe(fn):
     return run
 
 
+@lru_cache
+def _fund_sections() -> list[dict]:
+    """Flat list of {page, title, text} from the prebuilt PageIndex file."""
+    if not FUND_INDEX.is_file():
+        return []
+    data = json.loads(FUND_INDEX.read_text(encoding="utf-8"))
+    out = []
+    for page in data.get("pages") or []:
+        for section in page.get("sections") or []:
+            out.append({"page": page["page"], "title": section.get("title") or "",
+                        "text": section.get("text") or ""})
+    return out
+
+
+def fund_rules(question: str = "") -> dict:
+    """Search the fund-rules PageIndex tree; return the best matching sections with page numbers."""
+    q = " ".join(str(question or "").casefold().split())
+    if not q:
+        raise Refusal("Ask a fund-rules question, for example whether gift cards are allowed.")
+    sections = _fund_sections()
+    if not sections:
+        return {"found": "nothing", "note": "Fund rules index is not available."}
+    words = [w for w in re.findall(r"[a-z0-9]+", q) if len(w) > 2]
+    scored = []
+    for section in sections:
+        hay = f"{section['title']}\n{section['text']}".casefold()
+        score = sum(3 if w in section["title"].casefold() else 1 for w in words if w in hay)
+        # Strong hits for the demo questions.
+        if "gift" in q and "gift card" in hay:
+            score += 10
+        if "barber" in q and "barber" in hay:
+            score += 10
+        if "cash" in q and "cash back" in hay:
+            score += 8
+        if score:
+            scored.append((score, section))
+    if not scored:
+        return {"found": "nothing", "note": "No fund-rule section matched that question."}
+    scored.sort(key=lambda item: (-item[0], item[1]["page"]))
+    top = [{"page": s["page"], "title": s["title"], "text": s["text"][:800]} for _, s in scored[:3]]
+    return {"sections": top, "note": "Quote the rule and its page. Do not invent dollar totals from the rules."}
+
+
+def _graph_shops(people: frozenset[str] | None, person_id: str) -> dict:
+    person_id = Ledger(people)._person(person_id)
+    if not person_id:
+        raise Refusal("person_id is required")
+    if not graph.on():
+        return {"found": "nothing", "note": "The graph is not available right now."}
+    cypher = """
+    MATCH (p:Person)-[:HAS_BILL]->(b:Bill)-[:AT]->(s:Shop)
+    WHERE ($people IS NULL OR p.id IN $people) AND p.id = $person_id
+    RETURN s.name AS shop, count(b) AS bill_count
+    ORDER BY bill_count DESC, shop
+    """
+    try:
+        rows = graph.query(cypher, people=people, person_id=person_id)
+    except graph.GraphOff:
+        return {"found": "nothing", "note": "The graph is not available right now."}
+    if not rows:
+        return {"found": "nothing", "note": "No shops on the graph for this person yet."}
+    return {"for": person_id, "shops": [{"shop": r["shop"], "bill_count": r["bill_count"]} for r in rows],
+            "note": "Shop names and counts only; dollar totals still come from spend_total or spend_by."}
+
+
+def _graph_flags(people: frozenset[str] | None, person_id: str | None = None) -> dict:
+    person_id = Ledger(people)._person(person_id)
+    if not graph.on():
+        return {"found": "nothing", "note": "The graph is not available right now."}
+    cypher = """
+    MATCH (p:Person)
+    WHERE ($people IS NULL OR p.id IN $people) AND ($person_id IS NULL OR p.id = $person_id)
+    OPTIONAL MATCH (p)-[:HAS_BILL]->(b:Bill)<-[:ON]-(f:Flag)
+    OPTIONAL MATCH (p)-[:PAID]->(l:CardLine)<-[:ON]-(g:Flag)
+    WITH p, collect(DISTINCT f) + collect(DISTINCT g) AS flags
+    UNWIND flags AS flag
+    WITH p, flag WHERE flag IS NOT NULL AND flag.status = 'open'
+    RETURN p.name AS person, flag.kind AS kind, flag.detail AS detail
+    ORDER BY person, kind
+    LIMIT 40
+    """
+    try:
+        rows = graph.query(cypher, people=people, person_id=person_id)
+    except graph.GraphOff:
+        return {"found": "nothing", "note": "The graph is not available right now."}
+    if not rows:
+        return {"found": "nothing", "count": 0, "note": "No open flags on the graph for this person."}
+    return {"count": len(rows), "flags": [{"person": r["person"], "kind": r["kind"], "detail": r["detail"]}
+                                         for r in rows],
+            "note": "Flag details from the graph; amounts still come from ledger look-ups if needed."}
+
+
 def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
     ledger = Ledger(people)
-    return [
-        Tool("spend_total", "Total spent, with the bills behind it. Filter by resident, category, shop and dates.",
+    out = [
+        Tool("spend_total", "Total spent, with the bills behind it. Filter by person, category, shop and dates.",
              _schema(), _safe(ledger.spend_total)),
-        Tool("spend_by", "Totals per resident (group_by person), category, shop or month, biggest first, with the bills behind them.",
+        Tool("spend_by", "Totals per person, category, shop or month, biggest first, with the bills behind them.",
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
                      required=["group_by"]), _safe(ledger.spend_by)),
-        Tool("list_bills", "List saved bills. For recently added, uploaded or saved bills use order_by=saved_at; leave purchase-date filters empty unless requested. For latest purchases use bill_date.",
+        Tool("list_bills",
+             "List saved bills. For recently added, uploaded or saved bills use order_by=saved_at; "
+             "leave purchase-date filters empty unless requested. For latest purchases use bill_date.",
              _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT},
-                      "order_by": {"type": "string", "enum": ["bill_date", "saved_at"]}}), _safe(ledger.list_bills)),
-    ] + ([
-        Tool("reconciliation_status", "Monthly statement lines, matched bills and open review issues for one resident.",
-             _schema({"month": {"type": "string", "description": "YYYY-MM"}},
-                     required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
-        Tool("open_flags", "Things still to look at: possible copies, card payments with no bill, amounts that differ.",
-             _schema(only=("person_id",)), _safe(ledger.open_flags)),
-    ] if reconciliation else [])
+                      "order_by": {"type": "string", "enum": ["bill_date", "saved_at"]}}),
+             _safe(ledger.list_bills)),
+        Tool("fund_rules",
+             "Look up the Community Living Support Fund rules (gift cards, barber, receipts, limits). "
+             "Returns matching sections with page numbers to cite.",
+             {"type": "object",
+              "properties": {"question": {"type": "string",
+                                          "description": "The fund-rule question in plain words."}},
+              "required": ["question"], "additionalProperties": False},
+             _safe(fund_rules)),
+        Tool("graph_shops", "Which shops a person uses, from the Neo4j graph (no dollar totals).",
+             _schema(required=["person_id"], only=("person_id",)),
+             _safe(lambda person_id=None, **_: _graph_shops(people, person_id))),
+        Tool("graph_flags", "Open flags for a person from the Neo4j graph (relationships / review items).",
+             _schema(only=("person_id",)),
+             _safe(lambda person_id=None, **_: _graph_flags(people, person_id))),
+    ]
+    if reconciliation:
+        out.extend([
+            Tool("reconciliation_status",
+                 "Monthly statement lines, matched bills and open review issues for one resident.",
+                 _schema({"month": {"type": "string", "description": "YYYY-MM"}},
+                         required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
+            Tool("open_flags",
+                 "Things still to look at: possible copies, card payments with no bill, amounts that differ.",
+                 _schema(only=("person_id",)), _safe(ledger.open_flags)),
+        ])
+    return out

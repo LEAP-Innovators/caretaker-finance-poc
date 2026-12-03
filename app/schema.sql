@@ -84,12 +84,25 @@ create table if not exists flags (               -- Reconciliation; Receipts wri
   created_at   text not null
 );
 
-create table if not exists chats (               -- Summarizer
+create table if not exists conversations (       -- Summarizer: one thread of questions
   id         text primary key,
-  question   text not null,
-  answer     text not null,
-  bill_ids   text not null default '[]',          -- JSON list
-  created_at text not null
+  caller_id  text not null,
+  person_id  text references people(id),
+  title      text not null,                       -- first question
+  created_at text not null,
+  updated_at text not null
+);
+
+create table if not exists chats (               -- Summarizer: one question/answer in a conversation
+  id               text primary key,
+  conversation_id  text not null references conversations(id),
+  question         text not null,
+  answer           text not null,
+  bill_ids         text not null default '[]',    -- JSON list
+  figures          text not null default '[]',    -- JSON list of cents (for follow-up guards)
+  steps            text not null default '[]',    -- JSON list of plain "how I worked this out" lines
+  tools_used       text not null default '[]',    -- JSON list
+  created_at       text not null
 );
 
 create table if not exists pending_work (         -- work that must follow a commit (an outbox), kept until it is done
