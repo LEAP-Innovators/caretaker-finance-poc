@@ -46,6 +46,8 @@
     show: (name) => select(document.getElementById(`tab-${name}`)),
     uploadFor: (line) => openReceipts(line.person_id, "uploadfor", line),
     showBill: (bill) => openReceipts(bill.person_id, "showbill", bill),
+    // A bill read in the chat: Receipts shows it at the check step, where a person checks and saves it.
+    checkDraft: (detail) => openReceipts(detail.person_id, "checkdraft", detail),
     billLink: (bill, text) => {
       const link = app.el("button", { type: "button", className: "btn ghost sm", textContent: text });
       link.addEventListener("click", () => app.showBill(bill));

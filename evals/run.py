@@ -31,23 +31,40 @@ def e1_reading(live: bool) -> tuple[bool, str]:
     reader = reading.reader_from_env() if live else None
     if live and reader is None:
         return False, "set AZURE_DI_ENDPOINT and AZURE_DI_KEY for --live"
-    right = count = 0
+    right = count = unread = 0
     for label in LABELLED:
         photo = (ROOT / "seed" / "photos" / label["photo"]).read_bytes()
         try:
             if live:
-                result = reader.analyze(reading.normalized_image(photo))
+                result = read_live(reader, reading, photo)
             else:
                 result = json.loads((ROOT / "seed" / "drafts" / f"{label['sha256']}.json").read_text(encoding="utf-8"))
             fields = reading.draft_fields(result)["fields"]
         except (reading.ScanFailure, service.Refused):
             fields = {}
+            unread += 1
         got = (shop_key(fields.get("merchant")), fields.get("date"), fields.get("total_cents"))
         want = (shop_key(label["shop"]), label["bill_date"], label["total_cents"])
         right += sum(g == w for g, w in zip(got, want))
         count += 3
     share = right / count
-    return share >= 0.95, f"{right}/{count} fields ({share:.0%}), {'read live by Azure' if live else 'saved reader answers'}"
+    return share >= 0.95, (f"{right}/{count} fields ({share:.0%}), {'read live by Azure' if live else 'saved reader answers'}"
+                           + (f"; {unread} photos not read" if unread else ""))
+
+
+LIVE_TRIES, LIVE_WAIT = 4, 20  # Azure's free tier takes about 20 requests a minute; a busy answer is tried again
+
+
+def read_live(reader, reading, photo: bytes) -> dict:
+    """One photo read by Azure. "Busy" means slow down, not a wrong reading: wait and try again."""
+    import time
+    for attempt in range(LIVE_TRIES):
+        try:
+            return reader.analyze(reading.normalized_image(photo))
+        except reading.ScanFailure as failure:
+            if failure.reason != "receipt_reader_unavailable" or attempt == LIVE_TRIES - 1:
+                raise
+            time.sleep(LIVE_WAIT)
 
 
 def e2_categories() -> tuple[bool, str]:
@@ -103,7 +120,7 @@ SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts"}
 
 def e13_repo_scan() -> tuple[bool, str]:
     """No key, no .env and no photo outside seed/photos in the repo (M8). Real names cannot be found by a scan:
-    the seed uses Person A to J and Caretaker 1 to 3 only."""
+    the seed uses Resident A to J and Staff 1 to 3 only."""
     problems = []
     if (ROOT / ".env").exists() and ".env" not in (ROOT / ".gitignore").read_text(encoding="utf-8").split():
         problems.append(".env is not git-ignored")

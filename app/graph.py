@@ -1,7 +1,7 @@
 """The graph: who looks after whom, their bills, shops, categories, card lines, matches and flags, in Neo4j.
 
 The SQLite database stays the record, and every amount an answer gives comes from it. The graph is a copy shaped for
-questions that follow links ("which shops does Person A use for medicine?", "which bills explain this flag?") and for
+questions that follow links ("which shops does Resident A use for medicine?", "which bills explain this flag?") and for
 GraphRAG. It is filled by the graph.sync step (app/flows): the whole graph when the app starts, and one person's part
 after each saved bill. A sync writes with MERGE, so running it again changes nothing.
 

@@ -58,7 +58,7 @@ class Ledger:
         if person_id in (None, ""):
             return None
         if self.people is not None and person_id not in self.people:
-            raise Refusal("That person is not one you look after.")
+            raise Refusal("That resident is not one you look after.")
         return person_id
 
     def bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> list[dict]:
@@ -190,7 +190,7 @@ class Ledger:
 
     def reconciliation_status(self, person_id, month):
         if not self._person(person_id):
-            raise Refusal("Choose one person for reconciliation.")
+            raise Refusal("Choose one resident for reconciliation.")
         if not isinstance(month, str) or len(month) != 7:
             raise Refusal("Choose a month in YYYY-MM format.")
         _day(month + "-01", "month")
@@ -210,8 +210,8 @@ class Ledger:
 
 
 FILTERS = {
-    "person_id": {"type": "string", "description": "One person's id, from the people in the context. Leave out for "
-                                                   "everyone the caretaker looks after."},
+    "person_id": {"type": "string", "description": "One resident's id, from the residents in the context. Leave out for "
+                                                   "every resident you look after."},
     "category": {"type": "string", "enum": list(CATEGORIES)},
     "shop": {"type": "string", "description": "Shop name, for example Walmart"},
     "date_from": {"type": "string", "description": "First day, YYYY-MM-DD"},
@@ -237,15 +237,15 @@ def _safe(fn):
 def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
     ledger = Ledger(people)
     return [
-        Tool("spend_total", "Total spent, with the bills behind it. Filter by person, category, shop and dates.",
+        Tool("spend_total", "Total spent, with the bills behind it. Filter by resident, category, shop and dates.",
              _schema(), _safe(ledger.spend_total)),
-        Tool("spend_by", "Totals per person, category, shop or month, biggest first, with the bills behind them.",
+        Tool("spend_by", "Totals per resident (group_by person), category, shop or month, biggest first, with the bills behind them.",
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
                      required=["group_by"]), _safe(ledger.spend_by)),
         Tool("list_bills", "The bills themselves, newest first: shop, date, total and categories.",
              _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT}}), _safe(ledger.list_bills)),
     ] + ([
-        Tool("reconciliation_status", "Monthly statement lines, matched bills and open review issues for one person.",
+        Tool("reconciliation_status", "Monthly statement lines, matched bills and open review issues for one resident.",
              _schema({"month": {"type": "string", "description": "YYYY-MM"}},
                      required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
         Tool("open_flags", "Things still to look at: possible copies, card payments with no bill, amounts that differ.",

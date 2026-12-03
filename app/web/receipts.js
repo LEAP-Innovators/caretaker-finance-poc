@@ -23,6 +23,7 @@
   const FIELD = { invalid_shop: "shop", invalid_bill_date: "date", bill_date_in_future: "date", invalid_total: "total", invalid_tax: "tax" };
   const TAX_HELP = "Leave empty if none.";
   const say = (error) => MESSAGES[error.reason] ?? "The bill service did not answer. Try again.";
+  app.receiptMessage = say;  // the chat scans bills too, and says the same words when it fails
   const METHOD = { words: "From words", history: "Learned", shop: "From shop", model: "Suggested" };
   const FLAG = { duplicate_bill: "Possible copy", amount_mismatch: "Amount differs", unusual_amount: "Unusual amount" };
   const ERROR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
@@ -301,6 +302,21 @@
     showForLine(event.detail);
     $("scan-form").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
     $("photo").focus({ preventScroll: true });
+  });
+
+  // A bill read in the chat: the same photo goes in the well and the draft opens at the check step.
+  document.addEventListener("checkdraft", async (event) => {
+    const { draft: read, file } = event.detail;
+    const files = new DataTransfer();
+    files.items.add(file);
+    $("photo").files = files.files;
+    showChosen();
+    showForLine(null);
+    status($("scan-status"), "");
+    draft = read;
+    if (!categories.length) await loadCategories();
+    showDraft();
+    $("draft").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
   });
 
   // Sent here to see one bill (from an answer or a flag): its month, its row picked out.

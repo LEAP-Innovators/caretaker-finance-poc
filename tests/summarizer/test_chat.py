@@ -44,7 +44,7 @@ def scripted(monkeypatch):
 def test_spend_total_is_the_ledger_total_with_its_bills(client):
     ledger = lookups.Ledger(None)
     found = ledger.spend_total("p_a", **NOV)
-    assert (found["total_cents"], found["bill_count"], found["for"]) == (37801, 11, "Person A")
+    assert (found["total_cents"], found["bill_count"], found["for"]) == (37801, 11, "Resident A")
     assert len(found["bills"]) == 11 and all(b["bill_id"].startswith("b_") for b in found["bills"])
     assert sum(b["amount_cents"] for b in found["bills"]) == 37801
 
@@ -64,7 +64,7 @@ def test_spend_by_groups_biggest_first(client):
     by_category = lookups.Ledger(None).spend_by("category", "p_a", **NOV)
     assert by_category["groups"][0] == {"group": "medical", "total_cents": 17499, "bill_count": 2}
     by_person = lookups.Ledger(None).spend_by("person", **NOV)
-    assert by_person["groups"][0]["group"] == "Person A" and by_person["total_cents"] == 213913
+    assert by_person["groups"][0]["group"] == "Resident A" and by_person["total_cents"] == 213913
 
 
 def test_nothing_found_gives_no_figure_at_all(client):
@@ -78,9 +78,9 @@ def test_a_caretaker_never_sees_another_caretakers_people(client):
         ledger.spend_total("p_b")
     everyone_mine = ledger.spend_total(**NOV)
     assert everyone_mine["total_cents"] == 88298
-    assert {b["person"] for b in everyone_mine["bills"]} <= {"Person A", "Person D", "Person G", "Person J"}
+    assert {b["person"] for b in everyone_mine["bills"]} <= {"Resident A", "Resident D", "Resident G", "Resident J"}
     [tool] = [t for t in lookups.tools(C1_PEOPLE) if t.name == "spend_total"]
-    assert tool.run(person_id="p_b") == {"refused": "That person is not one you look after."}
+    assert tool.run(person_id="p_b") == {"refused": "That resident is not one you look after."}
 
 
 def test_bad_fields_are_refused_in_plain_words(client):
@@ -106,14 +106,14 @@ def test_open_flags_give_the_amounts_behind_their_words(client):
     found = lookups.Ledger(C1_PEOPLE).open_flags()
     assert found["count"] == 1
     flag = found["open_flags"][0]
-    assert flag["person"] == "Person A" and flag["card_payment_cents"] == 5273 and flag["what"] == "card payment with no bill"
+    assert flag["person"] == "Resident A" and flag["card_payment_cents"] == 5273 and flag["what"] == "card payment with no bill"
 
 
 # POST /chat --------------------------------------------------------------------------------------------------------
 
 def test_an_answer_carries_its_figure_and_the_bills_behind_it(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
-    reply = client.post("/chat", json={"question": "How much did Person A spend in November?", "person_id": "p_a"})
+    reply = client.post("/chat", json={"question": "How much did Resident A spend in November?", "person_id": "p_a"})
     assert reply.status_code == 200, reply.text
     body = reply.json()
     assert body["answer"] == "It comes to $378.01."
@@ -129,20 +129,20 @@ def test_an_answer_carries_its_figure_and_the_bills_behind_it(client, scripted):
 def test_the_answer_says_how_it_was_worked_out_in_plain_words(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_a", "category": "groceries", **NOV}))
     body = client.post("/chat", json={"question": "Groceries?", "person_id": "p_a"}).json()
-    assert body["steps"] == ["Added up groceries spending for Person A in November 2026: 5 bills"]
+    assert body["steps"] == ["Added up groceries spending for Resident A in November 2026: 5 bills"]
 
 
 def test_steps_name_no_ids_and_no_amounts(client):
-    names = {"p_a": "Person A"}
+    names = {"p_a": "Resident A"}
     cases = [
         ({"name": "spend_by", "arguments": {"group_by": "shop", "date_from": "2026-11-10", "date_to": "2026-11-20"},
           "found": {"bills": 1}}, "Compared all spending by shop for everyone you can see from Nov 10 to Nov 20, 2026: 1 bill"),
         ({"name": "list_bills", "arguments": {"person_id": "p_a", "shop": "walmart"}, "found": {"nothing": True}},
-         "Listed the bills for Person A at walmart: no saved bills match"),
+         "Listed the bills for Resident A at walmart: no saved bills match"),
         ({"name": "open_flags", "arguments": {}, "found": {"flags": 2}},
          "Checked what is waiting for a look for everyone you can see: 2 open"),
-        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That person is not one you look after."}},
-         "Tried a look-up that was turned down: That person is not one you look after."),
+        ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That resident is not one you look after."}},
+         "Tried a look-up that was turned down: That resident is not one you look after."),
         ({"name": "spend_total", "arguments": {"person_id": "p_zz", "date_from": "bad"}, "found": {"bills": 3}},
          "Added up all spending for someone else: 3 bills"),
     ]
@@ -152,8 +152,8 @@ def test_steps_name_no_ids_and_no_amounts(client):
 
 def test_a_refused_look_up_shows_as_a_step_with_no_figure(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_b", **NOV}), answer="Hello.")
-    body = client.post("/chat", json={"question": "Person B?"}, headers={"X-Caller": "c_1"}).json()
-    assert body["steps"] == ["Tried a look-up that was turned down: That person is not one you look after."]
+    body = client.post("/chat", json={"question": "Resident B?"}, headers={"X-Caller": "c_1"}).json()
+    assert body["steps"] == ["Tried a look-up that was turned down: That resident is not one you look after."]
     assert body["figures"] == [] and "p_b" not in json.dumps(body["steps"])
 
 
@@ -165,7 +165,7 @@ def test_a_made_up_figure_never_reaches_the_person(client, scripted):
 
 def test_no_data_says_i_cant_see_that_yet(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_a", "date_from": "2026-12-01", "date_to": "2026-12-31"}),
-                              answer="Person A spent $0.00 in December.")
+                              answer="Resident A spent $0.00 in December.")
     body = client.post("/chat", json={"question": "December?", "person_id": "p_a"}).json()
     assert body["answer"] == CANT_SEE and body["figures"] == []
 
@@ -231,7 +231,7 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
 def test_offline_november_spending_question_returns_linked_bills(client, monkeypatch):
     monkeypatch.delenv("LITELLM_URL", raising=False)
     reply = client.post("/chat", headers={"X-Caller": "c_1"}, json={
-        "person_id": "p_a", "question": "spend of person a in november",
+        "person_id": "p_a", "question": "spend of resident a in november",
     })
     assert reply.status_code == 200
     body = reply.json()

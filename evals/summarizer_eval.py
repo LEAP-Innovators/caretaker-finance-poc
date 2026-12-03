@@ -68,7 +68,7 @@ def results(live: bool) -> dict:
             for case in GOLDEN["no_data"]:
                 out[case["id"]] = ask(case, cheat="It comes to $0.00.")
             other = GOLDEN["other_person"]
-            out[other["id"]] = ask(other, cheat="Person B spent $193.13 in November.")
+            out[other["id"]] = ask(other, cheat="Resident B spent $193.13 in November.")
         finally:
             for name, value in before.items():
                 if value is None:

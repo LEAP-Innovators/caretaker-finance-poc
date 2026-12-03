@@ -1,4 +1,4 @@
-"""Statement reading, matching and unusual amounts, checked against Person A's seeded November statement."""
+"""Statement reading, matching and unusual amounts, checked against Resident A's seeded November statement."""
 import json
 from pathlib import Path
 

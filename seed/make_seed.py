@@ -5,7 +5,7 @@
 Writes:
     seed/seed.json                 3 caretakers, 10 people, about 60 saved bills with items (November 2026)
     seed/statements/<person>.csv   one card statement per person for November 2026 (date, description, amount)
-    seed/statements/planted.json   the cases planted in Person A's statement, for the Reconciliation evals
+    seed/statements/planted.json   the cases planted in Resident A's statement, for the Reconciliation evals
     seed/photos/*.jpg              the demo bill and 30 labelled bills, drawn as photos
     seed/drafts/<sha256>.json      the reader's answer for each photo, so the demo and evals run without Azure
     seed/labelled.json             what a person reads on each labelled photo (E1, E2)
@@ -27,8 +27,8 @@ from evals.receipts_reading import photo
 HERE = Path(__file__).resolve().parent
 MONTH = "2026-11"
 
-CARETAKERS = [{"id": "c_1", "name": "Caretaker 1"}, {"id": "c_2", "name": "Caretaker 2"},
-              {"id": "c_3", "name": "Caretaker 3"}]
+CARETAKERS = [{"id": "c_1", "name": "Staff 1"}, {"id": "c_2", "name": "Staff 2"},
+              {"id": "c_3", "name": "Staff 3"}]
 PEOPLE = [{"id": f"p_{letter.lower()}", "name": f"Person {letter}", "caretaker_id": f"c_{n % 3 + 1}",
            "fund_type": "Government fund" if n % 4 else "Family support"} for n, letter in enumerate("ABCDEFGHIJ")]
 
@@ -213,7 +213,7 @@ def main() -> None:
                     break
             bills.append(bill)
     person_a = PEOPLE[0]
-    planted_bills = [  # Person A: two same-price haircuts close together, and a first-time shop at over $100
+    planted_bills = [  # Resident A: two same-price haircuts close together, and a first-time shop at over $100
         {**make_bill(rng, 901, person_a, 10, "Great Clips"), "items": [
             {"description": "Haircut", "quantity": "1", "total_cents": 1800, "category": "personal care"}],
          "total_cents": 1800, "tax_cents": 0},
@@ -231,7 +231,7 @@ def main() -> None:
                    {"description": "Bananas 2 lb", "quantity": "1", "total_cents": 68, "category": "groceries"}]},
     ]
     bills += planted_bills
-    # The demo bill: a mixed Walmart bill for Person A. Its photo is uploaded in the demo, so it is not saved here.
+    # The demo bill: a mixed Walmart bill for Resident A. Its photo is uploaded in the demo, so it is not saved here.
     demo = {"id": "demo", "person_id": "p_a", "caretaker_id": person_a["caretaker_id"], "shop": "Walmart",
             "bill_date": f"{MONTH}-14", "items": [
                 {"description": "Whole Milk 1 gal", "quantity": "2", "total_cents": 698, "category": "groceries"},
@@ -245,7 +245,7 @@ def main() -> None:
     demo["total_cents"] = sum(i["total_cents"] for i in demo["items"]) + demo["tax_cents"]
     write_photo(demo, "demo_walmart_person_a")
 
-    # Card statements: one line per bill, 0 to 2 days after it, plus the planted cases for Person A.
+    # Card statements: one line per bill, 0 to 2 days after it, plus the planted cases for Resident A.
     planted = {"person_id": "p_a", "month": MONTH, "cases": []}
     for person in PEOPLE:
         rows = []

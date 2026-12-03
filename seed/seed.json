@@ -2,75 +2,75 @@
  "caretakers": [
   {
    "id": "c_1",
-   "name": "Caretaker 1"
+   "name": "Staff 1"
   },
   {
    "id": "c_2",
-   "name": "Caretaker 2"
+   "name": "Staff 2"
   },
   {
    "id": "c_3",
-   "name": "Caretaker 3"
+   "name": "Staff 3"
   }
  ],
  "people": [
   {
    "id": "p_a",
-   "name": "Person A",
+   "name": "Resident A",
    "caretaker_id": "c_1",
    "fund_type": "Family support"
   },
   {
    "id": "p_b",
-   "name": "Person B",
+   "name": "Resident B",
    "caretaker_id": "c_2",
    "fund_type": "Government fund"
   },
   {
    "id": "p_c",
-   "name": "Person C",
+   "name": "Resident C",
    "caretaker_id": "c_3",
    "fund_type": "Government fund"
   },
   {
    "id": "p_d",
-   "name": "Person D",
+   "name": "Resident D",
    "caretaker_id": "c_1",
    "fund_type": "Government fund"
   },
   {
    "id": "p_e",
-   "name": "Person E",
+   "name": "Resident E",
    "caretaker_id": "c_2",
    "fund_type": "Family support"
   },
   {
    "id": "p_f",
-   "name": "Person F",
+   "name": "Resident F",
    "caretaker_id": "c_3",
    "fund_type": "Government fund"
   },
   {
    "id": "p_g",
-   "name": "Person G",
+   "name": "Resident G",
    "caretaker_id": "c_1",
    "fund_type": "Government fund"
   },
   {
    "id": "p_h",
-   "name": "Person H",
+   "name": "Resident H",
    "caretaker_id": "c_2",
    "fund_type": "Government fund"
   },
   {
    "id": "p_i",
-   "name": "Person I",
+   "name": "Resident I",
    "caretaker_id": "c_3",
    "fund_type": "Family support"
   },
   {
    "id": "p_j",
-   "name": "Person J",
+   "name": "Resident J",
    "caretaker_id": "c_1",
    "fund_type": "Government fund"
   }
