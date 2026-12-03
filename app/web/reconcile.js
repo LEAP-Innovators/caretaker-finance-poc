@@ -1,6 +1,24 @@
 (() => {
   const {el, api, person, money, billLink, uploadFor} = window.app;
   const node = (tag, cls, ...children) => el(tag, {className: cls}, ...children);
+  const dateFormat = new Intl.DateTimeFormat("en-US", {month:"short", day:"numeric", timeZone:"UTC"});
+  const day = iso => iso ? dateFormat.format(new Date(iso+"T00:00:00Z")) : "";
+  const paid = cents => cents == null ? "" : money(Math.abs(cents));
+  const importErrors = {
+    invalid_month: "Choose the month shown on the statement.",
+    invalid_statement_format: "Choose a CSV file with one payment on each row.",
+    invalid_statement_columns: "Use these three column headings: date, description, amount.",
+    statement_too_large: "Choose a CSV file under 1 MB.",
+    statement_too_many_rows: "Use a statement with 5,000 rows or fewer.",
+    invalid_statement_date: "Enter each date as year-month-day, for example 2026-11-18.",
+    statement_row_outside_month: "A payment falls outside the selected month. Check the file and month.",
+    invalid_statement_amount: "Enter a nonzero amount with up to two decimal places for each payment.",
+    statement_empty: "The file has no payments. Choose a statement with at least one payment.",
+    not_allowed: "You do not have permission to import statements.",
+    person_not_allowed: "Choose a resident you support.",
+    workflow_too_slow: "The import is taking longer than usual. Check the statement before trying again.",
+    workflows_unavailable: "Statement import is unavailable right now. Try again shortly.",
+  };
   const root = document.querySelector("#reconcile-root");
   root.className = "recon";
   const month = el("input", {type:"month", value:"2026-11", required:true, className:"control"});
@@ -20,16 +38,16 @@
   };
   const review = node("section","recon-review",node("header","recon-head",node("h2","title","Review queue"),count,ask),queue);
   root.replaceChildren(stats,node("div","recon-layout",review,node("aside","recon-side",form,evidence)));
-  const types = {choose_match:"Choose a bill",duplicate_bill:"Possible duplicate",missing_receipt:"Missing receipt",
-    amount_mismatch:"Amount difference",unusual_amount:"Unusual amount"};
+  const types = {choose_match:"Choose a bill",duplicate_bill:"Possible copy",missing_receipt:"Missing receipt",
+    amount_mismatch:"Amount differs",unusual_amount:"Unusual amount"};
   let version = 0;
   function item(flag) {
     const title = flag.shop || flag.description || types[flag.kind];
     const row = node("details","recon-row");
     row.append(node("summary","recon-summary",
-      node("span","recon-label",node("small","secondary",flag.line_date || flag.bill_date || ""),
+      node("span","recon-label",node("small","secondary",day(flag.line_date || flag.bill_date)),
         node("strong","",title)),node("span","badge warning",types[flag.kind] || "Review"),
-      node("b","figure",money(flag.amount_cents)),node("span","recon-chevron","⌄")));
+      node("b","figure",paid(flag.amount_cents)),node("span","recon-chevron","⌄")));
     const body = node("div","recon-body",node("p","",flag.detail));
     if (flag.bill_id) body.append(billLink(flag,"Open saved bill"));
     if (flag.kind === "missing_receipt") {
@@ -49,7 +67,7 @@
         } catch { if (selected===person()) message.textContent="Match unavailable. Check the current options."; }
         await load();
       };
-      body.append(node("div","recon-option",node("span","",option.shop+" · "+option.bill_date+" · "+money(option.total_cents)),
+      body.append(node("div","recon-option",node("span","",option.shop+" · "+day(option.bill_date)+" · "+money(option.total_cents)),
         billLink(option,"View"),button));
     }
     row.append(body);
@@ -77,21 +95,21 @@
           node("p","",section.text.split("\n").slice(1).join("\n"))));
       }
       const links=node("details","recon-resource",node("summary","","Linked payments"));
-      links.append(node("p","secondary",data.graph==="available"?data.links.length+" graph matches":
-        "Graph "+(data.graph==="off"?"offline":"unavailable")));
+      links.append(node("p","secondary",data.graph==="available"?data.links.length+(data.links.length===1?" card payment linked to a bill":" card payments linked to bills"):
+        "Linked payments are unavailable right now."));
       for(const link of data.links) links.append(billLink({...link,person_id:person()},link.shop+" · "+money(link.amount_cents)+" · "+link.date));
-      evidence.replaceChildren(node("h2","title","Evidence"),rules,links,node("small","secondary",data.workflow+" processing"));
+      evidence.replaceChildren(node("h2","title","Evidence"),rules,links);
     } catch { if(id===version) queue.replaceChildren(node("p","","Could not load this statement."),el("button",{className:"btn outline sm",onclick:load},"Try again")); }
   }
   form.onsubmit=async event=>{
     event.preventDefault();
     const selected=person(), data=new FormData();
     data.append("person_id",selected); data.append("month",month.value); data.append("file",file.files[0]);
-    submit.disabled=true; message.textContent="Matching statement…";
+    message.className="status"; submit.disabled=true; message.textContent="Matching statement…";
     try {
       const result=await api("/reconcile/statements",{method:"POST",body:data});
       if(selected===person()){message.textContent=result.matched+" of "+result.lines+" lines matched."; await load();}
-    } catch(error){if(selected===person()) message.textContent=String(error.reason || "Import failed").replaceAll("_"," ");}
+    } catch(error){if(selected===person()) { message.className="status error"; message.textContent=importErrors[error.reason] || "We could not import this statement. Check the file and try again."; }}
     finally {submit.disabled=false;}
   };
   function reset(){file.value="";message.textContent="";load();}

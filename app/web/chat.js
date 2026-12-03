@@ -264,7 +264,9 @@
   document.addEventListener("askreconciliation", event => {
     panel.showPopover();
     if ($("question").disabled) return;
-    $("question").value = `Summarize reconciliation for ${event.detail}.`;
+    const month = new Intl.DateTimeFormat("en-US", {month:"long", year:"numeric", timeZone:"UTC"})
+      .format(new Date(event.detail+"-01T00:00:00Z"));
+    $("question").value = `Summarize reconciliation for ${month}.`;
     ask();
   });
   panel.addEventListener("keydown", (event) => {

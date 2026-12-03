@@ -91,6 +91,13 @@ def _when(arguments: dict) -> str:
     return f" up to {short(end)}, {end.year}" if end else ""
 
 
+def month_label(month):
+    try:
+        return date.fromisoformat(month + "-01").strftime("%B %Y")
+    except (TypeError, ValueError):
+        return "the selected month"
+
+
 def step_text(step: dict, names: dict[str, str]) -> str:
     """One look-up in plain words, with no ids and no amounts (the answer has those)."""
     arguments, found = step.get("arguments") or {}, step.get("found") or {}
@@ -108,7 +115,7 @@ def step_text(step: dict, names: dict[str, str]) -> str:
         text = f"Listed the bills for {who}"
         text += f" ({category} only)" if category else f" at {shop}" if shop else ""
     elif step["name"] == "reconciliation_status":
-        return f"Checked statement lines, matches and open flags for {who} in {arguments.get('month')}."
+        return f"Checked statement lines, matches and open flags for {who} in {month_label(arguments.get('month'))}."
     elif step["name"] == "open_flags":
         count = found.get("flags", 0)
         return f"Checked what is waiting for a look for {who}: " + (
@@ -122,7 +129,7 @@ def step_text(step: dict, names: dict[str, str]) -> str:
     return text + (": 1 bill" if count == 1 else f": {count} bills")
 
 
-def offline_example(question, person_id, name, people):
+def offline_example(question, person_id, name, people, trace):
     """Answer the demo's November 2026 starter questions from the same scoped ledger."""
     prompts = {
         f"How much did {name} spend in November?": "total",
@@ -147,6 +154,8 @@ def offline_example(question, person_id, name, people):
     else:
         data = ledger.spend_total(**filters)
         tool = "spend_total"
+    arguments = {**filters, **({"group_by": "shop"} if kind == "shop" else {})}
+    trace.append({"name": tool, "arguments": arguments, "found": turn.found(data)})
     if data.get("found") == "nothing":
         return {"answer": f"No saved bills match this question for {name} in November 2026.",
                 "bill_ids": [], "figures": [], "tools_used": [tool]}
@@ -154,7 +163,7 @@ def offline_example(question, person_id, name, people):
     if kind == "shop":
         amount = data["groups"][0]["total_cents"]
         shops = [g["group"] for g in data["groups"] if g["total_cents"] == amount]
-        text = f"Highest shop spending for {name} in November 2026: {', '.join(shops)} ({money_text(amount)} per shop)."
+        text = f"Highest shop spending for {name} in November 2026: {', '.join(shops)} ({money_text(amount)}{' per shop' if len(shops) > 1 else ''})."
         bills = [b for b in bills if b["shop"] in shops]
     else:
         amount = data["total_cents"]
@@ -179,14 +188,18 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     trace: list[dict] = []
     question = check_question(question)
     prompt = re.fullmatch(r"Summarize reconciliation for (\d{4}-(?:0[1-9]|1[0-2]))\.", question)
+    month = prompt.group(1) if prompt else None
+    if not month:
+        named = re.fullmatch(r"Summarize reconciliation for ([A-Za-z]+) ([0-9]{4})\.", question)
+        if named and named[1] in calendar.month_name[1:] and int(named[2]) > 0:
+            month = f"{named[2]}-{list(calendar.month_name).index(named[1]):02}"
     allowed = caller.may("reconcile:read")
-    if prompt and person_id and allowed:
-        month = prompt.group(1)
+    if month and person_id and allowed:
         summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
         name = next(p["name"] for p in people if p["id"] == person_id)
-        text = (f"{name}, {month}: {summary['matched']} of {summary['lines']} statement lines matched. "
+        text = (f"{name}, {month_label(month)}: {summary['matched']} of {summary['lines']} statement lines matched. "
                 f"Open flags: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
-                else f"No statement lines or open flags for {name} in {month}.")
+                else f"No statement lines or open flags for {name} in {month_label(month)}.")
         result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
                   "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
         trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month}})
@@ -196,7 +209,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                              complete=complete or partial(turn.gateway_complete, session=chat_id), trace=trace)
     names = {p["id"]: p["name"] for p in people}
     if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
-        result = offline_example(question, person_id, names[person_id], caller.people) or result
+        result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
     with db.session() as conn:
         bills = _bills(conn, result["bill_ids"], caller)
         conn.execute("insert into chats (id, question, answer, bill_ids, created_at) values (?, ?, ?, ?, ?)",
