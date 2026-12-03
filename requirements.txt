@@ -2,7 +2,7 @@ fastapi==0.162.0
 uvicorn[standard]==0.34.2
 pydantic==2.14.2
 httpx==0.28.1
-python-multipart==0.0.20
+python-multipart==0.0.34
 azure-ai-documentintelligence==1.0.2
 Pillow==13.0.0
 temporalio==1.36.1
