@@ -20,6 +20,11 @@ class ModelOff(Exception):
     """No gateway set up, or it did not answer. Callers fall back to a person or say they can't answer."""
 
 
+class Blocked(ModelOff):
+    """The provider's content filter turned the request down (for example a jailbreak attempt). A ModelOff, so callers
+    that only know ModelOff still fall back; the question helper answers it with its off-topic line."""
+
+
 def on() -> bool:
     return bool(os.environ.get("LITELLM_URL", "").strip() and os.environ.get("MODEL", "").strip())
 
@@ -54,6 +59,10 @@ def chat(messages: list[dict], *, purpose: str, tools: list[dict] | None = None,
         body["max_tokens"] = max_tokens
     try:
         return _post("/chat/completions", body, timeout, transport)["choices"][0]["message"]
+    except httpx.HTTPStatusError as failed:
+        if failed.response.status_code == 400 and "content_filter" in failed.response.text:
+            raise Blocked() from None
+        raise ModelOff() from None
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
         raise ModelOff() from None
 

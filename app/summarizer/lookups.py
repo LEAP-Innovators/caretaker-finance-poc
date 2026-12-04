@@ -13,8 +13,9 @@ category totals can add up to less than the bills' totals; the look-ups say so i
 keys ending _cents (turn.py shows them to the model as dollars) and every result carries the bills behind its numbers,
 so the answer can link to them. Fund-rule answers cite the page; they never invent a dollar figure.
 
-`tools(people)` gives the look-ups for one caller: `people` is the caller's people (None: everyone). A person the
-caller does not look after is answered with a refusal, never with their numbers.
+`tools(people, picked=...)` gives the look-ups for one caller: `people` is the caller's people (None: everyone). A
+person the caller does not look after is answered with a refusal, never with their numbers. With a resident picked on
+the page, the look-ups read only that resident: no resident named means the picked one, any other is refused.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import db, graph
+from .guards import PICKED_ONLY
 from ..reconcile import steps as reconcile
 from ..receipts.categories import CATEGORIES
 from ..receipts.names import shop_key
@@ -62,12 +64,16 @@ def _day(value: Any, name: str) -> str | None:
 class Ledger:
     """The ledger as one caller may see it."""
 
-    def __init__(self, people: frozenset[str] | None):
-        self.people = people
+    def __init__(self, people: frozenset[str] | None, picked: str | None = None):
+        self.picked = picked or None
+        self.people = people if not self.picked else frozenset({self.picked}) & (
+            people if people is not None else frozenset({self.picked}))
 
     def _person(self, person_id: str | None) -> str | None:
         if person_id in (None, ""):
-            return None
+            return self.picked
+        if self.picked and person_id != self.picked:
+            raise Refusal(PICKED_ONLY)
         if self.people is not None and person_id not in self.people:
             raise Refusal("That resident is not one you look after.")
         return person_id
@@ -229,6 +235,7 @@ class Ledger:
                            if f["amount_cents"] is not None else None} for f in flags[:20]]}
 
     def _who(self, person_id: str | None) -> str:
+        person_id = person_id or self.picked
         if not person_id:
             return "everyone you can see"
         with db.session() as conn:
@@ -304,8 +311,9 @@ def fund_rules(question: str = "") -> dict:
     return {"sections": top, "note": "Quote the rule and its page. Do not invent dollar totals from the rules."}
 
 
-def _graph_shops(people: frozenset[str] | None, person_id: str) -> dict:
-    person_id = Ledger(people)._person(person_id)
+def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | None = None) -> dict:
+    ledger = Ledger(people, picked)
+    people, person_id = ledger.people, ledger._person(person_id)
     if not person_id:
         raise Refusal("person_id is required")
     if not graph.on():
@@ -326,8 +334,9 @@ def _graph_shops(people: frozenset[str] | None, person_id: str) -> dict:
             "note": "Shop names and counts only; dollar totals still come from spend_total or spend_by."}
 
 
-def _graph_flags(people: frozenset[str] | None, person_id: str | None = None) -> dict:
-    person_id = Ledger(people)._person(person_id)
+def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, picked: str | None = None) -> dict:
+    ledger = Ledger(people, picked)
+    people, person_id = ledger.people, ledger._person(person_id)
     if not graph.on():
         return {"found": "nothing", "note": "The graph is not available right now."}
     cypher = """
@@ -353,8 +362,8 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None) ->
             "note": "Flag details from the graph; amounts still come from ledger look-ups if needed."}
 
 
-def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
-    ledger = Ledger(people)
+def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None) -> list[Tool]:
+    ledger = Ledger(people, picked)
     out = [
         Tool("spend_total", "Total spent, with the bills behind it. Filter by resident, category, shop and dates.",
              _schema(), _safe(ledger.spend_total)),
@@ -377,10 +386,10 @@ def tools(people: frozenset[str] | None, *, reconciliation=True) -> list[Tool]:
              _safe(fund_rules)),
         Tool("graph_shops", "Which shops a resident uses, from the Neo4j graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
-             _safe(lambda person_id=None, **_: _graph_shops(people, person_id))),
+             _safe(lambda person_id=None, **_: _graph_shops(people, person_id, picked))),
         Tool("graph_flags", "Open flags for a resident from the Neo4j graph (relationships / review items).",
              _schema(only=("person_id",)),
-             _safe(lambda person_id=None, **_: _graph_flags(people, person_id))),
+             _safe(lambda person_id=None, **_: _graph_flags(people, person_id, picked))),
     ]
     if reconciliation:
         out.extend([

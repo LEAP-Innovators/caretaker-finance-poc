@@ -8,6 +8,10 @@ start a new one. The last HISTORY turns go to the model; figures from earlier an
 allowed by the guards. Each turn still has its own chat_id so a Temporal retry returns the same saved answer.
 
 GET /chats?person_id=… lists that resident's conversations for the caller; GET /chats/{id} opens one.
+
+Guardrails: with a resident picked on the page, the model hears of that resident only and the look-ups read only
+their data; a question naming another resident gets a fixed reply before any model call. A question that is not about
+the residents' money gets a fixed reply too (turn.py).
 """
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ from fastapi import HTTPException
 
 from .. import access, db
 from . import lookups, turn
-from .guards import dollars_in
+from .guards import dollars_in, off_topic, other_resident
 
 MAX_QUESTION = 500
 HISTORY = 6  # earlier Q&A pairs sent with the new question
@@ -67,6 +71,16 @@ def _bills(conn, bill_ids: list[str], caller: access.Caller) -> list[dict]:
                             where id in ({', '.join('?' * len(bill_ids))})""", bill_ids).fetchall()
     order = {bill_id: n for n, bill_id in enumerate(bill_ids)}
     return sorted((r for r in rows if caller.sees(r["person_id"])), key=lambda r: order[r["bill_id"]])
+
+
+def names_other_resident(conn, question: str, person_id: str) -> bool:
+    """True when the question names any resident other than the one picked on the page (theirs or not). The picked
+    resident's own name is taken out first, so "Ann" is not found inside "Ann Lee"."""
+    word = lambda name: rf"(?<!\w){re.escape(name)}(?!\w)"
+    rows = conn.execute("select id, name from people").fetchall()
+    picked = next((r["name"] for r in rows if r["id"] == person_id), None)
+    rest = re.sub(word(picked), " ", question, flags=re.I) if picked else question
+    return any(re.search(word(r["name"]), rest, re.I) for r in rows if r["id"] != person_id and r["name"])
 
 
 def _figure_labels(cents_list: list[int]) -> list[dict]:
@@ -247,6 +261,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
             raise Refused("person_not_found", 404)
         conversation_id, new = _get_conversation(conn, conversation_id, caller_id, person_id, question)
         history, prior_cents = _load_history(conn, conversation_id)
+        elsewhere = bool(person_id) and names_other_resident(conn, question, person_id)
 
     trace: list[dict] = []
     prompt = re.fullmatch(r"Summarize reconciliation for (\d{4}-(?:0[1-9]|1[0-2]))\.", question)
@@ -256,7 +271,10 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         if named and named[1] in calendar.month_name[1:] and int(named[2]) > 0:
             month = f"{named[2]}-{list(calendar.month_name).index(named[1]):02}"
     allowed = caller.may("reconcile:read")
-    if month and person_id and allowed:
+    names = {p["id"]: p["name"] for p in people}
+    if elsewhere:  # another resident by name: one fixed line, and the model is never asked
+        result = {"answer": other_resident(names[person_id]), "figures": [], "tools_used": [], "bill_ids": []}
+    elif month and person_id and allowed:
         summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
         name = next(p["name"] for p in people if p["id"] == person_id)
         text = (f"{name}, {month_label(month)}: {summary['matched']} of {summary['lines']} statement lines matched. "
@@ -266,11 +284,11 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                   "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
         trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month}})
     else:
-        result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed),
-                             person_id=person_id, today=today, people=people,
+        result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id),
+                             person_id=person_id, today=today,
+                             people=[p for p in people if p["id"] == person_id] if person_id else people,
                              complete=complete or partial(turn.gateway_complete, session=conversation_id),
                              trace=trace, history=history, prior_cents=prior_cents)
-    names = {p["id"]: p["name"] for p in people}
     if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
         result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
     steps = [step_text(step, names) for step in trace]

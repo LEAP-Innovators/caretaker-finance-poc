@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .. import llm
-from .guards import CANT_SEE, RULES, dollars_in, guard
+from .guards import (CANT_SEE, CHANGE_MARK, NO_CHANGE, OFF_TOPIC_MARK, PICKED_ONLY, RULES, dollars_in, guard,
+                     off_topic, other_resident, plain)
 
 MAX_LOOKUPS = 4
 NOT_ON = "The question helper is not switched on here yet."
@@ -90,6 +91,8 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     `history`: earlier turns in this conversation as {"question", "answer"} (oldest first); sent before the new question.
     `prior_cents`: dollar figures (cents) from earlier answers in the same conversation; allowed in follow-ups."""
     by_name = {t.name: t for t in tools}
+    name = next((p.get("name") for p in people or [] if p.get("id") == person_id), None) if person_id else None
+    fixed = lambda text, tools_used=(): {"answer": text, "figures": [], "bill_ids": [], "tools_used": list(tools_used)}
     messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people)}]
     for turn in history or []:
         messages.append({"role": "user", "content": (turn.get("question") or "")[:500]})
@@ -99,6 +102,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     bill_ids: list[str] = []
     used: list[str] = []
     saw_data = False  # a look-up found something (not refused, not empty)
+    steps = trace if trace is not None else []  # what each look-up found, refusals included
     lookups = 0
     reply = Reply()
     try:
@@ -114,13 +118,35 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 result = "No more look-ups in this turn; answer with what you have."
                 if lookups < max_lookups:
                     lookups += 1
-                    result, hit = run(by_name.get(call.name), call, cents, bill_ids, used, trace)
+                    result, hit = run(by_name.get(call.name), call, cents, bill_ids, used, steps)
                     saw_data = saw_data or hit
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
                 messages.append({"role": "system", "content": "No more look-ups in this turn. Answer now."})
+    except llm.Blocked:  # the provider's filter turned it down (a jailbreak, say): off topic, never "not on".
+        # After look-ups ran, the question was about the ledger (text read off a bill tripped it): no answer, not off topic.
+        return fixed(off_topic(name)) if not lookups else fixed(CANT_SEE, used)
     except llm.ModelOff:
-        return {"answer": NOT_ON, "figures": [], "bill_ids": [], "tools_used": []}
+        return fixed(NOT_ON)
+    # Off topic: the model says so, or answers without asking a single look-up and without restating an earlier
+    # figure (a recipe, a joke, a persona). Code decides, not the model: the person sees one fixed line.
+    marks = (reply.text or "").upper()
+    if OFF_TOPIC_MARK in marks:
+        return fixed(off_topic(name))
+    if CHANGE_MARK in marks:
+        return fixed(NO_CHANGE)
+    if lookups == 0:
+        text, figures = guard(reply.text, read_any=bool(prior_cents), known_cents=cents, tool_names=tuple(by_name))
+        if text == NO_CHANGE or (figures and text != CANT_SEE):
+            return {"answer": text, "figures": figures, "bill_ids": [], "tools_used": []}
+        said = plain(reply.text, tuple(by_name)).replace("’", "'")  # a curly apostrophe
+        if dollars_in(said) or said.startswith("I can't see that"):
+            return fixed(CANT_SEE)
+        return fixed(off_topic(name))
+    # A look-up for a resident other than the one picked on the page was turned down.
+    refused = {(s.get("found") or {}).get("refused") for s in steps}
+    if not saw_data and PICKED_ONLY in refused and name:
+        return fixed(other_resident(name), used)
     # E12: look-ups ran but none found data: never invent "no spending"; use the fixed CANT_SEE text.
     if used and not saw_data:
         return {"answer": CANT_SEE, "figures": [], "bill_ids": [], "tools_used": used}

@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import env, graph, llm
+from app.summarizer.guards import off_topic
 
 from .conftest import DEMO_PHOTO, ROOT, checked, scan
 from .test_flows import waiting_line
@@ -225,7 +226,8 @@ def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_en
         reply = client.post("/chat", json={"question": "What is milk?", "person_id": "p_a"})
     assert reply.status_code == 200, reply.text
     body = reply.json()
-    assert body["answer"] == "groceries" and body["figures"] == [] and body["bills"] == []
+    # The fixed model answers "groceries" without a look-up, so the guardrail gives the off-topic line.
+    assert body["answer"] == off_topic("Resident A") and body["figures"] == [] and body["bills"] == []
     status, steps = asyncio.run(history(f"chat-{body['chat_id']}"))
     assert status == "COMPLETED" and steps == ["summarizer.answer"]
     auth = (dotenv("LANGFUSE_PUBLIC_KEY"), dotenv("LANGFUSE_SECRET_KEY"))

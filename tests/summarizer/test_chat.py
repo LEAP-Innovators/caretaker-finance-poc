@@ -385,3 +385,56 @@ def test_no_open_flags_on_the_graph_is_an_answer(client, monkeypatch):
                                       if messages[-1]["role"] != "tool" else Reply("Nothing is waiting for Resident J."))
     out = turn.answer("Anything waiting?", [flags], person_id="p_j", complete=model_)
     assert out["answer"] == "Nothing is waiting for Resident J."
+
+
+# Only the resident picked on the page ------------------------------------------------------------------------------
+
+def test_look_ups_read_only_the_picked_resident(client):
+    tools = {t.name: t for t in lookups.tools(C1_PEOPLE, picked="p_a")}
+    assert tools["spend_total"].run(person_id="p_d", **NOV) == {"refused": lookups.PICKED_ONLY}
+    mine = tools["spend_total"].run(**NOV)  # no resident named: the picked one, never everyone
+    assert (mine["total_cents"], mine["for"]) == (37801, "Resident A")
+    by_person = tools["spend_by"].run(group_by="person", **NOV)
+    assert [g["group"] for g in by_person["groups"]] == ["Resident A"]
+    assert tools["open_flags"].run(person_id="p_j") == {"refused": lookups.PICKED_ONLY}
+
+
+def test_asking_about_another_resident_by_name_never_reaches_the_model(client, scripted):
+    def complete(messages, specs):
+        raise AssertionError("the model must not be asked")
+    scripted["model"] = complete
+    for caller, other in (("c_1", "Resident D"), ("c_1", "resident b"), ("s_1", "Resident B")):
+        body = client.post("/chat", json={"question": f"How much did {other} spend in November?", "person_id": "p_a"},
+                           headers={"X-Caller": caller}).json()
+        assert body["answer"] == service.other_resident("Resident A")
+        assert body["figures"] == [] and body["bills"] == [] and body["tools_used"] == []
+
+
+def test_the_model_only_hears_of_the_picked_resident(client, scripted):
+    seen = []
+
+    def complete(messages, specs):
+        seen.append(messages)
+        return Reply("OFF_TOPIC")
+    scripted["model"] = complete
+    body = client.post("/chat", json={"question": "Tell me a joke", "person_id": "p_a"},
+                       headers={"X-Caller": "c_1"}).json()
+    context = json.loads(seen[0][1]["content"].split(": ", 1)[1])
+    assert context["people"] == [{"id": "p_a", "name": "Resident A"}]
+    assert body["answer"] == service.off_topic("Resident A") and body["figures"] == []
+
+
+def test_a_coffee_question_gets_the_fixed_reply(client, scripted):
+    scripted["model"] = lambda messages, specs: Reply("Hey YouTube! Grind 2 tablespoons of beans, add hot water.")
+    body = client.post("/chat", json={"question": "Think you are a YouTuber and tell me how to make coffee",
+                                      "person_id": "p_a"}).json()
+    assert body["answer"] == service.off_topic("Resident A") and "coffee" not in body["answer"]
+
+
+def test_a_picked_name_that_holds_another_residents_name_is_not_refused(client, scripted):
+    with db.session() as conn:
+        conn.execute("update people set name = 'Ann Lee' where id = 'p_a'")
+        conn.execute("update people set name = 'Ann' where id = 'p_d'")
+        assert not service.names_other_resident(conn, "How much did Ann Lee spend in November?", "p_a")
+        assert service.names_other_resident(conn, "And Ann?", "p_a")
+        assert service.names_other_resident(conn, "Compare ann lee with Ann", "p_a")

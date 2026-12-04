@@ -104,6 +104,18 @@ def test_a_gateway_that_fails_means_no_model(gateway, monkeypatch):
         llm.chat([], purpose="receipts.category")
 
 
+def test_a_request_the_provider_blocks_is_told_apart_from_a_gateway_that_is_down(gateway):
+    blocked = httpx.MockTransport(lambda request: httpx.Response(400, json={"error": {
+        "message": "litellm.BadRequestError: ResponsibleAIPolicyViolation", "code": "content_filter"}}))
+    with pytest.raises(llm.Blocked):
+        llm.chat([], purpose="summarizer.answer", transport=blocked)
+    assert issubclass(llm.Blocked, llm.ModelOff)  # callers that only know ModelOff still fall back
+    other = httpx.MockTransport(lambda request: httpx.Response(400, json={"error": {"message": "bad tools"}}))
+    with pytest.raises(llm.ModelOff) as off:
+        llm.chat([], purpose="summarizer.answer", transport=other)
+    assert not isinstance(off.value, llm.Blocked)
+
+
 # Temporal ----------------------------------------------------------------------------------------------------------
 
 def test_a_refusal_deep_in_a_failed_workflow_is_found():

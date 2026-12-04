@@ -6,10 +6,11 @@
     GET  /chats?person_id=  that resident's conversations for the caller (title = first question), newest first
     GET  /chats/{id}        one conversation with its turns, bills and steps (owner only)
 
-Built and tested (tests/summarizer, evals E9-E12):
+Built and tested (tests/summarizer, evals E9-E12 and E14):
     lookups.py     spend_total, spend_by, list_bills, open_flags, fund_rules, graph look-ups
     turn.py        the question loop: at most 4 look-ups, history from the conversation, the guarded answer
     guards.py      the answer rules and the guards (figures from this turn or earlier in the conversation)
+    guardrails     off-topic questions get one fixed line; with a resident picked, only their data is read (E14)
     service.py     conversations + turns; each turn saved under its chat id
     Page           app/web/chat.js: New chat, past chats, reopen with bills and steps
 
