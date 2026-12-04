@@ -12,3 +12,4 @@ pytest
 requests
 azure-identity>=1.17,<2
 azure-storage-blob>=12.20,<13
+opentelemetry-api==1.45.2
