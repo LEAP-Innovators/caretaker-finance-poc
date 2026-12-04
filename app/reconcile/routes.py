@@ -104,12 +104,42 @@ def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE))
         eligible = matching.candidates(line, steps.free_bills(conn, line["person_id"]))
         if not any(row["id"] == choice.bill_id for row in eligible):
             raise HTTPException(409, "bill_not_eligible")
+        conn.execute("insert into flag_reviews values (?,?,?)", (flag_id, caller.id, db.now()))
         match_id = db.new_id("m")
         conn.execute("insert into matches values (?,?,?,?,?)",
                      (match_id, choice.bill_id, line["id"], "person", db.now()))
         conn.execute("update flags set status='closed' where card_line_id=? and kind='choose_match'", (line["id"],))
     return {"match_id": match_id, "bill_id": choice.bill_id, "card_line_id": line["id"],
             "graph": steps.sync_person(line["person_id"])}
+
+@router.post("/reconcile/flags/{flag_id}/resolve")
+def resolve(flag_id: str, caller: access.Caller = Depends(WRITE)):
+    with db.session() as conn:
+        conn.execute("begin immediate")
+        flag = conn.execute("""select f.*, coalesce(l.person_id,b.person_id) as person_id,
+            l.amount_cents,l.line_date,l.description from flags f
+            left join card_lines l on l.id=f.card_line_id left join bills b on b.id=f.bill_id
+            where f.id=?""", (flag_id,)).fetchone()
+        if not flag:
+            raise HTTPException(404, "flag_not_found")
+        caller.check_person(flag["person_id"])
+        if flag["status"] == "open":
+            if flag["kind"] == "choose_match":
+                raise HTTPException(409, "choose_bill_first")
+            if flag["kind"] == "amount_mismatch":
+                free = steps.free_bills(conn, flag["person_id"])
+                eligible = [b for b in free if b["id"] == flag["bill_id"]]
+                if not matching.mismatch(flag, eligible) or conn.execute(
+                        "select 1 from matches where card_line_id=?", (flag["card_line_id"],)).fetchone():
+                    raise HTTPException(409, "bill_not_eligible")
+                conn.execute("insert into matches values (?,?,?,?,?)",
+                             (db.new_id("m"), flag["bill_id"], flag["card_line_id"], "person", db.now()))
+            conn.execute("insert into flag_reviews values (?,?,?)", (flag_id, caller.id, db.now()))
+            conn.execute("update flags set status='closed' where id=?", (flag_id,))
+        elif not conn.execute("select 1 from flag_reviews where flag_id=?", (flag_id,)).fetchone():
+            raise HTTPException(409, "flag_no_longer_open")
+    return {"status": "closed", "graph": steps.sync_person(flag["person_id"])}
+
 
 @router.get("/reconcile/workspace")
 def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ)):

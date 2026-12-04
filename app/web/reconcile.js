@@ -47,9 +47,12 @@
     row.append(node("summary","recon-summary",
       node("span","recon-label",node("small","secondary",day(flag.line_date || flag.bill_date)),
         node("strong","",title)),node("span","badge warning",types[flag.kind] || "Review"),
-      node("b","figure",paid(flag.amount_cents)),node("span","recon-chevron","⌄")));
+      node("b","figure",paid(flag.amount_cents ?? flag.bill_total_cents)),node("span","recon-chevron","⌄")));
     const body = node("div","recon-body",node("p","",flag.detail));
-    if (flag.bill_id) body.append(billLink(flag,"Open saved bill"));
+    if (flag.card_line_id) body.append(node("p","body-sm","Card payment · "+flag.description+" · "+day(flag.line_date)+" · "+paid(flag.amount_cents)));
+    if (flag.bill_id) body.append(node("p","body-sm","Saved bill · "+flag.shop+" · "+day(flag.bill_date)+" · "+paid(flag.bill_total_cents)),billLink(flag,"Open full bill"));
+    const feedback = node("p","body-sm");
+    feedback.setAttribute("role","status");
     if (flag.kind === "missing_receipt") {
       const button = node("button","btn outline sm","Upload receipt");
       button.onclick = () => uploadFor(flag);
@@ -64,12 +67,30 @@
           await api("/reconcile/flags/"+encodeURIComponent(flag.id)+"/choose",{method:"POST",
             headers:{"Content-Type":"application/json"},body:JSON.stringify({bill_id:option.bill_id})});
           if (selected===person()) message.textContent="Bill matched.";
-        } catch { if (selected===person()) message.textContent="Match unavailable. Check the current options."; }
+        } catch { if (selected===person()) feedback.textContent="Match unavailable. Refresh and check the current options."; button.disabled=false; return; }
         await load();
       };
       body.append(node("div","recon-option",node("span","",option.shop+" · "+day(option.bill_date)+" · "+money(option.total_cents)),
-        billLink(option,"View"),button));
+        billLink(option,"Open full bill"),button));
     }
+    if (flag.kind !== "choose_match") {
+      const resolve = node("button","btn accent sm","Reviewed and resolved");
+      const hint = flag.kind === "amount_mismatch" ? "Confirm the displayed bill belongs to this payment. Both original amounts are retained."
+        : flag.kind === "missing_receipt" ? "Close this exception without a receipt. The payment will remain unlinked."
+        : "Confirm you checked this bill and close the flag.";
+      resolve.onclick = async () => {
+        resolve.disabled = true;
+        try {
+          await api("/reconcile/flags/"+encodeURIComponent(flag.id)+"/resolve",{method:"POST"});
+          if (row.isConnected) await load();
+        } catch {
+          feedback.textContent = "Could not resolve this flag. Refresh the queue and check the evidence.";
+          resolve.disabled = false;
+        }
+      };
+      body.append(node("p","secondary",hint),resolve);
+    }
+    body.append(feedback);
     row.append(body);
     return row;
   }

@@ -28,14 +28,17 @@ def bill_saved(bill_id: str) -> dict:
                                where person_id = ? and status = 'saved'
                                and not exists (select 1 from matches m where m.bill_id = b.id)""",
                             (bill["person_id"],)).fetchall()
-        waiting = conn.execute("""select l.id, l.line_date, l.description, l.amount_cents, f.id as flag_id
+        waiting = conn.execute("""select l.id, l.line_date, l.description, l.amount_cents, f.id as flag_id, f.status as flag_status
                                   from card_lines l join flags f on f.card_line_id = l.id
-                                  where l.person_id = ? and f.kind = 'missing_receipt' and f.status = 'open'
+                                  where l.person_id = ? and f.kind = 'missing_receipt' and (f.status = 'open' or exists
+                                        (select 1 from flag_reviews r where r.flag_id=f.id))
                                   and not exists (select 1 from matches m where m.card_line_id = l.id)
                                   order by l.line_date, l.id""", (bill["person_id"],)).fetchall()
         matched, opened = [], []
         for line in waiting:
             decision = matching.decide(line, free)
+            if line["flag_status"] == "closed" and decision.outcome != "match":
+                continue
             if not any(found["id"] == bill_id for found in decision.bills):
                 continue
             conn.execute("update flags set status = 'closed' where id = ?", (line["flag_id"],))
