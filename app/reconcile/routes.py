@@ -30,9 +30,10 @@ Already joined up with the other parts:
                                        MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
 from datetime import datetime
+from functools import lru_cache
 import hashlib
 import json
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -143,17 +144,17 @@ def resolve(flag_id: str, caller: access.Caller = Depends(WRITE)):
 
 @router.get("/reconcile/workspace")
 def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ)):
-    from pathlib import Path
     from .. import graph
 
     caller.check_person(person_id)
     with db.session() as conn:
         counts, flags = steps.month_review(conn, person_id, month)
         # Money on the card this month, and how much of it a saved bill backs (for the home screen's money card).
-        money = conn.execute("""select coalesce(sum(abs(l.amount_cents)), 0) as card_cents,
+        # Only money out: a refund coming back is not a payment and needs no bill.
+        money = conn.execute("""select coalesce(sum(-l.amount_cents), 0) as card_cents,
                 coalesce(sum(case when exists (select 1 from matches m where m.card_line_id = l.id)
-                             then abs(l.amount_cents) else 0 end), 0) as matched_cents
-            from card_lines l where l.person_id = ? and substr(l.line_date, 1, 7) = ?""",
+                             then -l.amount_cents else 0 end), 0) as matched_cents
+            from card_lines l where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
                              (person_id, month)).fetchone()
     links = []
     graph_state = "off"
@@ -167,11 +168,24 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
             graph_state = "available"
         except graph.GraphOff:
             graph_state = "unavailable"
-    source = Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf"
-    index = json.loads(source.with_suffix(".index.json").read_text(encoding="utf-8"))
-    pages = index["pages"] if index["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest() else []
     return {**counts, **money, "flags": flags, "links": links, "graph": graph_state,
-            "workflow": "Temporal" if temporal.on() else "Local", "rules": pages}
+            "workflow": "Temporal" if temporal.on() else "Local", "rules": fund_rule_pages()}
+
+
+FUND_RULES = Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf"
+
+
+def fund_rule_pages() -> list:
+    """The fund rules' pages from their index, when the index was made from this PDF. Read once, and again only when
+    either file changes (the page asks for the workspace several times a minute)."""
+    index = FUND_RULES.with_suffix(".index.json")
+    return _fund_rule_pages(FUND_RULES.stat().st_mtime_ns, index.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=1)
+def _fund_rule_pages(_pdf_changed: int, _index_changed: int) -> list:
+    index = json.loads(FUND_RULES.with_suffix(".index.json").read_text(encoding="utf-8"))
+    return index["pages"] if index["sha256"] == hashlib.sha256(FUND_RULES.read_bytes()).hexdigest() else []
 
 
 @router.get("/reconcile/fund-rules.pdf")

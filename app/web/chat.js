@@ -145,8 +145,7 @@
     $("f-question").classList.remove("invalid");
     $("h-question").replaceChildren();
     setMode("home");
-    refreshHome();
-    refreshList();
+    if (visible()) { refreshHome(); refreshList(); }  // closed: it loads when the orb opens it
   }
 
   // Scroll inside the chat only.
@@ -431,13 +430,18 @@
 
   const UNSURE = { shop: "shop", bill_date: "date", total_cents: "total", tax_cents: "tax" };
 
-  // A card payment with no bill yet that this bill pays: same amount, within a week after the bill's date.
+  // A card payment with no bill yet that this bill pays: same amount, 0 to 5 days after the bill's date, the same
+  // days the server matches in (MATCH_DAYS in app/reconcile/matching.py), so a card never says "Matched" for a bill
+  // that saving would not match.
+  const MATCH_DAYS = 5;
   function cardMatch(draft, space) {
     if (draft.total_cents == null || !draft.bill_date || !space?.flags) return null;
     const billDay = utc(draft.bill_date).getTime();
-    return space.flags.find((flag) => flag.kind === "missing_receipt" && flag.amount_cents != null
-      && Math.abs(flag.amount_cents) === draft.total_cents && flag.line_date
-      && (utc(flag.line_date).getTime() - billDay) / 864e5 >= 0 && (utc(flag.line_date).getTime() - billDay) / 864e5 <= 7) ?? null;
+    return space.flags.find((flag) => {
+      if (flag.kind !== "missing_receipt" || flag.amount_cents == null || !flag.line_date) return false;
+      const after = (utc(flag.line_date).getTime() - billDay) / 864e5;
+      return Math.abs(flag.amount_cents) === draft.total_cents && after >= 0 && after <= MATCH_DAYS;
+    }) ?? null;
   }
 
   function readSummary(draft, match) {
@@ -628,7 +632,7 @@
       parts.card.after(line);
       toEnd(line);
       live.textContent = text;
-      document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: who, from: "assist" } }));
+      document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: who, draft_id: draft.draft_id, from: "assist" } }));
       refreshHome();
     } catch (error) {
       working(save, false, "Save bill");
@@ -934,10 +938,17 @@
   });
   document.addEventListener("billsaved", (event) => {
     if (event.detail.from === "assist") return;
-    if (pendingDraft && pendingDraft.person_id === event.detail.person_id) pendingDraft = null;  // saved on Receipts
+    if (pendingDraft && pendingDraft.draft.draft_id === event.detail.draft_id) {  // this chat's bill, saved on Receipts
+      pendingDraft.parts?.row.replaceChildren(app.billLink({ bill_id: event.detail.id, person_id: event.detail.person_id,
+        bill_date: event.detail.bill_date }, "See bill"));
+      pendingDraft.parts?.card.querySelector(".rc-picks")?.remove();
+      pendingDraft.parts?.setTag({ tone: "positive", text: "Saved on Receipts", mark: "check" });
+      pendingDraft = null;
+      header();
+    }
     refreshHome();
   });
-  document.addEventListener("tabshown", (event) => { if (event.detail === "assist" && mode === "home") refreshHome(); });
+  document.addEventListener("tabshown", (event) => { if (event.detail === "assist" && mode === "home") { refreshHome(); refreshList(); } });
   document.addEventListener("personchange", () => {
     pendingDraft = null;
     clearAttachment(true);  // a photo picked for one resident never goes to another

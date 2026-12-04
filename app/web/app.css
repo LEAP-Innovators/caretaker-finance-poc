@@ -399,6 +399,11 @@ select.control {
   .table select.control { width: 100%; }
   .table .category-cell { justify-content: flex-start; flex-wrap: wrap; gap: var(--sm); }
   .table select.control { flex: 1 1 100%; }
+  /* A saved bill on a phone is two lines, as in a bank app: shop and total, then the date and its categories */
+  #bills-table td[data-label="Date"], #bills-table td[data-label="Categories"] { grid-column: auto; grid-row: 2; }
+  #bills-table td[data-label="Date"] { grid-column: 1; justify-content: flex-start; font-size: 13px; color: var(--text-secondary); }
+  #bills-table td[data-label="Categories"] { grid-column: 2; }
+  #bills-table td[data-label="Date"]::before, #bills-table td[data-label="Categories"]::before { display: none; }
   .top-bar { position: static; }
   .card-foot .grow { flex: 1 1 100%; }
   .field.month { width: 100%; }
@@ -443,8 +448,10 @@ select.control {
   color: #fff; cursor: pointer; isolation: isolate;
   background: radial-gradient(circle at 32% 26%, #9A9DF7 0%, var(--primary) 46%, #1F2544 100%);
   box-shadow: 0 12px 30px rgb(31 37 68 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.35);
-  transition: transform var(--fast) var(--ease-out), box-shadow var(--fast) var(--ease-out);
+  transition: transform var(--fast) var(--ease-out), box-shadow var(--fast) var(--ease-out), opacity var(--fast) var(--ease-out);
 }
+/* On a phone the orb steps aside while the page scrolls down (it would sit on the amounts) and is back on the way up */
+.assist-orb.tucked:not(:focus-visible) { transform: translateY(calc(100% + 40px)); opacity: 0; pointer-events: none; }
 .assist-orb::before {  /* a soft ring that breathes, so the helper reads as there and listening */
   content: ""; position: absolute; inset: -5px; z-index: -1; border-radius: inherit;
   border: 2px solid color-mix(in srgb, var(--primary) 40%, transparent); animation: orb-breathe 3s ease-in-out infinite;

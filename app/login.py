@@ -34,7 +34,10 @@ def install(app):
         path = request.url.path
         if path in ("/login", "/logout", "/health/live", "/health/ready", "/web/theme.js") or valid(request.cookies.get(COOKIE)):
             response = await call_next(request)
-            response.headers["Cache-Control"] = "no-store"
+            # Pages and data are never kept. The page's own scripts and styles are kept but checked every time
+            # (a 304 when unchanged), so a reload on a slow phone does not download them all again.
+            static = path.startswith("/web/") and response.status_code in (200, 304)
+            response.headers["Cache-Control"] = "private, no-cache" if static else "no-store"
             return response
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             return RedirectResponse("/login", status_code=303)
