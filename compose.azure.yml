@@ -10,7 +10,7 @@ services:
       RECEIPT_CONTAINER_URL: ${RECEIPT_CONTAINER_URL:?set receipt storage URL}
       AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:?set managed identity client ID}
     ports: ["127.0.0.1:8081:8080"]
-    volumes: [ledger:/opt/ndc/data]
+    volumes: [ledger:/tmp/caretaker]
     depends_on: [temporal, neo4j, litellm]
 volumes:
   ledger:

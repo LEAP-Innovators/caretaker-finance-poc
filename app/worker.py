@@ -33,7 +33,10 @@ def in_app() -> bool:
 
 
 async def endpoints() -> None:
-    """The Nexus endpoint of every part that offers one. One that cannot be made is logged; the worker still runs."""
+    """The Nexus endpoint of every part that offers one. One that cannot be made is logged; the worker still runs.
+    TEMPORAL_MAKE_ENDPOINTS=0: the server's owner makes them (on a shared server the app may not be allowed to)."""
+    if not temporal.make_endpoints():
+        return
     for part in PARTS:
         if getattr(part, "NEXUS", None):
             name = temporal.endpoint(part.NEXUS_ENDPOINT)
@@ -56,7 +59,8 @@ async def serve(stop: asyncio.Event | None = None) -> None:
                                   nexus_service_handlers=getattr(part, "NEXUS", []))
                            for part in PARTS]
                 running = [asyncio.create_task(w.run()) for w in workers]
-                log.info("Worker running for %s", ", ".join(temporal.queue(p.TASK_QUEUE) for p in PARTS))
+                log.info("Worker running for %s (namespace %s)", ", ".join(temporal.queue(p.TASK_QUEUE) for p in PARTS),
+                         temporal.namespace())
                 stopped = asyncio.create_task(stop.wait())
                 await asyncio.wait([stopped, *running], return_when=asyncio.FIRST_COMPLETED)
                 await asyncio.gather(*(w.shutdown() for w in workers), return_exceptions=True)

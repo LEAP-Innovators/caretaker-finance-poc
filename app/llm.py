@@ -1,19 +1,30 @@
-"""The one way the app talks to a model: through the LiteLLM gateway, which traces every call in Langfuse.
+"""The one way the app talks to a model. Two routes, chosen by .env:
 
-    LITELLM_URL   the gateway (local: http://localhost:4000, from docker compose)
+Through the LiteLLM gateway (laptops: docker compose), which traces every call in Langfuse:
+    LITELLM_URL   the gateway (local: http://localhost:4000)
     LITELLM_KEY   the gateway key
     MODEL         the model name the gateway knows (local: poc-model)
     EMBED_MODEL   the gateway's model for turning text into vectors (local: poc-embed), for GraphRAG
 
-The app never holds a provider key and never calls a provider directly: changing the model, or moving to the shared
-gateway, is a change to .env only. `purpose` names the part and step ("receipts.category", "summarizer.answer"); it
-becomes the trace name and tags in Langfuse, so every call can be found by who made it.
+Straight to Azure OpenAI, when LITELLM_URL is not set (the hosted app: one container, no gateway beside it). The same
+settings the gateway uses for the real model, so nothing new to keep secret:
+    UPSTREAM_MODEL        azure/<chat deployment>
+    UPSTREAM_EMBED_MODEL  azure/<embedding deployment> (optional: without it GraphRAG search is off)
+    UPSTREAM_API_BASE     https://<resource>.openai.azure.com
+    UPSTREAM_API_KEY      the Azure OpenAI key (a secret)
+    UPSTREAM_API_VERSION  optional; AZURE_API_VERSION below when empty
+Calls made this way are not traced (there is no Langfuse beside the hosted app).
+
+`purpose` names the part and step ("receipts.category", "summarizer.answer"); on the gateway it becomes the trace name
+and tags in Langfuse, so every call can be found by who made it.
 """
 from __future__ import annotations
 
 import os
 
 import httpx
+
+AZURE_API_VERSION = "2024-10-21"  # Azure OpenAI's stable version with tools
 
 
 class ModelOff(Exception):
@@ -25,8 +36,33 @@ class Blocked(ModelOff):
     that only know ModelOff still fall back; the question helper answers it with its off-topic line."""
 
 
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def gateway() -> bool:
+    return bool(_env("LITELLM_URL") and _env("MODEL"))
+
+
+def _deployment(setting: str) -> str:
+    """The Azure deployment named in UPSTREAM_MODEL or UPSTREAM_EMBED_MODEL (azure/<deployment>), or ""."""
+    value = _env(setting)
+    return value.split("/", 1)[1].strip() if value.lower().startswith("azure/") and "/" in value else ""
+
+
+def direct() -> bool:
+    """Straight to Azure OpenAI: no gateway set, and the Azure settings are."""
+    return not _env("LITELLM_URL") and bool(_env("UPSTREAM_API_BASE") and _env("UPSTREAM_API_KEY")
+                                            and _deployment("UPSTREAM_MODEL"))
+
+
 def on() -> bool:
-    return bool(os.environ.get("LITELLM_URL", "").strip() and os.environ.get("MODEL", "").strip())
+    return gateway() or direct()
+
+
+def route() -> str:
+    """Which way model calls go, for /health and the logs: gateway, azure or off."""
+    return "gateway" if gateway() else "azure" if direct() else "off"
 
 
 def _metadata(purpose: str, session: str | None) -> dict:
@@ -35,9 +71,23 @@ def _metadata(purpose: str, session: str | None) -> dict:
             "trace_metadata": {"part": part}, **({"session_id": session} if session else {})}
 
 
-def _post(path: str, body: dict, timeout: float, transport: httpx.BaseTransport | None) -> dict:
-    url = os.environ["LITELLM_URL"].strip().rstrip("/") + path
-    headers = {"Authorization": f"Bearer {os.environ.get('LITELLM_KEY', '').strip()}"}
+def _post(path: str, body: dict, timeout: float, transport: httpx.BaseTransport | None, *,
+          deployment_setting: str = "UPSTREAM_MODEL") -> dict:
+    """One call, by the route .env chooses. On Azure the deployment is in the address, the key goes in `api-key`, and
+    the gateway-only fields (model name, Langfuse metadata) are left out."""
+    if gateway():
+        url = _env("LITELLM_URL").rstrip("/") + path
+        headers = {"Authorization": f"Bearer {_env('LITELLM_KEY')}"}
+    else:
+        deployment = _deployment(deployment_setting)
+        version = _env("UPSTREAM_API_VERSION") or AZURE_API_VERSION
+        url = f"{_env('UPSTREAM_API_BASE').rstrip('/')}/openai/deployments/{deployment}{path}"
+        headers = {"api-key": _env("UPSTREAM_API_KEY")}
+        body = {key: value for key, value in body.items() if key not in ("model", "metadata")}
+        with httpx.Client(transport=transport, timeout=timeout) as client:
+            reply = client.post(url, params={"api-version": version}, json=body, headers=headers)
+        reply.raise_for_status()
+        return reply.json()
     with httpx.Client(transport=transport, timeout=timeout) as client:
         reply = client.post(url, json=body, headers=headers)
     reply.raise_for_status()
@@ -49,9 +99,9 @@ def chat(messages: list[dict], *, purpose: str, tools: list[dict] | None = None,
          transport: httpx.BaseTransport | None = None) -> dict:
     """The model's message ({"content", "tool_calls"}). `model` overrides MODEL; "poc-check" is the gateway's fixed
     answer, for checking the gateway and its traces without a provider."""
-    if not on():
+    if not on() or (model == "poc-check" and not gateway()):  # the fixed answer lives on the gateway only
         raise ModelOff()
-    body = {"model": model or os.environ["MODEL"].strip(), "messages": messages, "temperature": 0,
+    body = {"model": model or _env("MODEL"), "messages": messages, "temperature": 0,
             "metadata": _metadata(purpose, session)}
     if tools:
         body["tools"] = tools
@@ -72,14 +122,16 @@ MAX_EMBED_TEXTS = 256
 
 def embed(texts: list[str], *, purpose: str, timeout: float = 60, session: str | None = None,
           transport: httpx.BaseTransport | None = None) -> list[list[float]]:
-    """One vector per text, in the same order, through the gateway's EMBED_MODEL (traced like chat)."""
-    if not on() or not os.environ.get("EMBED_MODEL", "").strip():
+    """One vector per text, in the same order: the gateway's EMBED_MODEL (traced like chat), or on Azure the
+    UPSTREAM_EMBED_MODEL deployment."""
+    if not (_env("EMBED_MODEL") if gateway() else direct() and _deployment("UPSTREAM_EMBED_MODEL")):
         raise ModelOff()
     if not texts or len(texts) > MAX_EMBED_TEXTS or not all(isinstance(t, str) and t.strip() for t in texts):
         raise ValueError(f"1 to {MAX_EMBED_TEXTS} texts, none empty")
-    body = {"model": os.environ["EMBED_MODEL"].strip(), "input": texts, "metadata": _metadata(purpose, session)}
+    body = {"model": _env("EMBED_MODEL"), "input": texts, "metadata": _metadata(purpose, session)}
     try:
-        data = sorted(_post("/embeddings", body, timeout, transport)["data"], key=lambda d: d["index"])
+        reply = _post("/embeddings", body, timeout, transport, deployment_setting="UPSTREAM_EMBED_MODEL")
+        data = sorted(reply["data"], key=lambda d: d["index"])
         vectors = [list(map(float, d["embedding"])) for d in data]
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
         raise ModelOff() from None

@@ -9,7 +9,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 from app import access, llm, temporal, worker
 from scripts import local_env
 
-from .conftest import scan
+from .conftest import MODEL_DIRECT, scan
 
 
 # Permissions -------------------------------------------------------------------------------------------------------
@@ -62,7 +62,7 @@ def test_the_category_list_needs_no_caller(client):
 
 
 def test_health_says_how_work_runs(client):
-    assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model_gateway": "off",
+    assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model": "off",
                                             "graph": "off"}
 
 
@@ -70,6 +70,8 @@ def test_health_says_how_work_runs(client):
 
 @pytest.fixture
 def gateway(monkeypatch):
+    for name in MODEL_DIRECT:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LITELLM_URL", "http://gateway.test/")
     monkeypatch.setenv("LITELLM_KEY", "test-key")
     monkeypatch.setenv("MODEL", "poc-model")
@@ -114,6 +116,96 @@ def test_a_request_the_provider_blocks_is_told_apart_from_a_gateway_that_is_down
     with pytest.raises(llm.ModelOff) as off:
         llm.chat([], purpose="summarizer.answer", transport=other)
     assert not isinstance(off.value, llm.Blocked)
+
+
+# Straight to Azure OpenAI (the hosted app: no gateway beside it) ----------------------------------------------------
+
+@pytest.fixture
+def azure(monkeypatch):
+    for name in ("LITELLM_URL", "LITELLM_KEY", "MODEL", "EMBED_MODEL", "UPSTREAM_API_VERSION"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("UPSTREAM_API_BASE", "https://resource.test/")
+    monkeypatch.setenv("UPSTREAM_API_KEY", "azure-test-key")
+    monkeypatch.setenv("UPSTREAM_MODEL", "azure/chat-dep")
+    monkeypatch.setenv("UPSTREAM_EMBED_MODEL", "azure/embed-dep")
+    sent = []
+
+    def answer(request):
+        sent.append(request)
+        if request.url.path.endswith("/embeddings"):
+            return httpx.Response(200, json={"data": [{"index": 1, "embedding": [0.2]}, {"index": 0, "embedding": [0.1]}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "groceries", "tool_calls": None}}]})
+    return sent, httpx.MockTransport(answer)
+
+
+def test_without_a_gateway_calls_go_straight_to_the_azure_deployment(azure):
+    sent, transport = azure
+    assert (llm.on(), llm.route()) == (True, "azure")
+    message = llm.chat([{"role": "user", "content": "milk"}], purpose="receipts.category", session="d_1",
+                       tools=[{"type": "function"}], transport=transport)
+    assert message["content"] == "groceries"
+    request = sent[0]
+    assert str(request.url) == ("https://resource.test/openai/deployments/chat-dep/chat/completions"
+                                f"?api-version={llm.AZURE_API_VERSION}")
+    assert request.headers["api-key"] == "azure-test-key" and "Authorization" not in request.headers
+    body = json.loads(request.content)
+    assert "model" not in body and "metadata" not in body  # gateway-only fields: Azure would refuse them
+    assert body["temperature"] == 0 and body["tools"] == [{"type": "function"}]
+
+
+def test_vectors_come_from_the_embedding_deployment_in_order(azure):
+    sent, transport = azure
+    assert llm.embed(["a", "b"], purpose="summarizer.graph", transport=transport) == [[0.1], [0.2]]
+    assert sent[0].url.path == "/openai/deployments/embed-dep/embeddings"
+    assert "model" not in json.loads(sent[0].content)
+
+
+def test_the_api_version_can_be_set(azure, monkeypatch):
+    sent, transport = azure
+    monkeypatch.setenv("UPSTREAM_API_VERSION", "2025-01-01-preview")
+    llm.chat([], purpose="receipts.category", transport=transport)
+    assert sent[0].url.params["api-version"] == "2025-01-01-preview"
+
+
+def test_azure_blocking_a_request_is_told_apart_and_failures_mean_no_model(azure):
+    blocked = httpx.MockTransport(lambda request: httpx.Response(400, json={"error": {
+        "code": "content_filter", "message": "The response was filtered"}}))
+    with pytest.raises(llm.Blocked):
+        llm.chat([], purpose="summarizer.answer", transport=blocked)
+    down = httpx.MockTransport(lambda request: httpx.Response(401, json={"error": {"code": "401"}}))
+    with pytest.raises(llm.ModelOff) as off:
+        llm.chat([], purpose="summarizer.answer", transport=down)
+    assert not isinstance(off.value, llm.Blocked)
+
+
+@pytest.mark.parametrize("change", [
+    {"UPSTREAM_API_KEY": ""}, {"UPSTREAM_API_BASE": ""}, {"UPSTREAM_MODEL": "chat-dep"},  # not azure/<deployment>
+])
+def test_azure_needs_its_address_key_and_deployment(azure, monkeypatch, change):
+    for name, value in change.items():
+        monkeypatch.setenv(name, value)
+    assert (llm.on(), llm.route()) == (False, "off")
+    with pytest.raises(llm.ModelOff):
+        llm.chat([], purpose="receipts.category", transport=azure[1])
+
+
+def test_no_embedding_deployment_means_no_vectors_but_chat_still_works(azure, monkeypatch):
+    monkeypatch.delenv("UPSTREAM_EMBED_MODEL")
+    with pytest.raises(llm.ModelOff):
+        llm.embed(["a"], purpose="summarizer.graph", transport=azure[1])
+    assert llm.chat([], purpose="receipts.category", transport=azure[1])["content"] == "groceries"
+
+
+def test_a_gateway_when_set_wins_and_the_fixed_check_answer_is_gateway_only(azure, monkeypatch):
+    sent, transport = azure
+    with pytest.raises(llm.ModelOff):
+        llm.chat([], purpose="receipts.category", model="poc-check", transport=transport)
+    assert sent == []
+    monkeypatch.setenv("LITELLM_URL", "http://gateway.test")
+    monkeypatch.setenv("MODEL", "poc-model")
+    assert llm.route() == "gateway"
+    llm.chat([], purpose="receipts.category", transport=transport)
+    assert str(sent[0].url) == "http://gateway.test/chat/completions"
 
 
 # Temporal ----------------------------------------------------------------------------------------------------------

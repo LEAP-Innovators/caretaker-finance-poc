@@ -16,7 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from app import db
 
-from .conftest import DEMO_PHOTO, ROOT
+from .conftest import DEMO_PHOTO, MODEL_DIRECT, ROOT
 from .test_flows import waiting_line
 
 
@@ -37,7 +37,7 @@ def served(tmp_path, monkeypatch):
     monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
     for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
-                 "TEMPORAL_ADDRESS", "NEO4J_URI"):
+                 *MODEL_DIRECT, "TEMPORAL_ADDRESS", "NEO4J_URI"):
         monkeypatch.delenv(name, raising=False)
     with running_app() as url:
         yield url

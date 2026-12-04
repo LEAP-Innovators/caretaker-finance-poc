@@ -14,10 +14,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import env, graph, llm
+from app import db, env, graph, llm, temporal
 from app.summarizer.guards import off_topic
 
-from .conftest import DEMO_PHOTO, ROOT, checked, scan
+from .conftest import DEMO_PHOTO, MODEL_DIRECT, ROOT, checked, scan
 from .test_flows import waiting_line
 from .test_mcp import call, running_app
 
@@ -73,7 +73,9 @@ def live_env(tmp_path, monkeypatch):
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "default")  # test runs stay out of the demo namespace
     prefix = f"test-{uuid.uuid4().hex[:8]}-"
     monkeypatch.setenv("TEMPORAL_QUEUE_PREFIX", prefix)
-    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "LITELLM_URL", "WORKER_IN_APP"):
+    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "LITELLM_URL", "WORKER_IN_APP", *MODEL_DIRECT,
+                 "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA", "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY",
+                 "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS"):
         monkeypatch.delenv(name, raising=False)
     if "NEO4J_PASSWORD" not in os.environ:  # no live_graph asked for
         monkeypatch.delenv("NEO4J_URI", raising=False)
@@ -105,7 +107,7 @@ async def events(workflow_id: str) -> tuple[str, list[str]]:
     """The workflow's status and the kinds of event in its history."""
     from temporalio.client import Client
     client = await Client.connect("localhost:7233", namespace="default")
-    handle = client.get_workflow_handle(workflow_id)
+    handle = client.get_workflow_handle(temporal.scope() + workflow_id)  # the app keeps each run under its scope
     described = await handle.describe()
     kinds = [e.WhichOneof("attributes") async for e in handle.fetch_history_events()]
     return described.status.name, kinds
@@ -114,7 +116,7 @@ async def events(workflow_id: str) -> tuple[str, list[str]]:
 async def history(workflow_id: str) -> tuple[str, list[str]]:
     from temporalio.client import Client
     client = await Client.connect("localhost:7233", namespace="default")
-    handle = client.get_workflow_handle(workflow_id)
+    handle = client.get_workflow_handle(temporal.scope() + workflow_id)  # the app keeps each run under its scope
     described = await handle.describe()
     steps = [e.activity_task_scheduled_event_attributes.activity_type.name
              async for e in handle.fetch_history_events() if e.HasField("activity_task_scheduled_event_attributes")]
@@ -227,7 +229,7 @@ def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_en
     assert reply.status_code == 200, reply.text
     body = reply.json()
     # The fixed model answers "groceries" without a look-up, so the guardrail gives the off-topic line.
-    assert body["answer"] == off_topic("Resident A") and body["figures"] == [] and body["bills"] == []
+    assert body["answer"] == off_topic("Agnes Ellis") and body["figures"] == [] and body["bills"] == []
     status, steps = asyncio.run(history(f"chat-{body['chat_id']}"))
     assert status == "COMPLETED" and steps == ["summarizer.answer"]
     auth = (dotenv("LANGFUSE_PUBLIC_KEY"), dotenv("LANGFUSE_SECRET_KEY"))
@@ -239,3 +241,32 @@ def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_en
             return
         time.sleep(1)
     pytest.fail("the chat's model call never reached Langfuse")
+
+
+@neo4j_up
+def test_a_full_sync_removes_what_the_database_no_longer_has(client, live_graph):
+    """After data/ is reset, the graph must not keep old flags, card payments or bills: the chat reads them."""
+    stale = ["b_stale_graph_test", "l_stale_graph_test", "f_stale_graph_test", "i_stale_graph_test"]
+    with graph.driver().session() as session:
+        session.run("""MERGE (p:Person {id: 'p_a'})
+                       MERGE (b:Bill {id: $b}) MERGE (p)-[:HAS_BILL]->(b)
+                       MERGE (i:Item {id: $i}) MERGE (b)-[:HAS_ITEM]->(i)
+                       MERGE (l:CardLine {id: $l}) MERGE (p)-[:PAID]->(l)
+                       MERGE (f:Flag {id: $f}) SET f.status = 'open', f.kind = 'missing_receipt' MERGE (f)-[:ON]->(l)
+                       MERGE (l)-[:MATCHES]->(b)""",
+                    b=stale[0], l=stale[1], f=stale[2], i=stale[3]).consume()
+    try:
+        graph.sync("p_a")  # one resident's sync only adds: it never removes
+        assert len(graph.query("MATCH (n) WHERE n.id IN $ids AND ($people IS NULL OR true) RETURN n.id AS id",
+                               people=None, ids=stale)) == 4
+        written = graph.sync()
+        left = graph.query("MATCH (n) WHERE n.id IN $ids AND ($people IS NULL OR true) RETURN n.id AS id",
+                           people=None, ids=stale)
+        assert left == [] and written["people"] == 10
+        bills = graph.query("""MATCH (p:Person)-[:HAS_BILL]->(b:Bill) WHERE $people IS NULL OR p.id IN $people
+                               RETURN count(b) AS n""", people=None)
+        with db.session() as conn:
+            saved = conn.execute("select count(*) as n from bills where status = 'saved'").fetchone()["n"]
+        assert bills == [{"n": saved}]
+    finally:
+        drop_nodes(stale)

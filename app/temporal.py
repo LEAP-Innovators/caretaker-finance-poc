@@ -4,6 +4,16 @@
                          process instead; only the tests and the offline evals use that.
     TEMPORAL_NAMESPACE   caretaker-poc
 
+A shared server elsewhere (the same code, only .env changes; check it with `python -m scripts.temporal_check`):
+    TEMPORAL_API_KEY       an API key, if the server asks for one (turns TLS on)
+    TEMPORAL_TLS           on / off; unset: on when there is a key or a certificate, or the port is 443
+    TEMPORAL_TLS_CA        the server's CA certificate (PEM file), if it is not a public one
+    TEMPORAL_TLS_CERT      this machine's client certificate and its key (PEM files), if the server asks for
+    TEMPORAL_TLS_KEY       mutual TLS; both or neither
+    TEMPORAL_TLS_SERVER_NAME  the name on the server's certificate, if it differs from the address
+    TEMPORAL_QUEUE_PREFIX  what keeps this machine's work apart (see scope()); set a short readable one, e.g. pushkar-
+    TEMPORAL_MAKE_ENDPOINTS  0 when the server's owner makes the Nexus endpoints (the app may not be allowed to)
+
 How a part adds its work (receipts/workflows.py is the example):
     1. workflows.py: the workflow class only, calling its steps by name; it imports nothing from the app.
        steps.py: the steps (activities), plain functions. A step raises refuse(reason, status) for a person's
@@ -19,15 +29,26 @@ part's handlers and makes its endpoint (`ensure_endpoint`); callers name the end
 from __future__ import annotations
 
 import asyncio
+import getpass
+import hashlib
+import logging
 import os
+import re
+import socket
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from temporalio.client import Client, WorkflowFailureError
 from temporalio.exceptions import ApplicationError, FailureError, WorkflowAlreadyStartedError
+from temporalio.service import TLSConfig
 
 WAIT = timedelta(seconds=90)
 _client: Client | None = None
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+PREFIX = re.compile(r"[a-z][a-z0-9-]{0,30}-")  # a queue, workflow id and Nexus endpoint name can all start with it
+YES, NO = {"1", "true", "on", "yes"}, {"0", "false", "off", "no"}
+log = logging.getLogger("caretaker.temporal")
 
 
 class Refused(Exception):
@@ -36,17 +57,97 @@ class Refused(Exception):
         super().__init__(reason)
 
 
+class Settings(Exception):
+    """A Temporal setting in .env that cannot work, in plain words (never a key's value)."""
+
+
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def on() -> bool:
-    return bool(os.environ.get("TEMPORAL_ADDRESS", "").strip())
+    return bool(_env("TEMPORAL_ADDRESS"))
+
+
+def host() -> str:
+    """The server's host name, without the port (host:port, or [ipv6]:port)."""
+    address = _env("TEMPORAL_ADDRESS").lower()
+    if address.startswith("["):
+        return address[1:].split("]", 1)[0]
+    return address.rsplit(":", 1)[0] if address.count(":") == 1 else address
+
+
+def shared() -> bool:
+    """The server is not this machine's own (docker compose): other machines may use the same namespace."""
+    return on() and host() not in LOCAL_HOSTS
+
+
+def scope() -> str:
+    """What keeps this machine's work apart on a shared server. Each laptop has its own database, so its workflows must
+    run on its own worker: its task queues, workflow ids and Nexus endpoints all start with this. TEMPORAL_QUEUE_PREFIX
+    sets it (tests use it too); unset on a shared server it is a stable name made from this machine, with nothing
+    personal in it (dev-<6 letters>-). On this machine's own server it is empty."""
+    chosen = _env("TEMPORAL_QUEUE_PREFIX").lower()
+    if chosen:
+        return chosen if chosen.endswith("-") else chosen + "-"
+    if not shared():
+        return ""
+    return "dev-" + hashlib.sha256(f"{socket.gethostname()}/{getpass.getuser()}".encode()).hexdigest()[:6] + "-"
 
 
 def queue(name: str) -> str:
-    """A part's task queue. TEMPORAL_QUEUE_PREFIX keeps a test run apart from the app running on the same server."""
-    return os.environ.get("TEMPORAL_QUEUE_PREFIX", "").strip() + name
+    """A part's task queue, kept apart by scope()."""
+    return scope() + name
 
 
 def namespace() -> str:
-    return os.environ.get("TEMPORAL_NAMESPACE", "").strip() or "caretaker-poc"
+    return _env("TEMPORAL_NAMESPACE") or "caretaker-poc"
+
+
+def make_endpoints() -> bool:
+    return _env("TEMPORAL_MAKE_ENDPOINTS").lower() not in NO
+
+
+def _pem(name: str) -> bytes | None:
+    path = _env(name)
+    if not path:
+        return None
+    try:
+        return Path(path).expanduser().read_bytes()
+    except OSError:
+        raise Settings(f"{name} points to a file that cannot be read: {path}") from None
+
+
+def connect_options() -> dict[str, Any]:
+    """Client.connect's options from .env: namespace, TLS and API key. Raises Settings for a setting that cannot work."""
+    prefix = _env("TEMPORAL_QUEUE_PREFIX")
+    if prefix and not PREFIX.fullmatch(scope()):
+        raise Settings("TEMPORAL_QUEUE_PREFIX must be a short name of lowercase letters, digits and hyphens that "
+                       "starts with a letter, for example pushkar-")
+    key, tls_flag = _env("TEMPORAL_API_KEY"), _env("TEMPORAL_TLS").lower()
+    if tls_flag and tls_flag not in YES | NO:
+        raise Settings("TEMPORAL_TLS must be on or off (or left empty)")
+    ca, cert, private = _pem("TEMPORAL_TLS_CA"), _pem("TEMPORAL_TLS_CERT"), _pem("TEMPORAL_TLS_KEY")
+    if bool(cert) != bool(private):
+        raise Settings("TEMPORAL_TLS_CERT and TEMPORAL_TLS_KEY go together: set both or neither")
+    server_name = _env("TEMPORAL_TLS_SERVER_NAME")
+    port_443 = _env("TEMPORAL_ADDRESS").endswith(":443")
+    use_tls = tls_flag in YES or (tls_flag not in NO and bool(key or ca or cert or server_name or port_443))
+    if key and not use_tls:
+        raise Settings("TEMPORAL_API_KEY needs TLS: leave TEMPORAL_TLS empty or set it on")
+    options: dict[str, Any] = {"namespace": namespace()}
+    if use_tls:
+        options["tls"] = (TLSConfig(server_root_ca_cert=ca, client_cert=cert, client_private_key=private,
+                                    domain=server_name or None)
+                          if ca or cert or server_name else True)
+    if key:
+        options["api_key"] = key
+    return options
+
+
+async def connect(timeout: float = 15) -> Client:
+    """A new connection with the .env settings. Raises Settings, or the server's own error."""
+    return await asyncio.wait_for(Client.connect(_env("TEMPORAL_ADDRESS"), **connect_options()), timeout)
 
 
 async def client() -> Client:
@@ -54,8 +155,12 @@ async def client() -> Client:
     global _client
     if _client is None:
         try:
-            _client = await Client.connect(os.environ["TEMPORAL_ADDRESS"].strip(), namespace=namespace())
-        except Exception:
+            _client = await connect()
+        except Settings as problem:
+            log.warning("Temporal settings: %s", problem)
+            raise Refused("workflows_unavailable", 503) from None
+        except Exception as error:
+            log.warning("Temporal server %s not reachable (%s)", _env("TEMPORAL_ADDRESS"), type(error).__name__)
             raise Refused("workflows_unavailable", 503) from None
     return _client
 
@@ -85,7 +190,7 @@ async def start(workflow: Any, request: Any, *, workflow_id: str, task_queue: st
     """Starts the workflow and does not wait. False when the server is not there or this id is running already.
     `summary`: one plain line the Temporal screen shows for this run."""
     try:
-        await (await client()).start_workflow(workflow, request, id=workflow_id, task_queue=task_queue,
+        await (await client()).start_workflow(workflow, request, id=scope() + workflow_id, task_queue=task_queue,
                                               static_summary=summary)
         return True
     except WorkflowAlreadyStartedError:
@@ -96,8 +201,8 @@ async def start(workflow: Any, request: Any, *, workflow_id: str, task_queue: st
 
 
 def endpoint(name: str) -> str:
-    """A Nexus endpoint's name. Endpoints belong to the whole server, so the queue prefix keeps a test's apart."""
-    return queue(name)
+    """A Nexus endpoint's name. Endpoints belong to the whole server, so scope() keeps each machine's apart."""
+    return scope() + name
 
 
 async def ensure_endpoint(name: str, task_queue: str) -> None:
@@ -118,6 +223,7 @@ async def run(workflow: Any, request: Any, *, workflow_id: str, task_queue: str,
               summary: str | None = None) -> Any:
     """Starts the workflow (or joins it, if this id already runs) and returns its result. `summary`: one plain line
     the Temporal screen shows for this run (no amounts or card numbers: the screen is for staff who run the system)."""
+    workflow_id = scope() + workflow_id  # another machine's run with the same id is never joined
     try:
         connected = await client()
         try:

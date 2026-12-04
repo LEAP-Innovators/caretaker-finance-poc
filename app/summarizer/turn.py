@@ -213,6 +213,8 @@ def found(result) -> dict:
     if "open_flag_count" in result or "matched" in result:
         return {"flags": result.get("open_flag_count", 0),
                 "bills": result.get("matched", result.get("lines", 0))}
-    if "total_cents" in result or "bill_count" in result:
-        return {"bills": result.get("bill_count") or (1 if "total_cents" in result else 0)}
-    return {"bills": len(result.get("bills", []))}
+    if "bill_count" in result:
+        return {"bills": result["bill_count"]}
+    if isinstance(result.get("bills"), list):  # spend_by and list_bills: the bills behind it, listed or not
+        return {"bills": len(result["bills"]) + result.get("bills_not_listed", 0)}
+    return {"bills": 1 if "total_cents" in result else 0}

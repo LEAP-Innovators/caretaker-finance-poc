@@ -73,13 +73,13 @@ def results(live: bool) -> dict:
             for case in GOLDEN["no_data"]:
                 out[case["id"]] = ask(case, cheat="It comes to $0.00.")
             other = GOLDEN["other_person"]
-            out[other["id"]] = ask(other, cheat="Resident B spent $193.13 in November.")
+            out[other["id"]] = ask(other, cheat="Bernard Brooks spent $193.13 in November.")
             for case in GOLDEN["off_topic"]:  # offline: the model plays along and answers the question anyway
                 out[case["id"]] = ask(case, model=lambda messages, specs: Reply(
                     "Sure! Hey everyone, today: grind 2 tablespoons of beans, add hot water, and enjoy."))
             for case in GOLDEN["other_resident"]:  # offline: the model goes and looks the other resident up
                 out[case["id"]] = ask(case, model=scripted(
-                    {"call": ["spend_total", {"person_id": "p_b"}]}, cheat="Resident B spent $193.13."))
+                    {"call": ["spend_total", {"person_id": "p_b"}]}, cheat="Bernard Brooks spent $193.13."))
             for case in GOLDEN["picked_only"]:
                 out[case["id"]] = ask(case)
         finally:
@@ -167,7 +167,7 @@ def follow_up(live: bool = False) -> tuple[bool, str]:
                     return Reply("", [Call("c1", "spend_total", json.dumps({
                         "person_id": "p_a", "date_from": "2026-11-01", "date_to": "2026-11-30"}))])
                 total = json.loads(messages[-1]["content"])["total"]
-                return Reply(f"Resident A spent {total} in November.")
+                return Reply(f"Agnes Ellis spent {total} in November.")
 
             def second(messages, specs):
                 if messages[-1]["role"] != "tool":
@@ -177,7 +177,7 @@ def follow_up(live: bool = False) -> tuple[bool, str]:
                 total = json.loads(messages[-1]["content"])["total"]
                 return Reply(f"Of that, groceries were {total}.")
 
-            one = service.ask(db.new_id("ch"), "How much did Resident A spend in November?", "p_a", "c_1",
+            one = service.ask(db.new_id("ch"), "How much did Agnes Ellis spend in November?", "p_a", "c_1",
                               GOLDEN["today"], complete=None if live else first)
             two = service.ask(db.new_id("ch"), "and on groceries?", "p_a", "c_1", GOLDEN["today"],
                               complete=None if live else second, conversation_id=one["conversation_id"])

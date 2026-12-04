@@ -134,10 +134,33 @@
       el("span", { className: "figure", textContent: money(bill.total_cents) }), link);
   }
 
+  // An answer arrives as an A2UI surface (app/summarizer/a2ui.py); A2UI.render draws it with this page's look.
+  // "See bill" comes back as an A2UI action, and opens that bill on the Receipts tab.
+  function surface(reply, animate) {
+    if (!reply.a2ui || !window.A2UI) return null;
+    return window.A2UI.render(reply.a2ui, {
+      text: (node, value, meta) => { if (meta.role === "answer" && animate) reveal(node, value); else node.textContent = value; },
+      fold: folded,
+      onAction: ({ action }) => {
+        if (action.name !== "open_bill") return;
+        if (phone()) panel.hidePopover();
+        app.showBill(action.context);
+      },
+    });
+  }
+
   function showAnswer(turn, reply, animate = true) {
     stopTimers();
     if (turn.orb) turn.orb.className = "orb done";
     if (turn.thinking) turn.thinking.remove();
+    const drawn = surface(reply, animate);
+    if (drawn) {
+      turn.body.append(drawn);
+      live.textContent = reply.answer;
+      if (animate && turn.mine) toStart(turn.mine);
+      return;
+    }
+    // No surface (an older answer): the same answer drawn directly.
     const text = el("p", { className: "answer-text" });
     text.classList.toggle("cant-see", !reply.figures.length && !reply.bills.length);
     if (animate) reveal(text, reply.answer);

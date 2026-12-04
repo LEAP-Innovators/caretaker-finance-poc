@@ -16,7 +16,8 @@
     const caller = people.find((p) => p.id === picker.value)?.caretaker_id;
     const headers = new Headers(options.headers);
     if (caller) headers.set("X-Caller", caller);
-    const response = await fetch(path, { ...options, headers });
+    // Relative to the page, so the app also works under a path (a gateway's /<env>/<service>/), not only at /.
+    const response = await fetch(new URL(path.replace(/^\//, ""), document.baseURI), { ...options, headers });
     const body = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
     if (!response.ok) {
       const error = new Error(body?.detail ?? `HTTP ${response.status}`);
