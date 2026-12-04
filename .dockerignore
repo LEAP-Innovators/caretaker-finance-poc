@@ -1,0 +1,12 @@
+# Never in the image: keys, local data, local tools
+.env
+.env.*
+!.env.example
+data/
+.venv/
+.git/
+.claude/
+.pytest_cache/
+**/__pycache__/
+platform/
+docker-compose.yml

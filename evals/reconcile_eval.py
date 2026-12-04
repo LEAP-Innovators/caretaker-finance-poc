@@ -18,7 +18,7 @@ def evaluate(case):
         shutil.copytree(ROOT / "seed/drafts", root / "drafts")
         settings = {"DB_PATH": str(root / "ledger.db"), "PHOTO_DIR": str(root / "photos"),
                     "DRAFT_CACHE": str(root / "drafts"), "READ_CACHE": str(root / "reads"), "ENV_FILE": str(root / "no.env"),
-                    "TEMPORAL_ADDRESS": "", "NEO4J_URI": "", "MODEL": "", "SKIP_SEED": "0"}
+                    "TEMPORAL_ADDRESS": "", "NEO4J_URI": "", "MODEL": "", "UPSTREAM_MODEL": "", "SKIP_SEED": "0"}
         with patch.dict("os.environ", settings), TestClient(app, headers={"X-Caller": "s_1"}) as client:
             def upload(data):
                 return client.post("/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},

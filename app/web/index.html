@@ -6,7 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <title>NDC PRIMITIVES</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317A98A'/%3E%3Cpath d='M11 9h10M11 14h10M11 19h6' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/web/app.css?v=summarizer-2">
+  <!-- Links on this page are relative, so it works under a gateway path too; that needs the address to end in / -->
+  <script>if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search + location.hash);</script>
+  <link rel="stylesheet" href="web/app.css?v=scan-1">
 </head>
 <body>
   <header class="top-bar">
@@ -253,9 +255,10 @@
     </div>
   </dialog>
 
-  <script src="/web/shell.js?v=summarizer-2"></script>
-  <script src="/web/receipts.js?v=summarizer-2"></script>
-  <script src="/web/reconcile.js?v=inline-review-1"></script>
-  <script src="/web/chat.js?v=summarizer-2"></script>
+  <script src="web/shell.js?v=a2ui-1"></script>
+  <script src="web/receipts.js?v=scan-1"></script>
+  <script src="web/reconcile.js?v=inline-review-1"></script>
+  <script src="web/a2ui.js?v=a2ui-1"></script>
+  <script src="web/chat.js?v=a2ui-1"></script>
 </body>
 </html>

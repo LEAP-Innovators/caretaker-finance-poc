@@ -1,7 +1,7 @@
 """The graph: who looks after whom, their bills, shops, categories, card lines, matches and flags, in Neo4j.
 
 The SQLite database stays the record, and every amount an answer gives comes from it. The graph is a copy shaped for
-questions that follow links ("which shops does Resident A use for medicine?", "which bills explain this flag?") and for
+questions that follow links ("which shops does Agnes Ellis use for medicine?", "which bills explain this flag?") and for
 GraphRAG. It is filled by the graph.sync step (app/flows): the whole graph when the app starts, and one person's part
 after each saved bill. A sync writes with MERGE, so running it again changes nothing.
 
@@ -152,12 +152,26 @@ WRITES: list[tuple[str, str]] = [
                  FOREACH (_ IN CASE WHEN l IS NULL THEN [] ELSE [1] END | MERGE (f)-[:ON]->(l))"""),
 ]
 
+# A full sync also takes out what the database no longer has (after data/ is reset, say), so the chat never reads
+# an old flag or bill. Flags first, then what they point at. Shops and categories are shared names and stay.
+PRUNES: list[tuple[str, str]] = [
+    ("flags", "MATCH (n:Flag) WHERE NOT n.id IN $ids DETACH DELETE n"),
+    ("items", "MATCH (n:Item) WHERE NOT n.id IN $ids DETACH DELETE n"),
+    ("bills", "MATCH (n:Bill) WHERE NOT n.id IN $ids DETACH DELETE n"),
+    ("lines", "MATCH (n:CardLine) WHERE NOT n.id IN $ids DETACH DELETE n"),
+    ("people", "MATCH (n:Person) WHERE NOT n.id IN $ids DETACH DELETE n"),
+    ("caretakers", "MATCH (n:Caretaker) WHERE NOT n.id IN $ids DETACH DELETE n"),
+]
+UNMATCH = """MATCH (l:CardLine)-[m:MATCHES]->(b:Bill) WHERE NOT (l.id + ' ' + b.id) IN $pairs DELETE m"""
+
+
 KEYS = [("Caretaker", "id"), ("Person", "id"), ("Bill", "id"), ("Item", "id"), ("Shop", "key"), ("Category", "name"),
         ("CardLine", "id"), ("Flag", "id")]
 
 
 def sync(person_id: str | None = None) -> dict[str, int]:
     """Writes everyone (or one person's part) into the graph. Returns how many rows of each kind were written.
+    A full sync (no person) also removes what the database no longer has; one person's sync only adds and updates.
 
     One sync at a time in this process, each reading the database only once it may write, so a sync that read the
     database earlier can never write over a later one (the worker is the only writer)."""
@@ -170,6 +184,10 @@ def sync(person_id: str | None = None) -> dict[str, int]:
             found = rows(conn, person_id)
 
         def write(tx):
+            if person_id is None:
+                for kind, statement in PRUNES:
+                    tx.run(statement, ids=[row["id"] for row in found[kind]]).consume()
+                tx.run(UNMATCH, pairs=[f"{m['card_line_id']} {m['bill_id']}" for m in found["matches"]]).consume()
             for kind, statement in WRITES:
                 if found[kind]:
                     tx.run(statement, rows=found[kind]).consume()
