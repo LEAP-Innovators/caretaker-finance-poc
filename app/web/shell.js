@@ -101,25 +101,6 @@
   new ResizeObserver(() => placeMark()).observe(segmented);
   document.fonts?.ready.then(() => placeMark());
 
-  // Theme starts where the machine is; the button sets a target, it does not flip a mode. Not stored.
-  const themeButton = document.getElementById("theme");
-  const isDark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  function showTheme() {
-    const dark = isDark();
-    themeButton.setAttribute("aria-label", dark ? "Switch to light" : "Switch to dark");
-    themeButton.querySelector(".icon-moon").hidden = dark;
-    themeButton.querySelector(".icon-sun").hidden = !dark;
-  }
-  // The whole page changes theme in one frame; colour transitions would repaint it control by control.
-  themeButton.addEventListener("click", () => {
-    root.classList.add("theme-switching");
-    root.dataset.theme = isDark() ? "light" : "dark";
-    showTheme();
-    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
-  });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", showTheme);
-  showTheme();
-
   function showPerson() {
     const p = people.find((x) => x.id === picker.value);
     document.querySelectorAll(".person-line").forEach((line) => {
