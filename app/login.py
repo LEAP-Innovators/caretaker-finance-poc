@@ -32,7 +32,7 @@ def install(app):
         if not os.environ.get("DEMO_SESSION_SECRET"):
             return await call_next(request)
         path = request.url.path
-        if path in ("/login", "/logout", "/health/live", "/health/ready") or valid(request.cookies.get(COOKIE)):
+        if path in ("/login", "/logout", "/health/live", "/health/ready", "/web/theme.js") or valid(request.cookies.get(COOKIE)):
             response = await call_next(request)
             response.headers["Cache-Control"] = "no-store"
             return response
