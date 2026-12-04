@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · NDC Primitives</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:#f4f6f3;color:#16352b;min-height:100vh;display:grid;grid-template-columns:1.08fr 1fr}
+.story{background:#123c2d;color:#f0f7ee;padding:48px clamp(30px,5vw,88px);display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.story:before{content:"";position:absolute;width:650px;height:650px;right:-380px;top:10%;border:1px solid #ffffff12;border-radius:50%;box-shadow:0 0 0 75px #ffffff04,0 0 0 150px #ffffff03}
+.brand{font-weight:650;letter-spacing:.12em;font-size:13px;display:flex;align-items:center;gap:12px;position:relative}.mark{width:32px;height:36px;border:1px solid #c4edb8;border-radius:10px;display:grid;place-items:center;color:#c4edb8;font-size:20px}
+h1{font-size:clamp(40px,4.8vw,70px);line-height:1.08;letter-spacing:-.055em;font-weight:500;max-width:550px;margin:60px 0 24px}h1 span{color:#c3eaa5}.intro{max-width:400px;font-size:17px;line-height:1.7;color:#c1d1c6}.preview{position:relative;max-width:430px;margin:38px 0;background:#ffffff09;border:1px solid #ffffff20;border-radius:20px;padding:23px;backdrop-filter:blur(8px)}
+.preview small{color:#b8cdbd}.preview p{font-size:17px;line-height:1.5;margin:16px 0}.chips{display:flex;gap:8px;flex-wrap:wrap}.chips span{font-size:12px;border-radius:20px;background:#c7e6ae12;padding:7px 12px;color:#d4edc5}.foot{font-size:12px;color:#acc3b5;position:relative}
+.entry{display:flex;align-items:center;justify-content:center;padding:48px 28px}.panel{width:100%;max-width:390px}.eyebrow{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#628073}h2{font-size:38px;letter-spacing:-.04em;font-weight:550;margin:13px 0}.hint{color:#687c70;line-height:1.6;font-size:15px;margin-bottom:35px}
+label{display:block;font-size:14px;font-weight:600;margin:22px 0 9px}input{font:inherit;width:100%;height:54px;border:1px solid #d3ded3;background:#fff;border-radius:10px;padding:0 15px;color:#183d2e}input:focus{outline:3px solid #9acba744;border-color:#2b7655}.password{position:relative}.password input{padding-right:65px}.toggle{position:absolute;right:10px;top:10px;border:0;background:none;padding:8px;font-size:12px;color:#466353;cursor:pointer}
+.submit{width:100%;height:54px;border:0;border-radius:10px;background:#174e36;color:#fff;font:600 15px inherit;cursor:pointer;margin-top:16px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:15px}.submit:hover{background:#226a49}.submit:disabled{opacity:.65;cursor:wait}.error{min-height:20px;color:#a32b35;font-size:13px;margin:12px 0 0}.note{font-size:12px;text-align:center;color:#7b8d80;line-height:1.7;margin-top:25px}.divider{border:0;border-top:1px solid #dce4d9;margin-top:34px}a{color:inherit}button:focus-visible{outline:3px solid #8ccda4;outline-offset:3px}
+@media(max-width:800px){body{grid-template-columns:1fr}.story{padding:26px}.story h1{font-size:36px;margin:34px 0 12px}.intro{font-size:14px;margin:0}.preview,.foot{display:none}.entry{padding:36px 24px}.panel{max-width:430px}h2{font-size:30px}}
+@media(prefers-reduced-motion:no-preference){.panel{animation:enter .5s ease-out}@keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}}
+</style>
+</head>
+<body>
+<section class="story" aria-label="NDC Primitives">
+<div class="brand"><span class="mark" aria-hidden="true">N</span>NDC PRIMITIVES</div>
+<div><h1>Every receipt.<br>Every connection.<br><span>A clearer picture.</span></h1>
+<p class="intro">A connected workspace for receipts, reconciliation, and AI-assisted answers grounded in your records.</p>
+<div class="preview"><small>YOUR FINANCE WORKSPACE</small><p>From a saved receipt to an answer you can verify.</p><div class="chips"><span>Scan receipts</span><span>Review payments</span><span>Ask with evidence</span></div></div></div>
+<p class="foot">Built for the people behind every payment.</p>
+</section>
+<main class="entry"><div class="panel">
+<div class="eyebrow">Team workspace</div><h2>Welcome back.</h2><p class="hint">Sign in to review receipts and payments, or ask about spending.</p>
+<form id="login">
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" placeholder="Enter your username" required maxlength="120">
+<label for="password">Password</label><div class="password"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required maxlength="72"><button class="toggle" type="button" aria-controls="password" aria-label="Show password">Show</button></div>
+<p class="error" role="alert" id="error"></p>
+<button class="submit" type="submit"><span id="button-text">Sign in to workspace</span><span aria-hidden="true">→</span></button>
+</form><hr class="divider"><p class="note">Private team demo. Need access?<br>Contact your workspace administrator.</p>
+</div></main>
+<script>
+const form=document.querySelector('form'),password=document.querySelector('#password'),toggle=document.querySelector('.toggle'),button=document.querySelector('.submit'),status=document.querySelector('#error'),text=document.querySelector('#button-text');
+toggle.onclick=()=>{const show=password.type==='password';password.type=show?'text':'password';toggle.textContent=show?'Hide':'Show';toggle.setAttribute('aria-label',show?'Hide password':'Show password');};
+form.onsubmit=async event=>{event.preventDefault();button.disabled=true;text.textContent='Signing you in…';status.textContent='';try{const response=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:form.username.value.trim(),password:password.value})});const body=await response.json();if(!response.ok)throw Error(body.detail||'Sign-in failed. Please try again.');window.location.replace('/');}catch(error){status.textContent=error.message;button.disabled=false;text.textContent='Sign in to workspace';}};
+</script>
+</body></html>

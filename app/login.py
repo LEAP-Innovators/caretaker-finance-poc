@@ -1,0 +1,75 @@
+"""Optional shared demo sign-in. Enabled by DEMO_SESSION_SECRET."""
+import hashlib
+import hmac
+import os
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import bcrypt
+from fastapi import Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+
+COOKIE = "ndc_session"
+attempts = defaultdict(list)
+
+
+def signature(value):
+    return hmac.new(os.environ["DEMO_SESSION_SECRET"].encode(), value.encode(), hashlib.sha256).hexdigest()
+
+
+def valid(token):
+    try:
+        expiry, signed = token.split(".", 1)
+        return int(expiry) > time.time() and hmac.compare_digest(signature(expiry), signed)
+    except (ValueError, AttributeError):
+        return False
+
+
+def install(app):
+    @app.middleware("http")
+    async def gate(request: Request, call_next):
+        if not os.environ.get("DEMO_SESSION_SECRET"):
+            return await call_next(request)
+        path = request.url.path
+        if path in ("/login", "/logout", "/health/live", "/health/ready") or valid(request.cookies.get(COOKIE)):
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail": "sign_in_required"}, status_code=401)
+
+    @app.get("/login")
+    def login_page():
+        return FileResponse(Path(__file__).parent / "web/login.html", headers={"Cache-Control": "no-store"})
+
+    @app.post("/login")
+    async def login(request: Request):
+        if not os.environ.get("DEMO_SESSION_SECRET"):
+            return JSONResponse({"detail": "Sign-in is unavailable."}, status_code=503)
+        address = request.client.host
+        now = time.time()
+        attempts[address] = [t for t in attempts[address] if now-t < 300]
+        if len(attempts[address]) >= 10:
+            return JSONResponse({"detail": "Too many attempts. Try again in five minutes."}, status_code=429)
+        attempts[address].append(now)
+        body = await request.json()
+        username, password = body.get("username"), body.get("password")
+        correct = isinstance(username, str) and isinstance(password, str) and len(password.encode()) <= 72
+        correct = correct and hmac.compare_digest(username, os.environ.get("DEMO_USERNAME", "demo"))
+        correct = correct and bcrypt.checkpw(password.encode(), os.environ["DEMO_PASSWORD_HASH"].encode())
+        if not correct:
+            return JSONResponse({"detail": "Check your username and password."}, status_code=401)
+        attempts.pop(address, None)
+        expiry = str(int(now)+28800)
+        response = JSONResponse({"ok": True})
+        response.set_cookie(COOKIE, expiry+"."+signature(expiry), max_age=28800, secure=True,
+                            httponly=True, samesite="strict", path="/")
+        return response
+
+    @app.post("/logout")
+    def logout():
+        response = RedirectResponse("/login", status_code=303)
+        response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+        return response
