@@ -46,7 +46,7 @@ async def lifespan(_app):
     graph.forget()
 
 
-app = FastAPI(title="Caretaker Finance PoC", lifespan=lifespan)
+app = FastAPI(title="NDC Assist", lifespan=lifespan)
 from .login import install
 install(app)
 app.include_router(receipts_router)

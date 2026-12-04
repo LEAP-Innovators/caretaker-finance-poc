@@ -3,35 +3,35 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <script src="/web/theme.js?v=1"></script>
-<title>Sign in · NDC Primitives</title>
+<title>Sign in · NDC Assist</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:#f4f6f3;color:#16352b;min-height:100vh;display:grid;grid-template-columns:1.08fr 1fr}
-.story{background:#123c2d;color:#f0f7ee;padding:48px clamp(30px,5vw,88px);display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:#F6F7F9;color:#151A2D;min-height:100vh;display:grid;grid-template-columns:1.08fr 1fr}
+.story{background:#1F2544;color:#F3F4FA;padding:48px clamp(30px,5vw,88px);display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
 .story:before{content:"";position:absolute;width:650px;height:650px;right:-380px;top:10%;border:1px solid #ffffff12;border-radius:50%;box-shadow:0 0 0 75px #ffffff04,0 0 0 150px #ffffff03}
-.brand{font-weight:650;letter-spacing:.12em;font-size:13px;display:flex;align-items:center;gap:12px;position:relative}.mark{width:32px;height:36px;border:1px solid #c4edb8;border-radius:10px;display:grid;place-items:center;color:#c4edb8;font-size:20px}
-h1{font-size:clamp(40px,4.8vw,70px);line-height:1.08;letter-spacing:-.055em;font-weight:500;max-width:550px;margin:60px 0 24px}h1 span{color:#c3eaa5}.intro{max-width:400px;font-size:17px;line-height:1.7;color:#c1d1c6}.preview{position:relative;max-width:430px;margin:38px 0;background:#ffffff09;border:1px solid #ffffff20;border-radius:20px;padding:23px;backdrop-filter:blur(8px)}
-.preview small{color:#b8cdbd}.preview p{font-size:17px;line-height:1.5;margin:16px 0}.chips{display:flex;gap:8px;flex-wrap:wrap}.chips span{font-size:12px;border-radius:20px;background:#c7e6ae12;padding:7px 12px;color:#d4edc5}.foot{font-size:12px;color:#acc3b5;position:relative}
-.entry{display:flex;align-items:center;justify-content:center;padding:48px 28px}.panel{width:100%;max-width:390px}.eyebrow{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#628073}h2{font-size:38px;letter-spacing:-.04em;font-weight:550;margin:13px 0}.hint{color:#687c70;line-height:1.6;font-size:15px;margin-bottom:35px}
-label{display:block;font-size:14px;font-weight:600;margin:22px 0 9px}input{font:inherit;width:100%;height:54px;border:1px solid #d3ded3;background:#fff;border-radius:10px;padding:0 15px;color:#183d2e}input:focus{outline:3px solid #9acba744;border-color:#2b7655}.password{position:relative}.password input{padding-right:65px}.toggle{position:absolute;right:10px;top:10px;border:0;background:none;padding:8px;font-size:12px;color:#466353;cursor:pointer}
-.submit{width:100%;height:54px;border:0;border-radius:10px;background:#174e36;color:#fff;font:600 15px inherit;cursor:pointer;margin-top:16px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:15px}.submit:hover{background:#226a49}.submit:disabled{opacity:.65;cursor:wait}.error{min-height:20px;color:#a32b35;font-size:13px;margin:12px 0 0}.note{font-size:12px;text-align:center;color:#7b8d80;line-height:1.7;margin-top:25px}.divider{border:0;border-top:1px solid #dce4d9;margin-top:34px}a{color:inherit}button:focus-visible{outline:3px solid #8ccda4;outline-offset:3px}
+.brand{font-weight:650;letter-spacing:.12em;font-size:13px;display:flex;align-items:center;gap:12px;position:relative}.mark{width:32px;height:36px;border:1px solid #B9BCFF;border-radius:10px;display:grid;place-items:center;color:#B9BCFF;font-size:20px}
+h1{font-size:clamp(40px,4.8vw,70px);line-height:1.08;letter-spacing:-.055em;font-weight:500;max-width:550px;margin:60px 0 24px}h1 span{color:#B9BCFF}.intro{max-width:400px;font-size:17px;line-height:1.7;color:#C5C9DD}.preview{position:relative;max-width:430px;margin:38px 0;background:#ffffff09;border:1px solid #ffffff20;border-radius:20px;padding:23px;backdrop-filter:blur(8px)}
+.preview small{color:#B5BAD3}.preview p{font-size:17px;line-height:1.5;margin:16px 0}.chips{display:flex;gap:8px;flex-wrap:wrap}.chips span{font-size:12px;border-radius:20px;background:#B9BCFF1A;padding:7px 12px;color:#DADDFF}.foot{font-size:12px;color:#A9AECB;position:relative}
+.entry{display:flex;align-items:center;justify-content:center;padding:48px 28px}.panel{width:100%;max-width:390px}.eyebrow{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#646A7C}h2{font-size:38px;letter-spacing:-.04em;font-weight:550;margin:13px 0}.hint{color:#646A7C;line-height:1.6;font-size:15px;margin-bottom:35px}
+label{display:block;font-size:14px;font-weight:600;margin:22px 0 9px}input{font:inherit;width:100%;height:54px;border:1px solid #D3D6DE;background:#fff;border-radius:10px;padding:0 15px;color:#151A2D}input:focus{outline:3px solid #4F52D633;border-color:#4F52D6}.password{position:relative}.password input{padding-right:65px}.toggle{position:absolute;right:10px;top:10px;border:0;background:none;padding:8px;font-size:12px;color:#4A5068;cursor:pointer}
+.submit{width:100%;height:54px;border:0;border-radius:10px;background:#1F2544;color:#fff;font:600 15px inherit;cursor:pointer;margin-top:16px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:15px}.submit:hover{background:#2C3460}.submit:disabled{opacity:.65;cursor:wait}.error{min-height:20px;color:#C0392B;font-size:13px;margin:12px 0 0}.note{font-size:12px;text-align:center;color:#6B7080;line-height:1.7;margin-top:25px}.divider{border:0;border-top:1px solid #E4E6EB;margin-top:34px}a{color:inherit}button:focus-visible{outline:3px solid #9EA2FF;outline-offset:3px}
 @media(max-width:800px){body{grid-template-columns:1fr}.story{padding:26px}.story h1{font-size:36px;margin:34px 0 12px}.intro{font-size:14px;margin:0}.preview,.foot{display:none}.entry{padding:36px 24px}.panel{max-width:430px}h2{font-size:30px}}
 @media(prefers-reduced-motion:no-preference){.panel{animation:enter .5s ease-out}@keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}}
 
-.entry{position:relative;padding-top:85px}.theme-button{position:absolute;top:24px;right:28px;width:44px;height:44px;border:1px solid #d3ded3;border-radius:50%;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer}.theme-button:hover{background:#174e3610}[hidden]{display:none!important}
-:root[data-theme="dark"] body{background:#0b1411;color:#e5eee9}
-:root[data-theme="dark"] .story{background:#102b21}
-:root[data-theme="dark"] input{background:#192820;border-color:#34493c;color:#e5eee9}
-:root[data-theme="dark"] .hint,:root[data-theme="dark"] .note,:root[data-theme="dark"] .eyebrow,:root[data-theme="dark"] .toggle{color:#a9bfb1}
-:root[data-theme="dark"] .submit{background:#71d4b9;color:#0b2e23}
-:root[data-theme="dark"] .submit:hover{background:#91e4cc}
-:root[data-theme="dark"] .divider,:root[data-theme="dark"] .theme-button{border-color:#34493c}
+.entry{position:relative;padding-top:85px}.theme-button{position:absolute;top:24px;right:28px;width:44px;height:44px;border:1px solid #D3D6DE;border-radius:50%;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer}.theme-button:hover{background:#1F254410}[hidden]{display:none!important}
+:root[data-theme="dark"] body{background:#0E1018;color:#EEF0F7}
+:root[data-theme="dark"] .story{background:#161925}
+:root[data-theme="dark"] input{background:#1E2230;border-color:#2A2F40;color:#EEF0F7}
+:root[data-theme="dark"] .hint,:root[data-theme="dark"] .note,:root[data-theme="dark"] .eyebrow,:root[data-theme="dark"] .toggle{color:#A2A8BA}
+:root[data-theme="dark"] .submit{background:#9EA2FF;color:#141729}
+:root[data-theme="dark"] .submit:hover{background:#B9BCFF}
+:root[data-theme="dark"] .divider,:root[data-theme="dark"] .theme-button{border-color:#2A2F40}
 :root[data-theme="dark"] .theme-button:hover{background:#ffffff0d}
-:root[data-theme="dark"] .error{color:#ff9caa}
+:root[data-theme="dark"] .error{color:#FF8A8A}
 </style>
 </head>
 <body>
-<section class="story" aria-label="NDC Primitives">
-<div class="brand"><span class="mark" aria-hidden="true">N</span>NDC PRIMITIVES</div>
+<section class="story" aria-label="NDC Assist">
+<div class="brand"><span class="mark" aria-hidden="true">N</span>NDC ASSIST</div>
 <div><h1>Every receipt.<br>Every connection.<br><span>A clearer picture.</span></h1>
 <p class="intro">A connected workspace for receipts, reconciliation, and AI-assisted answers grounded in your records.</p>
 <div class="preview"><small>YOUR FINANCE WORKSPACE</small><p>From a saved receipt to an answer you can verify.</p><div class="chips"><span>Scan receipts</span><span>Review payments</span><span>Ask with evidence</span></div></div></div>

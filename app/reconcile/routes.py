@@ -149,6 +149,12 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
     caller.check_person(person_id)
     with db.session() as conn:
         counts, flags = steps.month_review(conn, person_id, month)
+        # Money on the card this month, and how much of it a saved bill backs (for the home screen's money card).
+        money = conn.execute("""select coalesce(sum(abs(l.amount_cents)), 0) as card_cents,
+                coalesce(sum(case when exists (select 1 from matches m where m.card_line_id = l.id)
+                             then abs(l.amount_cents) else 0 end), 0) as matched_cents
+            from card_lines l where l.person_id = ? and substr(l.line_date, 1, 7) = ?""",
+                             (person_id, month)).fetchone()
     links = []
     graph_state = "off"
     if graph.on():
@@ -164,7 +170,7 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
     source = Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf"
     index = json.loads(source.with_suffix(".index.json").read_text(encoding="utf-8"))
     pages = index["pages"] if index["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest() else []
-    return {**counts, "flags": flags, "links": links, "graph": graph_state,
+    return {**counts, **money, "flags": flags, "links": links, "graph": graph_state,
             "workflow": "Temporal" if temporal.on() else "Local", "rules": pages}
 
 
