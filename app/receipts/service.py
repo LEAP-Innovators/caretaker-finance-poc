@@ -4,6 +4,8 @@ Reading never saves. Saving checks every field again, and a possible copy raises
 """
 from __future__ import annotations
 
+from .images import images
+
 import hashlib
 import json
 import re
@@ -112,7 +114,7 @@ def scan(photo: bytes, person_id: str, reader=None, draft_id: str | None = None)
     fields = read["fields"]
     draft_id = draft_id or db.new_id("d")
     photo_key = draft_id
-    reading.LocalImages(db.photo_dir()).put(photo_key, reading.private_image(image, result))
+    images().put(photo_key, reading.private_image(image, result))
     with db.session() as conn:
         items = categories.categorize(fields["items"], fields["merchant"], saved_items(conn), model_categorizer())
         bill = {"person_id": person_id, "shop": fields["merchant"], "bill_date": fields["date"],
@@ -284,6 +286,6 @@ def photo(bill_id: str) -> bytes:
     if not row or not row["photo_path"]:
         raise Refused("photo_not_found", 404)
     try:
-        return reading.LocalImages(db.photo_dir()).get(row["photo_path"])
+        return images().get(row["photo_path"])
     except FileNotFoundError:
         raise Refused("photo_not_found", 404) from None

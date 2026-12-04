@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      NEO4J_URI: bolt://neo4j:7687
+      LITELLM_URL: http://litellm:4000
+      RECEIPT_CONTAINER_URL: ${RECEIPT_CONTAINER_URL:?set receipt storage URL}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:?set managed identity client ID}
+    ports: ["127.0.0.1:8081:8080"]
+    volumes: [ledger:/opt/ndc/data]
+    depends_on: [temporal, neo4j, litellm]
+volumes:
+  ledger:

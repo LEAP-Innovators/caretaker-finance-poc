@@ -10,3 +10,5 @@ neo4j==6.4.1
 mcp==2.3.0
 pytest
 requests
+azure-identity>=1.17,<2
+azure-storage-blob>=12.20,<13
