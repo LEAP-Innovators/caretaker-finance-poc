@@ -84,7 +84,7 @@ class Ledger:
         if category not in (None, "") and category not in CATEGORIES:
             raise Refusal(f"category must be one of: {', '.join(CATEGORIES)}")
         start, end = _day(date_from, "date_from"), _day(date_to, "date_to")
-        where, args = ["b.status = 'saved'"], []
+        where, args = ["b.status = 'saved'", "b.duplicate_of is null"], []  # a bill saved as a copy is never counted twice
         if person_id:
             where.append("b.person_id = ?")
             args.append(person_id)

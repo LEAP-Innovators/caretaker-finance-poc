@@ -334,7 +334,8 @@
     $("bills").removeAttribute("aria-busy");
     const flagged = bills.filter((b) => b.open_flags.length).length;
     $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${bills.length} ${bills.length === 1 ? "bill" : "bills"}`;
-    countTo($("month-total"), bills.reduce((sum, b) => sum + b.total_cents, 0), money);
+    // A bill saved as a copy stays in the list (marked) but is not counted twice in the total.
+    countTo($("month-total"), bills.reduce((sum, b) => sum + (b.duplicate_of ? 0 : b.total_cents), 0), money);
     $("month-caption").textContent = `${personName()}, ${monthName(month)}`;
     countTo($("month-count"), bills.length, String);
     countTo($("month-flags"), flagged, String);
