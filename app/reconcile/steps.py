@@ -68,7 +68,7 @@ def check_unusual(request: StatementRequest) -> None:
 
 def list_flags(conn, person_id):
     rows = conn.execute("""select f.*, coalesce(l.person_id,b.person_id) as person_id,
-        l.line_date,l.description,l.amount_cents,b.bill_date,b.shop
+        l.line_date,l.description,l.amount_cents,b.bill_date,b.shop,b.total_cents as bill_total_cents
         from flags f left join card_lines l on f.card_line_id=l.id
         left join bills b on f.bill_id=b.id where f.status='open'
         and coalesce(l.person_id,b.person_id)=? order by f.created_at,f.id""", (person_id,)).fetchall()

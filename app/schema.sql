@@ -116,3 +116,9 @@ create table if not exists pending_work (         -- work that must follow a com
   done_at    text
 );
 create index if not exists pending_work_undone on pending_work (done_at, created_at);
+
+create table if not exists flag_reviews (
+  flag_id text primary key references flags(id),
+  reviewer text not null,
+  reviewed_at text not null
+);
