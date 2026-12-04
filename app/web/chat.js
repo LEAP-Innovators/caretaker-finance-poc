@@ -1,7 +1,13 @@
-// Ask: a floating button on every tab opens a chat about spending. Each question gets one answer from saved bills,
-// with the bills behind it as links. Conversations keep follow-ups ("and on groceries?"); New chat starts a fresh one.
-// Past chats (titled by the first question) reopen with their answers, bills and "How I worked this out".
-// + scans a bill photo into a Receipts draft (same flow as the Receipts tab).
+// NDC Assist: the orb on every page opens it; the home screen and the one chat of the Business Office Helper.
+//   Home      the resident's money this month (paid by card, and how much a saved bill backs), what is waiting,
+//             quick starts, example questions and recent chats.
+//   Chat      + scans a bill photo into a card to Save or Edit, or matches a card statement into a card that says
+//             what needs a look. A question gets one answer from saved bills, with the bills behind it; follow-ups
+//             stay in the same conversation. The back arrow goes home; a question asked from home starts a new chat.
+//   Helpers   what this helper does, and whether each part is on right now (from /health).
+//             While a bill card waits, typed words change it ("change the total to $52.73", app/web/changes.js).
+// Nothing is saved without a person's tap: Save on a bill card (which then says who saved it, and when), or Edit to
+// check every field on Receipts first.
 (() => {
   const { api, el, money, person, personName } = window.app;
   const $ = (id) => document.getElementById(id);
@@ -15,21 +21,43 @@
   };
   const say = (error) => MESSAGES[error.reason] ?? "The question service did not answer. Try again.";
   const ERROR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
+  // Fixed markup only (never data): the small icons the cards and messages use.
+  const ICON = {
+    assist: '<path d="M3 14v-3a9 9 0 0 1 18 0v3"/><path d="M21 15a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 15a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/>',
+    photo: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/>',
+    card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+    bill: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 9h8M8 13h6"/>',
+    flag: '<path d="M4 22V4a1 1 0 0 1 1-1h11l-2 4 2 4H5"/>',
+    office: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h3"/>',
+    admit: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
+    papers: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h4M7 13h10M7 17h6"/>',
+    payee: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/>',
+  };
+  const icon = (name, size = 16) => {
+    const span = el("span", { className: "ico" });
+    span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
+    return span;
+  };
+  const utc = (iso) => new Date(`${iso}T00:00:00Z`);
   const dayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-  const day = (iso) => dayFormat.format(new Date(`${iso}T00:00:00Z`));
+  const longDayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: "UTC" });
+  const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const timeFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+  const day = (iso) => dayFormat.format(utc(iso));
+  const longDay = (iso) => longDayFormat.format(utc(iso));
+  const monthName = (month) => monthFormat.format(utc(`${month}-01`));
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const phone = () => matchMedia("(max-width: 600px)").matches;
   // On a touch screen, putting the cursor in the box opens the keyboard over the chat: only when asked for.
   const touch = () => matchMedia("(pointer: coarse)").matches;
   const PHASES = [[0, "Reading your question…"], [1200, "Looking through saved bills…"],
     [2800, "Checking every figure against the bills…"]];
-  // Reading a bill photo in the chat: the same steps as the Receipts tab, said the same plain way.
   const SCAN_PHASES = [[0, "Reading the bill…"], [1500, "Finding the shop, date and total…"],
     [4000, "Sorting each item into a category…"]];
+  const STATEMENT_PHASES = [[0, "Reading the statement…"], [1200, "Matching each card payment to a saved bill…"],
+    [3000, "Checking for anything unusual…"]];
   const SETTLE = 450;
-  const OPEN_BILLS = 3;
   const panel = $("chat");
-  const launcher = $("chat-launcher");
   const thread = $("chat-thread");
   const live = el("p", { className: "visually-hidden" });
   live.setAttribute("aria-live", "polite");
@@ -37,7 +65,12 @@
   let asking = 0;
   let timers = [];
   let conversationId = null;
+  let mode = "home";
+  let pendingDraft = null;  // a bill read in the chat and not saved yet: home shows it as ready to save
+  let attached = null;  // a bill photo or card statement waiting in the box: {kind: "photo" | "card", file, thumb}
+  let homeTicket = 0;
   const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
+  const visible = () => app.shown("assist");
 
   function status(text, tone = "") {
     const node = $("ask-status");
@@ -49,52 +82,125 @@
   }
 
   function busy(on) {
-    const button = $("ask-button");
-    button.disabled = on;
-    $("chat-add").disabled = on;
-    button.setAttribute("aria-label", on ? "Asking…" : "Ask");
+    for (const id of ["ask-button", "chat-add", "quick-scan", "quick-statement"]) $(id).disabled = on;
+    $("ask-button").setAttribute("aria-label", on ? "Working…" : "Ask");
   }
 
-  function welcomeVisible(show) {
-    $("chat-welcome").hidden = !show;
+  // The header and what the screen shows: home, a chat, or the helpers.
+  function header() {
+    const who = app.caretaker();
+    if (mode === "home") {
+      $("org-name").textContent = who ? `${who.caretaker} · Caretaker` : "";
+      $("chat-about").textContent = who ? `${who.fund_type} · ${who.name}` : "";
+    } else if (mode === "helpers") {
+      $("chat-about").textContent = who ? `Tools connected to ${who.caretaker}` : "";
+    } else {
+      $("chat-about").textContent = who ? `${who.name} · ${who.fund_type}` : "";
+    }
+    $("question").placeholder = mode !== "thread" || !personName() ? "Ask a question or tell us what you need"
+      : changing() ? "Ask to change an amount or a category" : `Ask a follow-up about ${personName()}`;
   }
 
-  function examples() {
-    const name = personName();
-    $("chat-about").textContent = name ? `About ${name}, from saved bills` : "";
-    $("question").placeholder = name ? `Ask about ${name}'s spending` : "Ask about spending";
-    const list = name ? [`How much did ${name} spend in November 2026?`, `How much went on groceries for ${name} in November 2026?`,
-      `Which shop cost the most for ${name} in November 2026?`, `Can the fund pay for gift cards?`] : [];
-    $("ask-examples").replaceChildren(...list.map((text) => {
-      const button = el("button", { type: "button", className: "btn outline sm", textContent: text });
-      button.addEventListener("click", () => { $("question").value = text; ask(); });
-      return button;
-    }));
+  // The bill card waiting in this chat, if any: typed words can change it before it is saved.
+  const changing = () => Boolean(pendingDraft && pendingDraft.person_id === person() && pendingDraft.parts?.card.isConnected);
+
+  function setMode(next, title = "") {
+    const was = mode;
+    mode = next;
+    const home = next === "home";
+    $("assist-back").hidden = home;
+    $("org-name").hidden = !home;
+    $("chat-title").hidden = home;
+    $("chat-title").textContent = title;
+    $("chat-welcome").hidden = !home;
+    $("chat-messages").hidden = next !== "thread";
+    $("helpers-view").hidden = next !== "helpers";
+    $("ask-form").hidden = next === "helpers";
+    $("helpers-pill-text").textContent = home ? "Helpers · On" : "Helper";
+    $("helpers-pill").classList.toggle("compact", !home);
+    panel.dataset.mode = next;
+    header();
+    if (was !== next && next !== "thread") thread.scrollTo({ top: 0 });
   }
 
-  // Scroll inside #chat-thread only — scrollIntoView can move the page behind the popover.
+  // A question asked from home (or a scan or statement started there) begins a new chat.
+  function startThread(title) {
+    if (mode !== "thread") {
+      conversationId = null;
+      $("chat-messages").replaceChildren();
+    }
+    setMode("thread", title);
+  }
+
+  function goHome() {
+    asking++;
+    stopTimers();
+    busy(false);
+    status("");
+    live.textContent = "";
+    conversationId = null;
+    $("chat-messages").replaceChildren();
+    clearAttachment(true);
+    $("question").value = "";
+    $("f-question").classList.remove("invalid");
+    $("h-question").replaceChildren();
+    setMode("home");
+    refreshHome();
+    refreshList();
+  }
+
+  // Scroll inside the chat only.
   const scrollThread = (top, smooth = !still()) => {
     thread.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
   };
-  const toEnd = (node) => {
-    const top = node.offsetTop + node.offsetHeight - thread.clientHeight + 24;
-    scrollThread(top);
-  };
+  const toEnd = (node) => scrollThread(node.offsetTop + node.offsetHeight - thread.clientHeight + 24);
   const toStart = (node) => scrollThread(node.offsetTop - 16);
 
-  function addTurn(question, phases = PHASES) {
-    const orb = el("span", { className: "orb working", ariaHidden: "true" });
-    const thinking = el("p", { className: "thinking working", ariaHidden: "true" });
-    const body = el("div", { className: "msg-body" }, thinking);
-    const bot = el("div", { className: "msg-bot" }, orb, body);
-    const mine = typeof question === "string" ? el("p", { className: "msg-user", textContent: question }) : question;
+  // What the person sent: a dark bubble, with the file it carries, and the time under it.
+  function bubble(text, file = null, when = new Date()) {
+    const parts = [];
+    if (file) {
+      const name = el("span", { className: "msg-file-name", textContent: file.name });
+      const line = el("p", { className: "msg-file" }, file.thumb ? el("img", { src: file.thumb, alt: "" }) : icon(file.kind, 14), name);
+      parts.push(line);
+    }
+    parts.push(el("p", { className: "msg-text", textContent: text }));
+    const mine = el("div", { className: "msg-mine" }, el("div", { className: "msg-user" }, ...parts));
+    if (when) mine.append(el("p", { className: "msg-time", textContent: timeFormat.format(when) }));
+    return mine;
+  }
+
+  function botMessage(working) {
+    const label = el("p", { className: `bot-label${working ? " working" : ""}` }, icon("assist", 14), el("span", { textContent: "NDC Assist" }));
+    const thinking = working ? el("p", { className: "thinking working", ariaHidden: "true" }) : null;
+    const body = el("div", { className: "msg-body" }, ...(thinking ? [thinking] : []));
+    return { bot: el("div", { className: "msg-bot" }, label, body), label, thinking, body };
+  }
+
+  function addTurn(mine, phases = PHASES) {
+    const { bot, label, thinking, body } = botMessage(true);
     $("chat-messages").append(mine, bot);
-    welcomeVisible(false);
     const phrase = (text) => thinking.replaceChildren(el("span", { className: "phrase", textContent: text }));
     for (const [after, text] of phases) timers.push(setTimeout(() => phrase(text), after));
-    live.textContent = "Working on your answer.";
+    live.textContent = "Working on it.";
     toEnd(bot);
-    return { mine, bot, orb, thinking, body };
+    return { mine, bot, label, thinking, body };
+  }
+
+  function finish(turn) {
+    stopTimers();
+    turn.label.classList.remove("working");
+    turn.thinking?.remove();
+    turn.thinking = null;
+  }
+
+  function failTurn(turn, text) {
+    stopTimers();
+    turn.mine.remove();
+    turn.bot.remove();
+    live.textContent = "";
+    if (!$("chat-messages").children.length) setMode("home");
+    status(text, "error");
   }
 
   function reveal(node, text) {
@@ -110,28 +216,65 @@
     }));
   }
 
+  // A result card, the way NDC Assist shows one: a small label, the figure, a badge, the details in two columns,
+  // and the buttons that act on it.
+  function badge({ tone = "accent", text, mark = "" }) {
+    return el("span", { className: `rc-badge ${tone}` }, ...(mark ? [icon(mark, 13)] : []), el("span", { textContent: text }));
+  }
+
+  function resultCard({ eyebrow, figure = "", tag = null, fields = [], extra = [], actions = [] }) {
+    const head = el("div", { className: "rc-head" },
+      el("div", { className: "rc-heading" }, el("p", { className: "rc-eyebrow", textContent: eyebrow }),
+        ...(figure ? [el("p", { className: "rc-figure mono", textContent: figure })] : [])));
+    const slot = el("span", { className: "rc-tag" });
+    if (tag) slot.append(badge(tag));
+    head.append(slot);
+    const card = el("section", { className: "result-card" }, head);
+    if (fields.length) {
+      card.append(el("dl", { className: "rc-fields" }, ...fields.map(([name, value, mono]) =>
+        el("div", {}, el("dt", { textContent: name }), el("dd", { className: mono ? "mono" : "", textContent: value })))));
+    }
+    card.append(...extra);
+    const row = el("div", { className: "rc-actions" }, ...actions);
+    card.append(row);
+    const note = el("p", { className: "rc-note" });
+    note.setAttribute("role", "status");
+    card.append(note);
+    return { card, slot, row, note, setTag: (next) => slot.replaceChildren(badge(next)) };
+  }
+
+  const button = (text, look, onClick) => {
+    const node = el("button", { type: "button", className: `btn ${look}`, textContent: text });
+    node.addEventListener("click", onClick);
+    return node;
+  };
+
+  function working(node, on, text) {
+    node.disabled = on;
+    node.replaceChildren(...(on ? [el("span", { className: "spinner", ariaHidden: "true" })] : []), text);
+  }
+
+  // Answers -------------------------------------------------------------------------------------------------------
+
   const folded = (title, open, ...children) => {
     const node = el("details", { className: "worked", open }, el("summary", { textContent: title }), ...children);
+    if (children[0]?.classList?.contains("a2ui-list")) node.classList.add("bills-fold");
     node.addEventListener("toggle", () => {
       if (!node.open) return;
       requestAnimationFrame(() => {
         const top = node.offsetTop - 12;
         const bottom = node.offsetTop + node.offsetHeight;
         if (top < thread.scrollTop) scrollThread(top);
-        else if (bottom > thread.scrollTop + thread.clientHeight) {
-          scrollThread(bottom - thread.clientHeight + 12);
-        }
+        else if (bottom > thread.scrollTop + thread.clientHeight) scrollThread(bottom - thread.clientHeight + 12);
       });
     });
     return node;
   };
 
   function billRow(bill) {
-    const link = app.billLink(bill, "See bill");
-    link.addEventListener("click", () => { if (phone()) panel.hidePopover(); });
     return el("li", {},
       el("span", { className: "what" }, el("span", { className: "when", textContent: `${day(bill.bill_date)} · ` }), bill.shop),
-      el("span", { className: "figure", textContent: money(bill.total_cents) }), link);
+      el("span", { className: "figure mono", textContent: money(bill.total_cents) }), app.billLink(bill, "See bill"));
   }
 
   // An answer arrives as an A2UI surface (app/summarizer/a2ui.py); A2UI.render draws it with this page's look.
@@ -141,95 +284,117 @@
     return window.A2UI.render(reply.a2ui, {
       text: (node, value, meta) => { if (meta.role === "answer" && animate) reveal(node, value); else node.textContent = value; },
       fold: folded,
-      onAction: ({ action }) => {
-        if (action.name !== "open_bill") return;
-        if (phone()) panel.hidePopover();
-        app.showBill(action.context);
-      },
+      onAction: ({ action }) => { if (action.name === "open_bill") app.showBill(action.context); },
     });
   }
 
-  function showAnswer(turn, reply, animate = true) {
-    stopTimers();
-    if (turn.orb) turn.orb.className = "orb done";
-    if (turn.thinking) turn.thinking.remove();
-    const drawn = surface(reply, animate);
-    if (drawn) {
-      turn.body.append(drawn);
-      live.textContent = reply.answer;
-      if (animate && turn.mine) toStart(turn.mine);
-      return;
-    }
-    // No surface (an older answer): the same answer drawn directly.
+  function plainAnswer(reply, animate) {
+    const box = el("div", { className: "a2ui-column" });
     const text = el("p", { className: "answer-text" });
     text.classList.toggle("cant-see", !reply.figures.length && !reply.bills.length);
-    if (animate) reveal(text, reply.answer);
-    else text.textContent = reply.answer;
-    turn.body.append(text);
-    const steps = reply.steps ?? [];
-    if (steps.length) {
-      turn.body.append(folded("How I worked this out", false,
-        el("ol", {}, ...steps.map((step) => el("li", { textContent: step })))));
+    if (animate) reveal(text, reply.answer); else text.textContent = reply.answer;
+    box.append(text);
+    if (reply.steps?.length) {
+      box.append(folded("How I worked this out", false, el("ol", {}, ...reply.steps.map((step) => el("li", { textContent: step })))));
     }
     if (reply.bills.length) {
       const title = reply.bills.length === 1 ? "The bill behind this answer" : `The ${reply.bills.length} bills behind this answer`;
-      turn.body.append(folded(title, reply.bills.length <= OPEN_BILLS,
-        el("ul", { className: "bill-list" }, ...reply.bills.map(billRow))));
+      box.append(folded(title, reply.bills.length <= 3, el("ul", { className: "a2ui-list" }, ...reply.bills.map(billRow))));
     }
+    return box;
+  }
+
+  // The answer's one figure and the bills behind it go in a card; the words stay above it.
+  function answerCard(reply, drawn) {
+    const fold = drawn.querySelector(".bills-fold");
+    const figure = reply.figures?.length === 1 ? reply.figures[0].label : "";
+    if (!fold && !figure) return null;
+    const count = reply.bills?.length ?? 0;
+    const { card } = resultCard({
+      eyebrow: figure ? "Amount" : "From saved bills", figure,
+      tag: count ? { text: count === 1 ? "From 1 bill" : `From ${count} bills`, mark: "check" } : null,
+      extra: fold ? [fold] : [],
+    });
+    return card;
+  }
+
+  function showAnswer(turn, reply, animate = true) {
+    finish(turn);
+    const drawn = surface(reply, animate) ?? plainAnswer(reply, animate);
+    turn.body.append(drawn);
+    const card = answerCard(reply, drawn);
+    if (card) turn.body.append(card);
     live.textContent = reply.answer;
     if (animate && turn.mine) toStart(turn.mine);
   }
 
   function paintSaved(messages) {
     $("chat-messages").replaceChildren();
-    welcomeVisible(!messages.length);
     for (const msg of messages) {
-      const mine = el("p", { className: "msg-user", textContent: msg.question });
-      const orb = el("span", { className: "orb done", ariaHidden: "true" });
-      const body = el("div", { className: "msg-body" });
-      const bot = el("div", { className: "msg-bot" }, orb, body);
+      const mine = bubble(msg.question, null, msg.created_at ? new Date(msg.created_at) : null);
+      const { bot, label, body } = botMessage(false);
       $("chat-messages").append(mine, bot);
-      showAnswer({ mine, bot, orb, thinking: null, body }, msg, false);
+      showAnswer({ mine, bot, label, thinking: null, body }, msg, false);
     }
     scrollThread(thread.scrollHeight, false);
   }
 
-  function failTurn(turn, error) {
-    stopTimers();
-    turn.mine.remove();
-    turn.bot.remove();
-    live.textContent = "";
-    if (!$("chat-messages").children.length) welcomeVisible(true);
-    status(say(error), "error");
-  }
-
-  function markActive(id) {
-    for (const button of $("chat-list").querySelectorAll("button")) {
-      button.classList.toggle("active", button.dataset.id === id);
+  async function ask(text) {
+    const question = (text ?? $("question").value).trim();
+    $("f-question").classList.remove("invalid");
+    $("h-question").replaceChildren();
+    if (!question) {
+      $("f-question").classList.add("invalid");
+      $("h-question").insertAdjacentHTML("beforeend", ERROR_ICON);
+      $("h-question").append(el("span", { textContent: "Type a question first." }));
+      $("question").focus();
+      return;
+    }
+    if (!person()) return;
+    startThread("Ask about spending");
+    const ticket = ++asking;
+    busy(true);
+    status("");
+    $("question").value = "";
+    const turn = addTurn(bubble(question));
+    const settled = new Promise((done) => setTimeout(done, still() ? 0 : SETTLE));
+    try {
+      const reply = await api("/chat", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ question, person_id: person() || null, conversation_id: conversationId || null }),
+      });
+      await settled;
+      if (ticket !== asking) return;
+      conversationId = reply.conversation_id;
+      showAnswer(turn, reply);
+      refreshList();
+    } catch (error) {
+      if (ticket !== asking) return;
+      failTurn(turn, say(error));
+      $("question").value = question;
+    } finally {
+      if (ticket === asking) {
+        busy(false);
+        if (visible() && !touch()) $("question").focus({ preventScroll: true });
+      }
     }
   }
 
+  // Recent chats (titled by their first question) reopen with their answers, bills and steps.
   async function refreshList() {
-    const empty = $("chat-list-empty");
-    empty.textContent = "No past chats for this resident yet.";
     try {
       const who = person();
-      const rows = await api(who ? `/chats?person_id=${encodeURIComponent(who)}` : "/chats");
-      const list = $("chat-list");
-      list.replaceChildren(...rows.map((row) => {
-        const button = el("button", {
-          type: "button", className: "chat-list-item",
-          textContent: row.title, title: row.title,
-        });
-        button.dataset.id = row.conversation_id;
-        if (row.conversation_id === conversationId) button.classList.add("active");
-        button.addEventListener("click", () => openConversation(row.conversation_id));
-        return button;
+      if (!who) return;
+      const rows = await api(`/chats?person_id=${encodeURIComponent(who)}`);
+      if (who !== person()) return;
+      $("chat-list").replaceChildren(...rows.slice(0, 6).map((row) => {
+        const item = el("button", { type: "button", className: "home-chip", textContent: row.title, title: row.title });
+        item.addEventListener("click", () => openConversation(row.conversation_id));
+        return item;
       }));
-      empty.hidden = rows.length > 0;
+      $("recent").hidden = !rows.length;
     } catch {
-      empty.hidden = false;
-      empty.textContent = "Could not load past chats.";
+      $("recent").hidden = true;
     }
   }
 
@@ -241,188 +406,545 @@
     try {
       const found = await api(`/chats/${encodeURIComponent(id)}`);
       if (ticket !== asking) return;
+      setMode("thread", "Ask about spending");
       conversationId = found.conversation_id;
       paintSaved(found.messages || []);
-      markActive(conversationId);
     } catch (error) {
-      if (ticket !== asking) return;
-      status(say(error), "error");
+      if (ticket === asking) status(say(error), "error");
     } finally {
       if (ticket === asking) busy(false);
     }
   }
 
-  function newChat() {
-    asking++;
-    stopTimers();
-    busy(false);
-    status("");
-    live.textContent = "";
-    conversationId = null;
-    $("chat-messages").replaceChildren();
-    $("question").value = "";
-    welcomeVisible(true);
-    markActive(null);
-    examples();
-    if (panel.matches(":popover-open") && !touch()) $("question").focus({ preventScroll: true });
+  function examples() {
+    const name = personName();
+    const list = name ? [`How much did ${name} spend in November 2026?`, `How much went on groceries for ${name} in November 2026?`,
+      `Can the fund pay for gift cards?`] : [];
+    $("ask-examples").replaceChildren(...list.map((text) => {
+      const item = el("button", { type: "button", className: "home-chip", textContent: text });
+      item.addEventListener("click", () => ask(text));
+      return item;
+    }));
   }
 
-  async function ask() {
-    const question = $("question").value.trim();
-    $("f-question").classList.remove("invalid");
-    $("h-question").replaceChildren();
-    if (!question) {
-      $("f-question").classList.add("invalid");
-      $("h-question").insertAdjacentHTML("beforeend", ERROR_ICON);
-      $("h-question").append(el("span", { textContent: "Type a question first." }));
-      $("question").focus();
-      return;
-    }
-    const ticket = ++asking;
-    busy(true);
-    status("");
-    $("question").value = "";
-    const turn = addTurn(question);
-    const settled = new Promise((done) => setTimeout(done, still() ? 0 : SETTLE));
-    try {
-      const reply = await api("/chat", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          question, person_id: person() || null,
-          conversation_id: conversationId || null,
-        }),
-      });
-      await settled;
-      if (ticket !== asking) return;
-      conversationId = reply.conversation_id;
-      showAnswer(turn, reply);
-      markActive(conversationId);
-      refreshList();
-    } catch (error) {
-      if (ticket !== asking) return;
-      failTurn(turn, error);
-      $("question").value = question;
-    } finally {
-      if (ticket === asking) {
-        busy(false);
-        if (panel.matches(":popover-open") && !touch()) $("question").focus({ preventScroll: true });
-      }
-    }
+  // Bills: + reads a photo into a card. Save keeps it as read; Edit opens every field on Receipts first. -------------
+
+  const UNSURE = { shop: "shop", bill_date: "date", total_cents: "total", tax_cents: "tax" };
+
+  // A card payment with no bill yet that this bill pays: same amount, within a week after the bill's date.
+  function cardMatch(draft, space) {
+    if (draft.total_cents == null || !draft.bill_date || !space?.flags) return null;
+    const billDay = utc(draft.bill_date).getTime();
+    return space.flags.find((flag) => flag.kind === "missing_receipt" && flag.amount_cents != null
+      && Math.abs(flag.amount_cents) === draft.total_cents && flag.line_date
+      && (utc(flag.line_date).getTime() - billDay) / 864e5 >= 0 && (utc(flag.line_date).getTime() - billDay) / 864e5 <= 7) ?? null;
   }
 
-  // + in the chat: a bill photo is read into a draft, the same way the Receipts tab does it. Nothing is saved here:
-  // "Check and save" opens the draft on Receipts, where a person checks every field and saves it.
-  function readSummary(draft) {
+  function readSummary(draft, match) {
     const items = draft.items?.length ?? 0;
     const shop = draft.shop ? `a ${draft.shop} bill` : "a bill";
     const when = draft.bill_date ? ` from ${day(draft.bill_date)}` : "";
     const total = draft.total_cents == null ? "" : ` for ${money(draft.total_cents)}`;
-    const look = draft.needs_check?.length ?? 0;
+    if (match) {
+      const what = draft.shop ? `this ${draft.shop} bill` : "this bill";
+      return `I matched ${what} to ${personName()}'s card payment of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}. Check the details below before you save it.`;
+    }
     return [`I read ${shop}${when}${total}, with ${items} ${items === 1 ? "item" : "items"}.`,
-      draft.possible_duplicate_of?.length ? "It looks like a bill that is already saved." : "",
-      look ? `${look} ${look === 1 ? "thing needs" : "things need"} a look before you save it.` : "Check it, then save it.",
+      draft.possible_duplicate_of?.length ? "It looks like a bill that is already saved, so it will not be counted twice." : "",
+      toCheck(draft) ? "Check the details below, then save it." : "Check the details below before you save it.",
     ].filter(Boolean).join(" ");
   }
 
-  async function scanPhoto(file) {
+  // What a person must look at before this bill can be saved: a shop, date, total or tax not read clearly (those
+  // need Edit, beside the photo), and items whose category is a guess (picked right here on the card).
+  const unsureFields = (draft) => (draft.needs_check ?? []).filter((key) => UNSURE[key]).length
+    + ["shop", "bill_date", "total_cents"].filter((key) => draft[key] == null || draft[key] === "").length;
+  const unsureItems = (draft) => (draft.items ?? []).filter((item) => !item.category || item.needs_check);
+  const toCheck = (draft) => unsureFields(draft) + unsureItems(draft).length;
+  let categories = null;
+  const loadCategories = () => (categories ??= api("/receipts/categories").catch(() => { categories = null; return []; }));
+  const label = (c) => c[0].toUpperCase() + c.slice(1);
+
+  // One row per item whose category is a guess: its name, amount and a category to confirm.
+  function itemPickers(draft, list) {
+    const rows = unsureItems(draft).map((item) => {
+      const select = el("select", { className: "control sm" });
+      select.setAttribute("aria-label", `Category for ${item.description ?? "item"}`);
+      select.append(el("option", { value: "", textContent: "Pick one" }),
+        ...list.map((c) => el("option", { value: c, textContent: label(c), selected: c === item.category })));
+      select.dataset.index = String(draft.items.indexOf(item));
+      select.addEventListener("change", () => select.classList.remove("invalid"));
+      return el("div", { className: "rc-pick" },
+        el("span", { className: "rc-pick-name", textContent: item.description ?? "Item" }),
+        el("span", { className: "mono rc-pick-amount", textContent: money(item.total_cents) }), select);
+    });
+    return rows.length ? el("div", { className: "rc-picks" },
+      el("p", { className: "rc-pick-title", textContent: rows.length === 1 ? "Confirm this item's category" : "Confirm these items' categories" }), ...rows) : null;
+  }
+
+  function scanCard(draft, file, who, list, match) {
+    const look = unsureFields(draft);
+    const copy = draft.possible_duplicate_of?.length > 0;
+    const categories = [...new Set((draft.items ?? []).map((i) => i.category).filter(Boolean))]
+      .map((c) => c[0].toUpperCase() + c.slice(1)).join(", ");
+    const items = draft.items?.length ?? 0;
+    const fields = [
+      ["Resident", personName()], ["Shop", draft.shop || "Not read"],
+      ["Date", draft.bill_date ? longDay(draft.bill_date) : "Not read", true],
+      ["Items", `${items} ${items === 1 ? "item" : "items"}${categories ? ` · ${categories}` : ""}`],
+    ];
+    if (draft.tax_cents != null) fields.push(["Tax", money(draft.tax_cents), true]);
+    if (match) fields.push(["Card payment", `${day(match.line_date)} · ${money(Math.abs(match.amount_cents))}`, true]);
+    const guessed = unsureItems(draft).length;
+    const tag = copy ? { tone: "warning", text: "Possible copy" } : match ? { text: "Matched", mark: "check" }
+      : look + guessed ? { tone: "warning", text: look + guessed === 1 ? "1 to check" : `${look + guessed} to check` } : { text: "Read", mark: "check" };
+    const edit = () => app.checkDraft({ person_id: who, draft, file });
+    const picks = look || !list.length ? null : itemPickers(draft, list);
+    const parts = resultCard({ eyebrow: "Bill total", figure: draft.total_cents == null ? "Not read" : money(draft.total_cents),
+      tag, fields, extra: picks ? [picks] : [] });
+    const save = button("Save bill", "primary", () => saveBill(draft, who, parts, save, picks));
+    // A shop, date or total not read clearly is checked beside the photo; anything else can be saved from here.
+    parts.row.append(...(look || (guessed && !picks) ? [button("Check and save", "primary", edit)] : [save, button("Edit", "outline", edit)]));
+    return parts;
+  }
+
+  // A card changed by typed words is kept, greyed, above the new one, so the chat still shows what was read.
+  function retire(parts) {
+    parts.card.querySelector(".rc-picks")?.remove();
+    parts.row.replaceChildren();
+    parts.note.textContent = "";
+    parts.setTag({ tone: "muted", text: "Changed below" });
+    parts.card.classList.add("retired");
+  }
+
+  // Categories already picked on a card carry over when the card is changed.
+  const pickedOnCard = (parts) => [...parts.card.querySelectorAll(".rc-picks select")]
+    .filter((select) => select.value).map((select) => ({ index: Number(select.dataset.index), category: select.value }));
+
+  function changeSaid(result, draft) {
+    const said = result.fields.map(({ field, value }) => ({
+      total_cents: `the total to ${money(value)}`, tax_cents: `the tax to ${money(value)}`,
+      bill_date: `the date to ${day(value)}`, shop: `the shop to ${value}`,
+    })[field]);
+    const byCategory = new Map();
+    for (const { index, category } of result.items) byCategory.set(category, [...(byCategory.get(category) ?? []), index]);
+    for (const [category, indexes] of byCategory) {
+      const what = indexes.length === draft.items.length && indexes.length > 1 ? `all ${indexes.length} items`
+        : indexes.length === 1 ? draft.items[indexes[0]].description ?? "the item" : `${indexes.length} items`;
+      said.push(`${what} to ${label(category)}`);
+    }
+    return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0];
+  }
+
+  // "Ask to change an amount or a category": words typed while a bill card waits change that card (app/web/changes.js).
+  // Returns false when the words are not a change, so they go to the questions instead.
+  function changeBill(text) {
+    const reader = window.billChanges;
+    const now = pendingDraft;
+    if (!reader || !text) return false;
+    const result = reader.parse(text, now.draft, now.list ?? []);
+    const found = result.fields.length + result.items.length;
+    if (!found && !result.unclear && !reader.asksForChange(text)) return false;
+    $("question").value = "";
+    status("");
+    const mine = bubble(text);
+    const { bot, body } = botMessage(false);
+    $("chat-messages").append(mine, bot);
+    const answer = el("p", { className: "answer-text" });
+    body.append(answer);
+    if (!found) {
+      const example = unsureItems(now.draft)[0]?.description ?? now.draft.items?.[0]?.description ?? "Snack mix";
+      const help = result.unclear ?? `I can change the total, tax, date or shop, or an item's category. For example: "change the date to Nov 15" or "${example} is groceries".`;
+      reveal(answer, help);
+      live.textContent = help;
+      toStart(mine);
+      return true;
+    }
+    const draft = reader.apply(reader.apply(now.draft, { items: pickedOnCard(now.parts) }), result);
+    retire(now.parts);
+    const match = draft.possible_duplicate_of?.length ? null : cardMatch(draft, now.space);
+    const ready = toCheck(draft) ? "Check the card, then save it." : "Check the card before you save it.";
+    const said = `Done. I changed ${changeSaid(result, draft)}.${match ? ` It now matches ${personName()}'s card payment of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}.` : ""} ${ready}`;
+    reveal(answer, said);
+    const parts = scanCard(draft, now.file, now.person_id, now.list ?? [], match);
+    body.append(parts.card);
+    pendingDraft = { ...now, draft, parts };
+    live.textContent = said;
+    toStart(mine);
+    header();
+    return true;
+  }
+
+  // "Ready to save" on home opens the bill's card again in a chat.
+  function reopenDraft(ready) {
+    startThread("Add a bill");
+    const { bot, body } = botMessage(false);
+    const what = ready.draft.shop ? `This ${ready.draft.shop} bill` : "This bill";
+    const answer = el("p", { className: "answer-text", textContent: `${what} is ready to save. Check the details below, then save it.` });
+    const match = ready.draft.possible_duplicate_of?.length ? null : cardMatch(ready.draft, ready.space);
+    const parts = scanCard(ready.draft, ready.file, ready.person_id, ready.list ?? [], match);
+    body.append(answer, parts.card);
+    $("chat-messages").append(bot);
+    pendingDraft = { ...ready, parts };
+    header();
+    toStart(bot);
+  }
+
+  async function saveBill(draft, who, parts, save, picks) {
+    if (who !== person()) { parts.note.textContent = `Pick ${draft.shop ?? "this bill"}'s resident again to save it.`; return; }
+    const chosen = new Map([...(picks?.querySelectorAll("select") ?? [])].map((s) => [Number(s.dataset.index), s]));
+    const empty = [...chosen.values()].filter((s) => !s.value);
+    chosen.forEach((s) => s.classList.toggle("invalid", !s.value));
+    if (empty.length) {
+      parts.note.textContent = empty.length === 1 ? "Pick a category for the item above." : `Pick a category for ${empty.length} items.`;
+      empty[0].focus();
+      return;
+    }
+    working(save, true, "Saving…");
+    parts.note.textContent = "";
+    try {
+      const saved = await api(`/receipts/${draft.draft_id}/save`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          shop: draft.shop, bill_date: draft.bill_date, total_cents: draft.total_cents, tax_cents: draft.tax_cents ?? null,
+          items: draft.items.map((item, n) => ({ description: item.description, quantity: item.quantity, total_cents: item.total_cents,
+            category: chosen.get(n)?.value || item.category })),
+        }),
+      });
+      if (pendingDraft?.draft.draft_id === draft.draft_id) pendingDraft = null;
+      header();
+      picks?.remove();
+      parts.setTag(saved.flags?.length ? { tone: "warning", text: "Saved, check it" } : { tone: "positive", text: "Saved", mark: "check" });
+      parts.row.replaceChildren(app.billLink({ bill_id: saved.id, person_id: who, bill_date: saved.bill_date }, "See bill"));
+      // Who approved it, and when: the card keeps the record in the chat.
+      const by = app.caretaker()?.caretaker;
+      parts.row.prepend(el("p", { className: "rc-audit", textContent: `${by ? `Saved by ${by}` : "Saved"} · ${timeFormat.format(new Date())}` }));
+      const matched = saved.matched_card_lines ?? [];
+      const text = saved.flags?.length ? `Saved. ${saved.flags[0].detail}`
+        : matched.length ? `Saved. It matches the card payment of ${money(Math.abs(matched[0].amount_cents))} on ${day(matched[0].line_date)}.`
+          : `Saved to ${personName()}'s bills.`;
+      const line = el("p", { className: "answer-text follow" });
+      reveal(line, text);
+      parts.card.after(line);
+      toEnd(line);
+      live.textContent = text;
+      document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: who, from: "assist" } }));
+      refreshHome();
+    } catch (error) {
+      working(save, false, "Save bill");
+      parts.note.textContent = app.receiptMessage ? app.receiptMessage(error) : "The bill was not saved. Try again.";
+    }
+  }
+
+  async function scanPhoto(file, text, thumb = URL.createObjectURL(file)) {
     const who = person();
     if (!file || !who) return;
+    startThread("Add a bill");
     const ticket = ++asking;
     busy(true);
     status("");
-    const url = URL.createObjectURL(file);
-    const mine = el("div", { className: "msg-user msg-photo" },
-      el("img", { src: url, alt: "The bill photo you added" }), el("span", { textContent: `Scan this bill for ${personName()}` }));
-    const turn = addTurn(mine, SCAN_PHASES);
+    const turn = addTurn(bubble(text, { kind: "photo", name: file.name, thumb }), SCAN_PHASES);
     const settled = new Promise((done) => setTimeout(done, still() ? 0 : SETTLE));
     const form = new FormData();
     form.append("photo", file);
     form.append("person_id", who);
     try {
       const draft = await api("/receipts/scan", { method: "POST", body: form });
+      const [list, space] = await Promise.all([loadCategories(), draft.bill_date
+        ? api(`/reconcile/workspace?${new URLSearchParams({ person_id: who, month: draft.bill_date.slice(0, 7) })}`).catch(() => null) : null]);
       await settled;
       if (ticket !== asking) return;
-      stopTimers();
-      turn.orb.className = "orb done";
-      turn.thinking.remove();
-      const summary = readSummary(draft);
-      const text = el("p", { className: "answer-text" });
-      reveal(text, summary);
-      const check = el("button", { type: "button", className: "btn primary sm", textContent: "Check and save" });
-      check.addEventListener("click", () => {
-        panel.hidePopover();
-        app.checkDraft({ person_id: who, draft, file });
-      });
-      turn.body.append(text, el("div", { className: "msg-actions" }, check));
+      finish(turn);
+      const match = draft.possible_duplicate_of?.length ? null : cardMatch(draft, space);
+      const summary = readSummary(draft, match);
+      const answer = el("p", { className: "answer-text" });
+      reveal(answer, summary);
+      const parts = scanCard(draft, file, who, list, match);
+      turn.body.append(answer, parts.card);
+      pendingDraft = { person_id: who, draft, file, list, space, parts };
+      header();
       live.textContent = summary;
       toStart(turn.mine);
     } catch (error) {
       if (ticket !== asking) return;
-      stopTimers();
-      turn.mine.remove();
-      turn.bot.remove();
-      URL.revokeObjectURL(url);
-      live.textContent = "";
-      if (!$("chat-messages").children.length) welcomeVisible(true);
-      status(app.receiptMessage ? app.receiptMessage(error) : "The bill service did not answer. Try again.", "error");
+      URL.revokeObjectURL(thumb);
+      failTurn(turn, app.receiptMessage ? app.receiptMessage(error) : "The bill service did not answer. Try again.");
     } finally {
       if (ticket === asking) busy(false);
     }
   }
 
-  $("chat-add").addEventListener("click", () => $("chat-photo").click());
+  // Card statements: a CSV of card payments is matched to saved bills; the card says what still needs a look. -----
+
+  async function importStatement(file, text) {
+    const who = person();
+    if (!file || !who) return;
+    const month = app.month();
+    startThread("Card statement");
+    const ticket = ++asking;
+    busy(true);
+    status("");
+    const turn = addTurn(bubble(text, { kind: "card", name: file.name }), STATEMENT_PHASES);
+    const settled = new Promise((done) => setTimeout(done, still() ? 0 : SETTLE));
+    const form = new FormData();
+    form.append("person_id", who);
+    form.append("month", month);
+    form.append("file", file);
+    try {
+      const result = await api("/reconcile/statements", { method: "POST", body: form });
+      const space = await api(`/reconcile/workspace?${new URLSearchParams({ person_id: who, month })}`).catch(() => null);
+      await settled;
+      if (ticket !== asking) return;
+      finish(turn);
+      const open = space ? space.flags.length : null;
+      const summary = `I matched ${result.matched} of ${result.lines} card payments to saved bills.`
+        + (open ? ` ${open} ${open === 1 ? "needs" : "need"} a look.` : open === 0 ? " Nothing needs a look." : "");
+      const answer = el("p", { className: "answer-text" });
+      reveal(answer, summary);
+      const fields = [["Resident", personName()], ["Month", monthName(month)]];
+      if (space) fields.push(["Paid by card", money(space.card_cents), true], ["Backed by a bill", money(space.matched_cents), true]);
+      const parts = resultCard({
+        eyebrow: "Card statement", figure: `${result.matched} of ${result.lines}`,
+        tag: open ? { tone: "warning", text: `${open} to check` } : { text: "All matched", mark: "check" }, fields,
+      });
+      parts.row.append(
+        button(open ? "Review flags" : "Open statement", "primary", () => app.show("reconcile")),
+        button("Ask about it", "outline", () => ask(`Summarize reconciliation for ${monthName(month)}.`)));
+      turn.body.append(answer, parts.card);
+      live.textContent = summary;
+      toStart(turn.mine);
+      document.dispatchEvent(new CustomEvent("statementimported", { detail: { person_id: who, month } }));
+      refreshHome();
+    } catch (error) {
+      if (ticket !== asking) return;
+      failTurn(turn, app.statementMessage ? app.statementMessage(error) : "The statement was not imported. Try again.");
+    } finally {
+      if (ticket === asking) busy(false);
+    }
+  }
+
+  // Home: the money card and what is waiting -----------------------------------------------------------------------
+
+  function moneyRow(label, cents, of, tone) {
+    const fill = el("span", { className: `money-fill ${tone}` });
+    fill.style.width = `${of > 0 ? Math.max(0, Math.min(100, (cents / of) * 100)) : 0}%`;
+    return el("div", { className: "money-row" },
+      el("div", { className: "money-line" }, el("span", { textContent: label }), el("span", { className: "mono", textContent: money(cents) })),
+      el("span", { className: "money-track" }, fill));
+  }
+
+  function taskCard({ tone, mark, figure, title, note, onClick }) {
+    const card = el("button", { type: "button", className: `task-card ${tone}` },
+      el("span", { className: "task-top" }, icon(mark, 18), el("span", { className: "task-dot", ariaHidden: "true" })),
+      el("span", { className: "task-figure mono", textContent: figure }),
+      el("span", { className: "task-title", textContent: title }),
+      el("span", { className: "task-note", textContent: note }));
+    card.addEventListener("click", onClick);
+    return card;
+  }
+
+  async function refreshHome() {
+    const who = person();
+    if (!who) return;
+    const ticket = ++homeTicket;
+    const month = app.month();
+    const [bills, space] = await Promise.all([
+      api(`/bills?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
+      api(`/reconcile/workspace?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
+    ]);
+    if (ticket !== homeTicket || who !== person()) return;
+    $("money-label").textContent = `Resident money · ${monthName(month)}`;
+    const chip = $("money-chip");
+    if (!bills && !space) {
+      $("money-figure").textContent = "–";
+      $("money-caption").textContent = "Could not load right now. Try again shortly.";
+      $("money-rows").replaceChildren();
+      chip.hidden = true;
+      $("task-cards").replaceChildren();
+      return;
+    }
+    const counted = (bills ?? []).filter((b) => !b.duplicate_of);  // a copy is never counted twice
+    const billsTotal = counted.reduce((sum, b) => sum + b.total_cents, 0);
+    const flagged = (bills ?? []).filter((b) => b.open_flags.length).length;
+    if (space?.lines) {
+      $("money-figure").textContent = money(space.card_cents);
+      $("money-caption").textContent = `Paid by card in ${monthName(month)}`;
+      chip.textContent = `${space.matched}/${space.lines} matched`;
+      chip.hidden = false;
+      $("money-rows").replaceChildren(
+        moneyRow("Backed by a bill", space.matched_cents, space.card_cents, "good"),
+        moneyRow("No bill yet", space.card_cents - space.matched_cents, space.card_cents, "bad"));
+    } else {
+      $("money-figure").textContent = money(billsTotal);
+      $("money-caption").textContent = `Spent on ${counted.length} saved ${counted.length === 1 ? "bill" : "bills"}`;
+      chip.hidden = true;
+      $("money-rows").replaceChildren(moneyRow("Money out", billsTotal, billsTotal, "bad"),
+        el("p", { className: "money-hint", textContent: "Match a card statement to see which payments have a bill." }));
+    }
+    const ready = pendingDraft?.person_id === who ? pendingDraft : null;
+    const first = ready
+      ? taskCard({ tone: "indigo", mark: "photo", figure: ready.draft.total_cents == null ? "Bill" : money(ready.draft.total_cents),
+        title: `${ready.draft.shop ?? "A"} bill`, note: "Ready to save", onClick: () => reopenDraft(ready) })
+      : taskCard({ tone: "indigo", mark: "bill", figure: `${counted.length} ${counted.length === 1 ? "bill" : "bills"}`,
+        title: "Saved this month", note: flagged ? `${flagged} to check` : "Nothing to check", onClick: () => app.show("receipts") });
+    const open = space?.flags.length ?? 0;
+    const second = space?.lines
+      ? taskCard({ tone: "amber", mark: "flag", figure: `${open} open`, title: "Card payments",
+        note: open ? "Need a look" : "All matched", onClick: () => app.show("reconcile") })
+      : taskCard({ tone: "amber", mark: "card", figure: "No statement", title: "Card payments",
+        note: "Match a statement", onClick: pickStatement });
+    $("task-cards").replaceChildren(first, second);
+  }
+
+  // Helpers: the Business Office Helper and what it can do right now ------------------------------------------------
+
+  async function showHelpers() {
+    setMode("helpers", "Care helpers");
+    const view = $("helpers-view");
+    view.replaceChildren(el("p", { className: "secondary", textContent: "Checking your helpers…" }));
+    const health = await api("/health").catch(() => null);
+    if (mode !== "helpers") return;
+    const state = (on) => el("span", { className: `helper-state ${on ? "on" : "off"}`, textContent: on ? "On" : "Off" });
+    const skills = [
+      ["Read bill photos", "Shop, date, total and each item, sorted into categories", Boolean(health)],
+      ["Match card statements", "Every card payment checked against a saved bill", Boolean(health)],
+      ["Answer questions", "Figures from saved bills, with the bills behind them", Boolean(health) && health.model !== "off"],
+      ["Linked payments", "Which payment paid for which bill", Boolean(health) && health.graph === "neo4j"],
+    ];
+    const main = el("article", { className: "helper-card main" },
+      el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("office", 18)),
+        el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Business Office Helper" }),
+          el("p", { className: "helper-sub", textContent: "Default helper" })),
+        el("span", { className: "helper-state on dot", textContent: "On" })),
+      el("p", { className: "helper-text", textContent: "Reads bill photos and card statements, matches each card payment to a saved bill, and answers questions about resident money with the bills behind every figure." }),
+      el("ul", { className: "helper-skills" }, ...skills.map(([name, what, on]) =>
+        el("li", {}, el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
+          el("span", { className: "skill-what", textContent: what })), state(on)))));
+    const later = [["Admissions Helper", "Hospital referrals and welcome forms", "admit"],
+      ["Medicaid Helper", "Papers and spend-down tracking", "papers"],
+      ["Payee & Guardian Helper", "Monthly benefits, bills and reports", "payee"]];
+    view.replaceChildren(
+      el("h1", { className: "helpers-title", textContent: "Your helpers" }),
+      el("p", { className: "helpers-lead", textContent: "Helpers read your papers and get daily tasks ready for you to approve." }),
+      main,
+      ...later.map(([name, sub, mark]) => el("article", { className: "helper-card" },
+        el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon(mark, 18)),
+          el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: name }),
+            el("p", { className: "helper-sub muted", textContent: sub })),
+          el("span", { className: "helper-state later", textContent: "Not set up" })))),
+      button("Back to Home", "primary lg helpers-home", goHome));
+  }
+
+  // Attaching: a photo or statement waits in the box with what to do with it, in words the person can change, and
+  // goes when they send it (as in "Add this check to Margaret Vance's account").
+  const instruction = (kind) => (kind === "photo" ? `Add this bill to ${personName()}'s account.`
+    : `Match this card statement to ${personName()}'s bills for ${monthName(app.month())}.`);
+
+  function attach(file, kind) {
+    if (!file || !person()) return;
+    const before = attached;
+    clearAttachment();
+    const thumb = kind === "photo" ? URL.createObjectURL(file) : null;
+    attached = { kind, file, thumb };
+    const remove = el("button", { type: "button", className: "attach-remove", ariaLabel: `Remove ${file.name}`, textContent: "×" });
+    remove.addEventListener("click", () => { clearAttachment(true); $("question").focus(); });
+    const chip = el("div", { className: "attach-chip" },
+      thumb ? el("img", { src: thumb, alt: "" }) : icon("card", 16),
+      el("span", { className: "attach-name mono", textContent: file.name }), remove);
+    $("attach").replaceChildren(chip);
+    $("attach").hidden = false;
+    const box = $("question");
+    if (!box.value.trim() || box.value === (before && instruction(before.kind))) box.value = instruction(kind);
+    status("");
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+
+  function clearAttachment(revoke = false) {
+    const box = $("question");
+    if (attached && box.value === instruction(attached.kind)) box.value = "";
+    if (revoke && attached?.thumb) URL.revokeObjectURL(attached.thumb);
+    attached = null;
+    $("attach").replaceChildren();
+    $("attach").hidden = true;
+  }
+
+  function send() {
+    if (!attached) {
+      const text = $("question").value.trim();
+      if (mode === "thread" && changing() && changeBill(text)) return;
+      ask();
+      return;
+    }
+    const { kind, file, thumb } = attached;
+    const text = $("question").value.trim() || instruction(kind);
+    attached = null;
+    $("attach").replaceChildren();
+    $("attach").hidden = true;
+    $("question").value = "";
+    if (kind === "photo") scanPhoto(file, text, thumb);
+    else importStatement(file, text);
+  }
+
+  // Wiring ---------------------------------------------------------------------------------------------------------
+
+  const pickPhoto = () => $("chat-photo").click();
+  function pickStatement() { $("chat-statement").click(); }
+  const menu = $("add-menu");
+  const closeMenu = () => { menu.hidden = true; $("chat-add").setAttribute("aria-expanded", "false"); };
+  $("chat-add").addEventListener("click", () => {
+    const open = menu.hidden;
+    menu.hidden = !open;
+    $("chat-add").setAttribute("aria-expanded", String(open));
+    if (open) menu.querySelector("button").focus();
+  });
+  $("add-bill").addEventListener("click", () => { closeMenu(); pickPhoto(); });
+  $("add-statement").addEventListener("click", () => { closeMenu(); pickStatement(); });
+  document.addEventListener("click", (event) => { if (!menu.hidden && !event.target.closest("#add-menu, #chat-add")) closeMenu(); });
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.preventDefault(); closeMenu(); $("chat-add").focus(); }  // the menu only, not NDC Assist
+  });
+  $("assist-sheet").addEventListener("toggle", (event) => {
+    if (event.newState === "open" && !touch()) $("question").focus({ preventScroll: true });
+    if (event.newState === "closed") closeMenu();
+  });
   $("chat-photo").addEventListener("change", () => {
     const file = $("chat-photo").files[0];
     $("chat-photo").value = "";
-    scanPhoto(file);
+    attach(file, "photo");
   });
-
-  $("ask-form").addEventListener("submit", (event) => { event.preventDefault(); ask(); });
+  $("chat-statement").addEventListener("change", () => {
+    const file = $("chat-statement").files[0];
+    $("chat-statement").value = "";
+    attach(file, "card");
+  });
+  $("quick-scan").addEventListener("click", pickPhoto);
+  $("quick-statement").addEventListener("click", pickStatement);
+  $("quick-helpers").addEventListener("click", showHelpers);
+  $("helpers-pill").addEventListener("click", () => (mode === "helpers" ? goHome() : showHelpers()));
+  $("assist-back").addEventListener("click", goHome);
+  $("ask-form").addEventListener("submit", (event) => { event.preventDefault(); send(); });
   $("question").addEventListener("input", () => $("f-question").classList.remove("invalid"));
-  $("chat-new").addEventListener("click", newChat);
 
-  panel.addEventListener("toggle", (event) => {
-    const open = event.newState === "open";
-    launcher.classList.toggle("open", open);
-    launcher.setAttribute("aria-label", open ? "Close the chat" : "Ask about spending");
-    if (open) {
-      refreshList();
-      (touch() ? panel : $("question")).focus({ preventScroll: true });
-      scrollThread(thread.scrollHeight, false);
-    } else if (panel.contains(document.activeElement) || document.activeElement === document.body) {
-      launcher.focus({ preventScroll: true });
-    }
+  // "Ask about this month" on Reconciliation asks here.
+  document.addEventListener("askreconciliation", (event) => {
+    app.show("assist");
+    if (mode !== "thread") startThread("Ask about spending");
+    ask(`Summarize reconciliation for ${monthName(event.detail)}.`);
   });
-  // Keep wheel scrolling inside the chat, not the page behind the popover.
-  panel.addEventListener("wheel", (event) => {
-    if (!panel.matches(":popover-open") || event.ctrlKey) return;  // Ctrl + wheel still zooms the page
-    const history = event.target.closest(".chat-history");
-    const scroller = history || thread;
-    const top = scroller.scrollTop;
-    const max = scroller.scrollHeight - scroller.clientHeight;
-    if (max <= 0) { event.preventDefault(); return; }
-    // Firefox reports wheel steps in lines (deltaMode 1) or pages (2), not pixels.
-    const step = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? scroller.clientHeight : 1;
-    const next = Math.min(max, Math.max(0, top + event.deltaY * step));
-    if (next !== top) scroller.scrollTop = next;
-    event.preventDefault();
-  }, { passive: false });
-  document.addEventListener("askreconciliation", event => {
-    panel.showPopover();
-    if ($("question").disabled) return;
-    const month = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
-      .format(new Date(`${event.detail}-01T00:00:00Z`));
-    $("question").value = `Summarize reconciliation for ${month}.`;
-    ask();
+  document.addEventListener("billsaved", (event) => {
+    if (event.detail.from === "assist") return;
+    if (pendingDraft && pendingDraft.person_id === event.detail.person_id) pendingDraft = null;  // saved on Receipts
+    refreshHome();
   });
-  panel.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { event.preventDefault(); panel.hidePopover(); }
-  });
-
+  document.addEventListener("tabshown", (event) => { if (event.detail === "assist" && mode === "home") refreshHome(); });
   document.addEventListener("personchange", () => {
-    newChat();
-    refreshList();
+    pendingDraft = null;
+    clearAttachment(true);  // a photo picked for one resident never goes to another
+    examples();
+    goHome();
   });
 
+  setMode("home");
   examples();
 })();

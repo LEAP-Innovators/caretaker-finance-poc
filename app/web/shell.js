@@ -1,4 +1,5 @@
-// The page shell: tabs, the person picker, the theme, and helpers every tab uses (window.app).
+// The page shell: tabs, the NDC Assist orb, the person picker, and helpers every tab uses (window.app).
+// A tab that is shown sends "tabshown" with its name; opening NDC Assist (the orb, on every page) sends "assist".
 // A tab listens for "personchange" on document to reload its data.
 // Moving between parts (one tab opens another at the right place):
 //   app.uploadFor({ person_id, line_date, amount_cents, description })   Receipts, ready to upload the bill for a card line
@@ -8,7 +9,7 @@
   const picker = document.getElementById("person");
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const mark = document.querySelector(".segmented .mark");
-  const root = document.documentElement;
+  const sheet = document.getElementById("assist-sheet");
   let people = [];
 
   // No sign-in in the PoC: the API is called as the picked person's caretaker (see app/access.py).
@@ -44,7 +45,16 @@
       node.append(...children);
       return node;
     },
-    show: (name) => select(document.getElementById(`tab-${name}`)),
+    // "assist" opens NDC Assist over the page; a tab's name shows that tab (and puts NDC Assist away).
+    show: (name) => {
+      if (name === "assist") { if (!sheet.matches(":popover-open")) sheet.showPopover(); return; }
+      if (sheet.matches(":popover-open")) sheet.hidePopover();
+      select(document.getElementById(`tab-${name}`));
+    },
+    shown: (name) => (name === "assist" ? sheet.matches(":popover-open") : !document.getElementById(`panel-${name}`).hidden),
+    // The month every part looks at: the one picked on Receipts (November 2026 in the demo data).
+    month: () => document.getElementById("month")?.value || "2026-11",
+    caretaker: () => people.find((p) => p.id === picker.value) ?? null,
     uploadFor: (line) => openReceipts(line.person_id, "uploadfor", line),
     showBill: (bill) => openReceipts(bill.person_id, "showbill", bill),
     // A bill read in the chat: Receipts shows it at the check step, where a person checks and saves it.
@@ -85,7 +95,20 @@
       document.getElementById(other.getAttribute("aria-controls")).hidden = !selected;
     });
     placeMark(true);
+    document.dispatchEvent(new CustomEvent("tabshown", { detail: tab.id.replace(/^tab-/, "") }));
   }
+
+  // NDC Assist: the orb opens it over the page (the page stays usable beside it); the close button, Esc or the orb
+  // again put it away, and the chat keeps its place for next time.
+  sheet.addEventListener("toggle", (event) => {
+    if (event.newState === "open") document.dispatchEvent(new CustomEvent("tabshown", { detail: "assist" }));
+  });
+  sheet.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented && sheet.matches(":popover-open")) {
+      sheet.hidePopover();
+      document.getElementById("assist-orb").focus();
+    }
+  });
 
   tabs.forEach((tab, n) => {
     tab.addEventListener("click", () => select(tab));

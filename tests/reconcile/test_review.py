@@ -25,6 +25,23 @@ def test_review_records_decision_without_inventing_receipt(client):
     ambiguous = next(f for f in data["flags"] if f["kind"] == "choose_match")
     assert client.post(f"/reconcile/flags/{ambiguous['id']}/resolve").status_code == 409
 
+def test_the_workspace_says_how_much_card_money_a_bill_backs(client):
+    url = "/reconcile/workspace?person_id=p_a&month=2026-11"
+    empty = client.get(url).json()
+    assert (empty["card_cents"], empty["matched_cents"]) == (0, 0)  # no statement yet: nothing on the card
+    statement = db.ROOT / "seed/statements/p_a_2026-11.csv"
+    client.post("/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},
+                files={"file": (statement.name, statement.read_bytes(), "text/csv")})
+    data = client.get(url).json()
+    with db.session() as conn:
+        lines = conn.execute("""select abs(amount_cents) as cents, exists (select 1 from matches m
+                                where m.card_line_id = l.id) as matched from card_lines l
+                                where person_id = 'p_a' and line_date like '2026-11-%'""").fetchall()
+    assert data["card_cents"] == sum(l["cents"] for l in lines) == 45584
+    assert data["matched_cents"] == sum(l["cents"] for l in lines if l["matched"])
+    assert 0 < data["matched_cents"] < data["card_cents"]
+
+
 def test_receipt_added_after_manual_closure_can_still_match(client):
     from tests.test_flows import waiting_line, save_demo_bill
 

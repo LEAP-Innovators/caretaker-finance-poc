@@ -74,7 +74,7 @@ def _flags(person_id: str | None, people) -> list[dict]:
 
 
 def build() -> MCPServer:
-    server = MCPServer(name="caretaker-finance", title="Caretaker Finance", instructions=INSTRUCTIONS)
+    server = MCPServer(name="caretaker-finance", title="NDC Assist", instructions=INSTRUCTIONS)
 
     @server.tool(structured_output=True, description="Read a photo of a bill into a draft for a staff member to check. Does not save the bill.")
     async def scan_bill(person_id: str, photo_base64: str, ctx: Context) -> dict[str, Any]:

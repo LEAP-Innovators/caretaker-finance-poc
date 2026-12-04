@@ -273,6 +273,7 @@
       const sameMonth = $("month").value === saved.bill_date.slice(0, 7);
       $("month").value = saved.bill_date.slice(0, 7);
       loadBills(saved.id, false, sameMonth);  // same month: the list stays, the new bill slides in, the totals count up
+      document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: person(), from: "receipts" } }));
     } catch (error) {
       if (FIELD[error.reason]) fieldMessage(FIELD[error.reason], say(error), true);
       else status($("draft-error"), say(error), "error");
@@ -392,6 +393,13 @@
     const { bill_id: billId, bill_date: billDate } = event.detail;
     $("month").value = billDate ? billDate.slice(0, 7) : "";
     loadBills(billId, true);
+  });
+
+  // A bill saved from the Assist chat: the list and totals here catch up when it is in the month on screen.
+  document.addEventListener("billsaved", (event) => {
+    const saved = event.detail;
+    if (saved.from === "receipts" || saved.person_id !== person()) return;
+    if ($("month").value === saved.bill_date.slice(0, 7)) loadBills(saved.id, false, true);
   });
 
   $("bills-retry").addEventListener("click", () => loadBills());

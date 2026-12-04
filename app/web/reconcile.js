@@ -138,5 +138,9 @@
   function reset(){file.value="";message.textContent="";load();}
   month.onchange=reset;
   document.addEventListener("personchange",reset);
+  // The Assist chat imports statements too: it says the same words when one is refused, and this tab catches up.
+  app.statementMessage = error => importErrors[error.reason] || "We could not import this statement. Check the file and try again.";
+  document.addEventListener("statementimported",event=>{ if(event.detail.person_id===person()) { month.value=event.detail.month; load(); } });
+  document.addEventListener("billsaved",()=>{ if(app.shown("reconcile")) load(); });
   document.querySelector("#tab-reconcile").addEventListener("click",load);
 })();

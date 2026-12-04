@@ -1,6 +1,10 @@
-# Caretaker Finance PoC
+# NDC Assist (Caretaker Finance PoC)
 
-A finance bot over the bills caretakers upload for the people they look after. Three parts in one app:
+A finance bot over the bills caretakers upload for the people they look after. On the page it is NDC Assist: an orb on
+every page opens the Business Office Helper's chat, and each scan, statement or question comes back as a card to
+approve. Typed words change a bill card before it is saved ("change the total to $52.73", `app/web/changes.js`), and a
+saved card says who saved it and when.
+Three parts in one app:
 
 | Part | Owner | Code | Page |
 | --- | --- | --- | --- |
@@ -12,7 +16,7 @@ The spec (what each part builds, the shared contract, rubrics and evals) is the 
 
 Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
 unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
-workflow, the Ask chat (a floating button on every tab) with the bills behind each answer, and evals E9 to E12 and E14. What is left for each part (for the
+workflow, the NDC Assist chat (the orb on every page) with the bills behind each answer, and evals E9 to E12 and E14. What is left for each part (for the
 Summarizer: the fund rules with PageIndex, and GraphRAG) is listed at the top of its `routes.py`.
 
 Every chat answer is also an [A2UI](https://a2ui.org/specification/v1.0-a2ui/) v1.0 surface (`app/summarizer/a2ui.py`):
@@ -121,5 +125,5 @@ Add your eval cases to `CHECKS` in `evals/run.py`; every Must has to pass before
 
 ## The page
 
-One HTML page in the Green design system, light and dark. Use the classes listed at the top of `app/web/app.css`
+One HTML page in the NDC Assist look (navy and indigo), light and dark. Use the classes listed at the top of `app/web/app.css`
 so all three tabs look like one product.
