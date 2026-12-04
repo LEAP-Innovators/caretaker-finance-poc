@@ -256,7 +256,8 @@
     }));
     busy($("save-button"), true, "Saving…");
     try {
-      const saved = await api(`/receipts/${draft.draft_id}/save`, {
+      const draftId = draft.draft_id;
+      const saved = await api(`/receipts/${draftId}/save`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ shop: $("d-shop").value, bill_date: $("d-date").value, total_cents: total, tax_cents: tax, items }),
       });
@@ -273,7 +274,7 @@
       const sameMonth = $("month").value === saved.bill_date.slice(0, 7);
       $("month").value = saved.bill_date.slice(0, 7);
       loadBills(saved.id, false, sameMonth);  // same month: the list stays, the new bill slides in, the totals count up
-      document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: person(), from: "receipts" } }));
+      document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: person(), draft_id: draftId, from: "receipts" } }));
     } catch (error) {
       if (FIELD[error.reason]) fieldMessage(FIELD[error.reason], say(error), true);
       else status($("draft-error"), say(error), "error");

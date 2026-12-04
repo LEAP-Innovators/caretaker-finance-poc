@@ -42,6 +42,47 @@ def test_the_workspace_says_how_much_card_money_a_bill_backs(client):
     assert 0 < data["matched_cents"] < data["card_cents"]
 
 
+def test_a_refund_is_not_money_paid_by_card(client):
+    url = "/reconcile/workspace?person_id=p_a&month=2026-11"
+    statement = (db.ROOT / "seed/statements/p_a_2026-11.csv").read_text(encoding="utf-8").rstrip("\n")
+    with_refund = statement + "\n2026-11-25,KROGER #0417 REFUND,20.00\n"
+    imported = client.post("/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},
+                           files={"file": ("p_a_2026-11.csv", with_refund.encode(), "text/csv")})
+    assert imported.status_code == 200
+    data = client.get(url).json()
+    assert data["card_cents"] == 45584  # the $20 coming back is not money out
+    assert data["card_cents"] - data["matched_cents"] >= 0
+
+
+def test_the_fund_rules_are_read_once_not_on_every_workspace_call(client, monkeypatch):
+    from app.reconcile import routes
+
+    url = "/reconcile/workspace?person_id=p_a&month=2026-11"
+    first = client.get(url).json()["rules"]
+    reads = []
+    real = routes.Path.read_bytes
+    monkeypatch.setattr(routes.Path, "read_bytes", lambda self: reads.append(self.name) or real(self))
+    for _ in range(3):
+        assert client.get(url).json()["rules"] == first
+    assert "fund_rules.pdf" not in reads
+
+
+def test_the_tables_read_on_every_page_have_indexes(client):
+    with db.session() as conn:
+        found = {row["name"] for row in conn.execute("select name from sqlite_master where type = 'index'")}
+    assert {"flags_card_line", "flags_bill", "matches_bill", "card_lines_person_date", "chats_conversation",
+            "conversations_caller_person"} <= found
+
+
+def test_the_chat_matches_a_card_payment_in_the_same_days_as_the_server():
+    import re
+    from app.reconcile import matching
+
+    chat = (db.ROOT / "app/web/chat.js").read_text(encoding="utf-8")
+    days = re.search(r"const MATCH_DAYS = (\d+);", chat)
+    assert days and int(days.group(1)) == matching.MATCH_DAYS
+
+
 def test_receipt_added_after_manual_closure_can_still_match(client):
     from tests.test_flows import waiting_line, save_demo_bill
 

@@ -110,6 +110,25 @@
     }
   });
 
+  // On a phone the orb steps aside while the page scrolls down, so it never sits on an amount, and comes back as soon
+  // as the page scrolls up or reaches the end (where the page leaves room for it).
+  const orb = document.getElementById("assist-orb");
+  const phone = matchMedia("(max-width: 600px)");
+  let lastY = scrollY;
+  let queued = false;
+  addEventListener("scroll", () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const y = scrollY;
+      const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 8;
+      if (!phone.matches || y < 120 || atEnd || y < lastY - 6) orb.classList.remove("tucked");
+      else if (y > lastY + 6) orb.classList.add("tucked");
+      lastY = y;
+    });
+  }, { passive: true });
+
   tabs.forEach((tab, n) => {
     tab.addEventListener("click", () => select(tab));
     tab.addEventListener("keydown", (event) => {

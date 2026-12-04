@@ -122,3 +122,11 @@ create table if not exists flag_reviews (
   reviewer text not null,
   reviewed_at text not null
 );
+
+-- Looked up on every page load: the workspace, free bills, open flags and recent chats.
+create index if not exists flags_card_line on flags(card_line_id);
+create index if not exists flags_bill on flags(bill_id);
+create index if not exists matches_bill on matches(bill_id);
+create index if not exists card_lines_person_date on card_lines(person_id, line_date);
+create index if not exists chats_conversation on chats(conversation_id, created_at);
+create index if not exists conversations_caller_person on conversations(caller_id, person_id, updated_at);

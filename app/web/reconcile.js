@@ -102,8 +102,9 @@
   async function load() {
     const id = ++version;
     stats.replaceChildren(); evidence.replaceChildren(); count.textContent="";
+    if (!person()) { queue.replaceChildren(); return; }
+    if (!month.value) { queue.replaceChildren(node("p","secondary","Choose the statement month to see its payments.")); return; }
     queue.replaceChildren(node("p","secondary","Loading statement…"));
-    if (!person() || !month.value) return;
     try {
       const data = await api("/reconcile/workspace?"+new URLSearchParams({person_id:person(),month:month.value}));
       if (id !== version) return;
@@ -120,7 +121,7 @@
       const links=node("details","recon-resource",node("summary","","Linked payments"));
       links.append(node("p","secondary",data.graph==="available"?data.links.length+(data.links.length===1?" card payment linked to a bill":" card payments linked to bills"):
         "Linked payments are unavailable right now."));
-      for(const link of data.links) links.append(billLink({...link,person_id:person()},link.shop+" · "+money(link.amount_cents)+" · "+link.date));
+      for(const link of data.links) links.append(billLink({...link,person_id:person()},link.shop+" · "+paid(link.amount_cents)+" · "+day(link.date)));
       evidence.replaceChildren(node("h2","title","Evidence"),rules,links);
     } catch { if(id===version) queue.replaceChildren(node("p","","Could not load this statement."),el("button",{className:"btn outline sm",onclick:load},"Try again")); }
   }
@@ -135,12 +136,15 @@
     } catch(error){if(selected===person()) { message.className="status error"; message.textContent=importErrors[error.reason] || "We could not import this statement. Check the file and try again."; }}
     finally {submit.disabled=false;}
   };
-  function reset(){file.value="";message.textContent="";load();}
+  // Loaded when the tab is on screen (by a click, the arrow keys or another part sending the person here), so a
+  // hidden tab never shows old figures and costs nothing while it is away.
+  const shown = () => app.shown("reconcile");
+  function reset(){file.value="";message.textContent="";if(shown()) load();}
   month.onchange=reset;
   document.addEventListener("personchange",reset);
   // The Assist chat imports statements too: it says the same words when one is refused, and this tab catches up.
   app.statementMessage = error => importErrors[error.reason] || "We could not import this statement. Check the file and try again.";
-  document.addEventListener("statementimported",event=>{ if(event.detail.person_id===person()) { month.value=event.detail.month; load(); } });
-  document.addEventListener("billsaved",()=>{ if(app.shown("reconcile")) load(); });
-  document.querySelector("#tab-reconcile").addEventListener("click",load);
+  document.addEventListener("statementimported",event=>{ if(event.detail.person_id===person()) { month.value=event.detail.month; if(shown()) load(); } });
+  document.addEventListener("billsaved",()=>{ if(shown()) load(); });
+  document.addEventListener("tabshown",event=>{ if(event.detail==="reconcile") load(); });
 })();
