@@ -8,10 +8,12 @@ from .reading import LocalImages
 
 
 @lru_cache(maxsize=1)
-def _container(url, client_id):
+def _container(url, client_id, connection_string):
     from azure.identity import ManagedIdentityCredential
     from azure.storage.blob import ContainerClient
 
+    if connection_string:
+        return ContainerClient.from_connection_string(connection_string, container_name=url.rstrip('/').rsplit('/', 1)[-1])
     return ContainerClient.from_container_url(url, credential=ManagedIdentityCredential(client_id=client_id))
 
 
@@ -47,5 +49,5 @@ class BlobImages:
 def images():
     url = os.environ.get("RECEIPT_CONTAINER_URL")
     if url:
-        return BlobImages(_container(url, os.environ.get("AZURE_CLIENT_ID")))
+        return BlobImages(_container(url, os.environ.get("AZURE_CLIENT_ID"), os.environ.get("RECEIPT_STORAGE_CONNECTION_STRING")))
     return LocalImages(db.photo_dir())
