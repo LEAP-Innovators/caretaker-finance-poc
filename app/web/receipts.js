@@ -33,6 +33,37 @@
   const monthName = (value) => (value ? monthFormat.format(new Date(`${value}-01T00:00:00Z`)) : "all months");
   const badge = (tone, text, title) => el("span", { className: `badge ${tone}`, textContent: text, ...(title ? { title } : {}) });
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // One smooth move between two layouts of the Receipts page (a view transition; the names are in app.css). Where
+  // there is no motion to show (reduced motion, no support, the tab not on screen) the change just happens.
+  let moving = null;
+  function morph(update) {
+    const shown = $("panel-receipts").checkVisibility?.() ?? !$("panel-receipts").hidden;
+    if (still() || !document.startViewTransition || document.hidden || !shown) { update(); return Promise.resolve(); }
+    moving?.skipTransition();  // a move still running ends at once; the new one starts from where things are now
+    document.documentElement.classList.add("receipts-moving");
+    const transition = document.startViewTransition(update);
+    moving = transition;
+    return transition.finished.catch(() => {}).finally(() => {
+      if (moving === transition) { moving = null; document.documentElement.classList.remove("receipts-moving"); }
+    });
+  }
+  // A figure that changes counts to its new value instead of jumping (the month total after a save).
+  function countTo(node, value, format) {
+    const from = Number(node.dataset.value);
+    node.dataset.value = String(value);
+    if (still() || !Number.isFinite(from) || from === value) {  // no earlier value (it was loading): just show it
+      node.textContent = format(value);
+      return;
+    }
+    const start = performance.now();
+    const step = (now) => {
+      if (node.dataset.value !== String(value)) return;  // a newer value took over
+      const t = Math.min(1, (now - start) / 700);
+      node.textContent = format(Math.round(from + (value - from) * (1 - (1 - t) ** 3)));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
   let categories = [];
   let draft = null;
   let photoUrl = null;
@@ -82,6 +113,8 @@
     form.append("photo", file);
     form.append("person_id", who);
     busy($("scan-button"), true, "Reading…");
+    drop.classList.add("reading");
+    drop.setAttribute("aria-busy", "true");
     status($("scan-status"), "Reading the bill. This can take a few seconds.");
     // Read for one resident: if the resident changed (or another read started) meanwhile, the answer is dropped,
     // so a bill is never shown, or saved, under someone else's name.
@@ -92,14 +125,20 @@
       draft = read;
       if (!categories.length) await loadCategories();
       if (!current()) { draft = null; return; }
+      reading(false);  // the sweep stops before the check step moves in
       status($("scan-status"), "");
       showDraft();
     } catch (error) {
       if (current()) status($("scan-status"), say(error), "error");
     } finally {
-      if (ticket === reads) busy($("scan-button"), false, "Read bill");
+      if (ticket === reads) { busy($("scan-button"), false, "Read bill"); reading(false); }
     }
   });
+
+  function reading(on) {
+    drop.classList.toggle("reading", on);
+    if (!on) drop.removeAttribute("aria-busy");
+  }
 
   // Step 2: check the draft.
   function fieldMessage(name, text, invalid) {
@@ -116,14 +155,23 @@
     document.querySelectorAll("#d-items select").forEach((s) => s.classList.remove("invalid"));
   }
 
+  // The check step moves in as one motion: Step 1 and the bill list glide away, the check card rises into view.
   function showDraft() {
+    morph(fillDraft);
+  }
+
+  function fillDraft() {
+    if (!draft) return;  // the resident changed in the frame before the move began: nothing to show
     const form = $("draft");
+    const wasHidden = form.hidden;
     form.hidden = false;
     form.classList.remove("enter", "leave");
+    if (wasHidden && !moving && !still()) {  // no view transition here: the card's own rise
+      void form.offsetWidth;
+      form.classList.add("enter");
+    }
     $("d-photo").src = photoUrl ?? "";
     $("scan-button").classList.replace("primary", "outline");
-    void form.offsetWidth;
-    form.classList.add("enter");
     clearErrors();
     $("d-shop").value = draft.shop ?? "";
     $("d-date").value = draft.bill_date ?? "";
@@ -150,26 +198,26 @@
         cell("num lead-figure", "Amount", money(item.total_cents)),
         cell("block", "Category", el("div", { className: "category-cell" }, select, how)));
     }));
-    form.scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
+    if (!CSS.supports("animation-delay: calc(sibling-index() * 0.1s)")) {
+      [...$("d-items").children].forEach((row, n) => row.style.setProperty("--sibling-index", n + 1));
+    }
+    // Inside a view transition the page is put in place at once and the transition animates the way there.
+    form.scrollIntoView({ behavior: moving || still() ? "instant" : "smooth", block: "start" });
     $("draft-title").focus({ preventScroll: true });
   }
 
-  // The check step leaves the way it came in, then hands the one primary action back to Step 1.
+  // The check step folds away and the page goes back to Step 1 in one motion, handing the one primary action back.
   function closeDraft() {
     const form = $("draft");
     draft = null;
     $("scan-button").classList.replace("outline", "primary");
     if (form.hidden) return;
-    const done = () => {
-      if (!form.classList.contains("leave") && !still()) return;
+    const below = $("scan-form").getBoundingClientRect().top < 0;  // Step 1 is above the screen: bring it back
+    morph(() => {
       form.hidden = true;
-      form.classList.remove("leave");
-    };
-    if (still()) { done(); return; }
-    form.classList.remove("enter");
-    form.classList.add("leave");
-    form.addEventListener("animationend", (event) => { if (event.target === form) done(); }, { once: true });
-    setTimeout(done, 400);  // a missed animationend (hidden tab, throttled frame) must not leave the card on screen
+      form.classList.remove("enter", "leave");
+      if (below) $("scan-form").scrollIntoView({ behavior: moving ? "instant" : still() ? "auto" : "smooth", block: "start" });
+    });
   }
 
   function cell(className, label, ...children) {
@@ -222,9 +270,9 @@
       status($("scan-status"), saved.flags.length ? saved.flags[0].detail : text, saved.flags.length ? "flagged" : "saved");
       if (forLine && matched.some((m) => !forLine.card_line_id || m.card_line_id === forLine.card_line_id)) showForLine(null);
       $("photo").focus({ preventScroll: true });
-      $("scan-form").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "nearest" });
+      const sameMonth = $("month").value === saved.bill_date.slice(0, 7);
       $("month").value = saved.bill_date.slice(0, 7);
-      loadBills(saved.id);
+      loadBills(saved.id, false, sameMonth);  // same month: the list stays, the new bill slides in, the totals count up
     } catch (error) {
       if (FIELD[error.reason]) fieldMessage(FIELD[error.reason], say(error), true);
       else status($("draft-error"), say(error), "error");
@@ -251,18 +299,26 @@
     })));
   }
 
-  async function loadBills(savedId = null, reveal = false) {
+  // quiet: a reload after a save in the month on screen keeps what is shown until the new list arrives (no loading
+  // bars flashing), then the totals count up to their new values.
+  async function loadBills(savedId = null, reveal = false, quiet = false) {
     if (!person()) return;
-    $("month-total").replaceChildren(el("span", { className: "skeleton big" }));
-    $("month-count").replaceChildren(el("span", { className: "skeleton small" }));
-    $("month-flags").replaceChildren(el("span", { className: "skeleton small" }));
+    const figures = ["month-total", "month-count", "month-flags"];
+    if (!quiet) {
+      figures.forEach((id) => { delete $(id).dataset.value; });
+      $("month-total").replaceChildren(el("span", { className: "skeleton big" }));
+      $("month-count").replaceChildren(el("span", { className: "skeleton small" }));
+      $("month-flags").replaceChildren(el("span", { className: "skeleton small" }));
+    }
     const ticket = ++loading;
     const month = $("month").value;
     $("bills-title").textContent = "Bills";
-    $("bills-caption").textContent = `${personName()}, ${monthName(month)}`;
-    $("bills").replaceChildren(...skeletonRows());
     $("bills").setAttribute("aria-busy", "true");
-    showBillsState("loading");
+    if (!quiet) {
+      $("bills-caption").textContent = `${personName()}, ${monthName(month)}`;
+      $("bills").replaceChildren(...skeletonRows());
+      showBillsState("loading");
+    }
     let bills;
     try {
       bills = await api(`/bills?person_id=${encodeURIComponent(person())}${month ? `&month=${month}` : ""}`);
@@ -270,7 +326,7 @@
       if (ticket === loading) {
         showBillsState("failed");
         $("bills").removeAttribute("aria-busy");
-        ["month-total", "month-count", "month-flags"].forEach((id) => { $(id).textContent = "–"; });
+        figures.forEach((id) => { delete $(id).dataset.value; $(id).textContent = "–"; });
       }
       return;
     }
@@ -278,10 +334,10 @@
     $("bills").removeAttribute("aria-busy");
     const flagged = bills.filter((b) => b.open_flags.length).length;
     $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${bills.length} ${bills.length === 1 ? "bill" : "bills"}`;
-    $("month-total").textContent = money(bills.reduce((sum, b) => sum + b.total_cents, 0));
+    countTo($("month-total"), bills.reduce((sum, b) => sum + b.total_cents, 0), money);
     $("month-caption").textContent = `${personName()}, ${monthName(month)}`;
-    $("month-count").textContent = String(bills.length);
-    $("month-flags").textContent = String(flagged);
+    countTo($("month-count"), bills.length, String);
+    countTo($("month-flags"), flagged, String);
     $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. Upload a bill to start.`;
     showBillsState(bills.length ? "rows" : "empty");
     $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "", id: `bill-${bill.id}` },
@@ -318,6 +374,7 @@
     const { draft: read, file } = event.detail;
     reads++;  // this draft is newer than any read still running on this tab
     busy($("scan-button"), false, "Read bill");
+    reading(false);
     const files = new DataTransfer();
     files.items.add(file);
     $("photo").files = files.files;
@@ -327,7 +384,6 @@
     draft = read;
     if (!categories.length) await loadCategories();
     showDraft();
-    $("draft").scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
   });
 
   // Sent here to see one bill (from an answer or a flag): its month, its row picked out.
@@ -343,6 +399,7 @@
     const wasReading = $("scan-button").disabled;
     reads++;  // a read still running belongs to the resident before
     busy($("scan-button"), false, "Read bill");
+    reading(false);
     const wasChecking = draft !== null || wasReading;
     closeDraft();
     showForLine(null);

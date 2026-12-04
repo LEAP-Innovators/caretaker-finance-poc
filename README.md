@@ -15,6 +15,10 @@ unusual-amount check. The Summarizer's chat works end to end: the spending look-
 workflow, the Ask chat (a floating button on every tab) with the bills behind each answer, and evals E9 to E12 and E14. What is left for each part (for the
 Summarizer: the fund rules with PageIndex, and GraphRAG) is listed at the top of its `routes.py`.
 
+Every chat answer is also an [A2UI](https://a2ui.org/specification/v1.0-a2ui/) v1.0 surface (`app/summarizer/a2ui.py`):
+the answer, the steps and the bills as basic-catalog components plus their data, never HTML. The page draws it with
+`app/web/a2ui.js`, and an MCP client gets the same surface from the `ask` tool. The seed uses made-up names only.
+
 ## Run it
 
 Python 3.12 or newer, and Docker Desktop.
@@ -48,7 +52,29 @@ real bill's text never goes into the repo.
 Set the real models in `.env`: `UPSTREAM_MODEL` for answers and `UPSTREAM_EMBED_MODEL` for GraphRAG vectors (LiteLLM
 naming, for example `azure/<deployment>`), `UPSTREAM_API_KEY` and, for Azure, `UPSTREAM_API_BASE` (and
 `UPSTREAM_API_VERSION` if needed), then `docker compose up -d litellm`. Until then model calls fail in about two seconds
-and the work goes to a person. Moving to a shared Temporal, LiteLLM and Langfuse is a change to `.env` only.
+and the work goes to a person. Moving to a shared Temporal, LiteLLM and Langfuse is a change to `.env` only. With no
+`LITELLM_URL` set, the app calls Azure OpenAI itself with the same `UPSTREAM_*` settings (untraced): that is how
+the hosted app runs.
+
+To host the app (one container, built with the tests run first), see `docs/HOSTING.md`.
+
+### A shared Temporal server
+
+To use a Temporal server that is not this machine's own, change only the Temporal lines in `.env`
+(`.env.example` lists them; the top of `app/temporal.py` says what each does), restart the app, then check:
+
+```powershell
+.venv\Scripts\python -m scripts.temporal_check
+```
+
+It checks the settings, connects, finds the namespace, sends a test workflow there and back (and times it), shows
+whether the app's worker is connected, and whether the Nexus endpoint is there. It never prints a key.
+
+Each laptop has its own database, so on a shared namespace each laptop's work must run on its own worker. The app
+keeps them apart by itself: its task queues, workflow ids and Nexus endpoint all start with `TEMPORAL_QUEUE_PREFIX`
+(set a readable one, such as `pushkar-`; unset, a made-up `dev-` name is used). If the server's owner makes the Nexus
+endpoints, set `TEMPORAL_MAKE_ENDPOINTS=0` and give them the name and task queue the check prints. To go back to the
+local server, set `TEMPORAL_ADDRESS=localhost:7233` again.
 
 How a part runs on Temporal: `app/receipts/workflows.py` (the workflow, nothing imported from the app),
 `app/receipts/steps.py` (the steps), `app/worker.py` (add your steps module to `PARTS`), and `temporal.run(...)` in the

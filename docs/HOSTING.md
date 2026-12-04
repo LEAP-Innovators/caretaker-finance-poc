@@ -1,0 +1,66 @@
+# Hosting the PoC
+
+One container (`Dockerfile`): the page, the API and the Temporal worker in one process on port 8080. The build runs the
+tests and offline evals first; a failing test stops the build.
+
+## What the host must give it
+
+| Need | Value |
+| --- | --- |
+| Port | 8080 |
+| Health | liveness `GET /health/live`, readiness `GET /health/ready` (the database opens and Temporal answers) |
+| User and disk | Runs as user 1654. The root disk can be read-only; it writes only under `/tmp` (an empty, writable volume) |
+| Replicas | **1**. The database is a file in the pod: a second replica would have different bills |
+| Data | Filled from `seed/` on every start. Bills saved during a demo are gone after a restart |
+| Path | Works at `/` or under a gateway path (for example `/qa/caretaker/`); links on the page are relative. Share the address with the final `/` |
+
+## Settings (environment variables)
+
+Plain settings:
+
+| Setting | Value |
+| --- | --- |
+| `TEMPORAL_ADDRESS` | the Temporal frontend's host and port, as the pod reaches it (no `https://`) |
+| `TEMPORAL_NAMESPACE` | `client_primitive_workflows` |
+| `TEMPORAL_TLS_CA` | path to the Temporal server's CA certificate mounted in the pod, if its TLS uses a private CA (TLS then turns on by itself) |
+| `TEMPORAL_QUEUE_PREFIX` | `hosted-` (the image's default): queues `hosted-receipts`, `hosted-reconcile`, `hosted-summarizer`, `hosted-flows` |
+| `TEMPORAL_MAKE_ENDPOINTS` | leave empty: the app makes its Nexus endpoint `hosted-caretaker-receipts`. Set `0` if the server's owner makes it instead |
+| `UPSTREAM_API_BASE` | the Azure OpenAI resource, `https://<resource>.openai.azure.com` |
+| `UPSTREAM_MODEL` | `azure/<chat deployment>`: the model for answers and categories |
+| `UPSTREAM_EMBED_MODEL` | `azure/<embedding deployment>`, for GraphRAG search (optional) |
+| `UPSTREAM_API_VERSION` | optional; empty uses the version set in `app/llm.py` |
+| `AZURE_DI_ENDPOINT` | the bill reader (Azure Document Intelligence). Without it only the seed photos read |
+
+Secrets, from the host's secret store, never in a file or the image:
+
+| Secret | What |
+| --- | --- |
+| `UPSTREAM_API_KEY` | the Azure OpenAI key |
+| `AZURE_DI_KEY` | the bill reader's key |
+
+The app calls Azure OpenAI itself (no `LITELLM_URL`): no model gateway or tracing service is needed beside it, and
+model calls are not traced. `GET /health` shows `"model": "azure"` when these are set.
+
+Optional: `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` for the graph. Without them the graph is off; saving, matching and
+the chat still work (the graph step reports "off").
+
+## Check it after a deploy
+
+```
+python -m scripts.temporal_check        # inside the pod: settings, connection, a test workflow, the 4 workers
+```
+
+Then open the page, scan `seed/photos/demo_walmart_person_a.jpg`, save it, and ask "How much did Agnes Ellis spend on
+groceries in November 2026?". The runs show on the Temporal screen in namespace `client_primitive_workflows`, with ids
+starting `hosted-`.
+
+## Before people outside the team use it
+
+The PoC has no sign-in: the page says who is asking in the `X-Caller` header. Keep the address to the team, or put the
+host's sign-in in front of it, until real sign-in is added.
+
+## Tried locally
+
+The image was run with a read-only disk, only `/tmp` writable, user 1654, no Linux capabilities, behind a stand-in
+gateway serving it under `/qa/caretaker/`, against a Temporal namespace `client_primitive_workflows`: the check passed,
+and a scan, save, chat answer and statement import all ran through Temporal, with the model called straight on Azure.

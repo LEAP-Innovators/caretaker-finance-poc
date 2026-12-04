@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO_PHOTO = ROOT / "seed" / "photos" / "demo_walmart_person_a.jpg"
+# The straight-to-Azure model settings (app/llm.py): cleared too, or a test meant to run with no model would call Azure
+MODEL_DIRECT = ("UPSTREAM_MODEL", "UPSTREAM_EMBED_MODEL", "UPSTREAM_API_BASE", "UPSTREAM_API_KEY", "EMBED_MODEL")
 
 
 @pytest.fixture
@@ -19,7 +21,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))  # a developer's own .env never reaches the tests
     for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
-                 "TEMPORAL_ADDRESS", "NEO4J_URI"):
+                 *MODEL_DIRECT, "TEMPORAL_ADDRESS", "NEO4J_URI", "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA",
+                 "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY", "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS",
+                 "TEMPORAL_QUEUE_PREFIX"):
         monkeypatch.delenv(name, raising=False)
     from app.main import app
     with TestClient(app, headers={"X-Caller": "s_1"}) as test_client:  # an admin; tests/test_access.py covers roles

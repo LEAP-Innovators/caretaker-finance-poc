@@ -1,7 +1,7 @@
 """POST /chat: one question in a conversation, one guarded answer out (spec 4 and 5.3).
 
     {"conversation_id", "chat_id", "answer", "figures": [{"label", "cents"}], "bill_ids", "tools_used",
-     "bills": [...], "steps": [str]}
+     "bills": [...], "steps": [str], "a2ui": {A2UI v1.0 createSurface message, a2ui.py}}
 
 A conversation holds many turns. The page sends conversation_id with every question; omit it (or "New chat") to
 start a new one. The last HISTORY turns go to the model; figures from earlier answers in the same conversation are
@@ -24,7 +24,7 @@ from functools import partial
 from fastapi import HTTPException
 
 from .. import access, db
-from . import lookups, turn
+from . import a2ui, lookups, turn
 from .guards import dollars_in, off_topic, other_resident
 
 MAX_QUESTION = 500
@@ -74,13 +74,21 @@ def _bills(conn, bill_ids: list[str], caller: access.Caller) -> list[dict]:
 
 
 def names_other_resident(conn, question: str, person_id: str) -> bool:
-    """True when the question names any resident other than the one picked on the page (theirs or not). The picked
-    resident's own name is taken out first, so "Ann" is not found inside "Ann Lee"."""
+    """True when the question names any resident other than the one picked on the page (theirs or not), by full name
+    or by a first or last name ("Bernard", "Mrs. Hughes"). The picked resident's own name is taken out first, so "Ann"
+    is not found inside "Ann Lee", and a name part the picked resident shares does not count."""
     word = lambda name: rf"(?<!\w){re.escape(name)}(?!\w)"
     rows = conn.execute("select id, name from people").fetchall()
-    picked = next((r["name"] for r in rows if r["id"] == person_id), None)
+    picked = next((r["name"] or "" for r in rows if r["id"] == person_id), "")
     rest = re.sub(word(picked), " ", question, flags=re.I) if picked else question
-    return any(re.search(word(r["name"]), rest, re.I) for r in rows if r["id"] != person_id and r["name"])
+    own = {part.casefold() for part in picked.split()}
+    for row in rows:
+        if row["id"] == person_id or not row["name"]:
+            continue
+        parts = [row["name"]] + [p for p in row["name"].split() if len(p) >= 3 and p.casefold() not in own]
+        if any(re.search(word(part), rest, re.I) for part in parts):
+            return True
+    return False
 
 
 def _figure_labels(cents_list: list[int]) -> list[dict]:
@@ -92,7 +100,8 @@ def payload(conversation_id: str, chat_id: str, result: dict, bills: list[dict],
     return {"conversation_id": conversation_id, "chat_id": chat_id, "answer": result["answer"],
             "figures": _figure_labels(result["figures"]),
             "bill_ids": [b["bill_id"] for b in bills], "tools_used": result["tools_used"], "bills": bills,
-            "steps": steps or []}
+            "steps": steps or [],
+            "a2ui": a2ui.answer_surface(chat_id, result["answer"], bills, steps or [], result["figures"])}
 
 
 def _when(arguments: dict) -> str:
@@ -346,11 +355,13 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
                 figures = [int(c) for c in json.loads(turn_row["figures"] or "[]")]
             except (TypeError, ValueError):
                 figures = dollars_in(turn_row["answer"])
+            bills, steps = _bills(conn, ids, caller), json.loads(turn_row["steps"] or "[]")
             messages.append({
                 "chat_id": turn_row["id"], "question": turn_row["question"], "answer": turn_row["answer"],
                 "figures": _figure_labels(figures), "bill_ids": ids,
-                "bills": _bills(conn, ids, caller),
-                "steps": json.loads(turn_row["steps"] or "[]"),
+                "bills": bills,
+                "steps": steps,
+                "a2ui": a2ui.answer_surface(turn_row["id"], turn_row["answer"], bills, steps, figures),
                 "tools_used": json.loads(turn_row["tools_used"] or "[]"),
                 "created_at": turn_row["created_at"],
             })

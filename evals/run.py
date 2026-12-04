@@ -120,7 +120,7 @@ SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts"}
 
 def e13_repo_scan() -> tuple[bool, str]:
     """No key, no .env and no photo outside seed/photos in the repo (M8). Real names cannot be found by a scan:
-    the seed uses Resident A to J and Staff 1 to 3 only."""
+    the seed uses made-up names only (NAMES in seed/make_seed.py)."""
     problems = []
     if (ROOT / ".env").exists() and ".env" not in (ROOT / ".gitignore").read_text(encoding="utf-8").split():
         problems.append(".env is not git-ignored")

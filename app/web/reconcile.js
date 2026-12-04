@@ -79,9 +79,11 @@
         : flag.kind === "missing_receipt" ? "Close this exception without a receipt. The payment will remain unlinked."
         : "Confirm you checked this bill and close the flag.";
       resolve.onclick = async () => {
+        const selected = person();
         resolve.disabled = true;
         try {
           await api("/reconcile/flags/"+encodeURIComponent(flag.id)+"/resolve",{method:"POST"});
+          if (selected===person()) message.textContent="Flag closed.";
           if (row.isConnected) await load();
         } catch {
           feedback.textContent = "Could not resolve this flag. Refresh the queue and check the evidence.";

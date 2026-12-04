@@ -167,6 +167,29 @@ input, select, button { font: inherit; color: inherit; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
 .card.leave { animation: leave var(--normal) var(--ease-out) both; pointer-events: none; }
 @keyframes leave { to { opacity: 0; transform: translateY(8px); } }
+
+/* Receipts motion (app/web/receipts.js). A section scrolled to stops below the sticky top bar, not under it. */
+html { scroll-padding-top: 88px; }
+@media (max-width: 599px) { html { scroll-padding-top: var(--lg); } }  /* the top bar scrolls away there */
+/* Opening and closing the check step is one view transition: the cards named here glide to their new places,
+   the check card rises in or folds away. The names exist only while it runs (html.receipts-moving). */
+.receipts-moving #panel-receipts > .page-head { view-transition-name: receipts-head; }
+.receipts-moving #panel-receipts .grid.two { view-transition-name: receipts-step1; }
+.receipts-moving #draft { view-transition-name: receipts-draft; }
+.receipts-moving #panel-receipts [aria-labelledby="bills-title"] { view-transition-name: receipts-bills; }
+.receipts-moving::view-transition-group(*) { animation-duration: var(--slow); animation-timing-function: var(--smooth); }
+.receipts-moving::view-transition-old(receipts-draft) { animation: leave var(--normal) var(--ease-out) both; }
+.receipts-moving::view-transition-new(receipts-draft) { animation: enter var(--slow) var(--smooth) both; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+/* The items read from the bill come in one after another (at most 12 steps, so a long bill does not drag) */
+#d-items > tr { animation: row-in var(--normal) var(--ease-out) both; animation-delay: calc(min(var(--sibling-index, 1), 12) * 35ms + 80ms); }
+@supports (animation-delay: calc(sibling-index() * 0.1s)) {
+  #d-items > tr { animation-delay: calc(min(sibling-index(), 12) * 35ms + 80ms); }
+}
+@keyframes row-in { from { opacity: 0; translate: 0 6px; } }
+#scan-status > * { animation: enter var(--normal) var(--ease-out) both; }
 .draft-body { display: grid; gap: var(--xxl); grid-template-columns: minmax(0, 1fr); }
 .draft-photo {
   order: -1; margin: 0; display: grid; place-items: center; overflow: hidden;
@@ -232,7 +255,9 @@ input, select, button { font: inherit; color: inherit; }
 /* Inputs: static label above, a sunken well, one help or error line below */
 .fields { display: grid; gap: var(--lg); grid-template-columns: 1fr; }
 @media (min-width: 600px) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1024px) { .fields.four { grid-template-columns: 2fr 1fr 1fr 1fr; } }
+/* the date box needs about 150px for its day, month, year and calendar button; below that it ran into Total */
+@media (min-width: 1024px) { .fields.four { grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) minmax(0, 1fr) minmax(0, 1fr); } }
+.fields .control { min-width: 0; }
 .field { display: grid; gap: var(--sm); min-width: 0; align-content: start; }
 .field > .label { color: var(--text-primary); }
 .control {
@@ -280,10 +305,28 @@ select.control {
 .drop:focus-within { border-color: var(--border-focus); border-style: solid; }
 .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .drop-icon {
-  flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r-md);
+  position: relative; flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r-md);
   background: var(--surface); color: var(--text-primary); border: 1px solid var(--border);
+  transition: box-shadow var(--normal) var(--ease-out);
 }
-.drop-icon img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.drop-icon img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; animation: photo-in var(--slow) var(--smooth) both; }
+@keyframes photo-in { from { opacity: 0; scale: 0.7; } }
+/* Reading a bill: a light passes over the well and a scan line runs down the photo. With reduced motion only the
+   solid accent border stays, which still says it is busy. */
+.drop { overflow: hidden; }
+.drop::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; translate: -100% 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 16%, transparent), transparent);
+}
+.drop.reading { cursor: progress; border-style: solid; border-color: var(--border-focus); }
+.drop.reading::after { animation: sweep 1.6s var(--smooth) infinite; }
+@keyframes sweep { to { translate: 100% 0; } }
+.drop.reading .drop-icon { box-shadow: 0 0 0 4px var(--accent-surface); }
+.drop.reading .drop-icon::after {
+  content: ""; position: absolute; inset-inline: 2px; top: 2px; height: 2px; border-radius: 2px;
+  background: var(--primary); box-shadow: 0 0 6px var(--primary); animation: scan-line 1.1s ease-in-out infinite alternate;
+}
+@keyframes scan-line { to { translate: 0 40px; } }
 .drop-icon:has(img) { overflow: hidden; }
 .drop-text { display: grid; gap: var(--xxs); min-width: 0; }
 .drop-text .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -316,7 +359,7 @@ select.control {
 .table th:last-child, .table td:last-child { padding-right: var(--card-padding); }
 .table td { height: 52px; padding: var(--sm) var(--md); border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tbody tr:last-child td { border-bottom: 0; }
-.table tbody tr.new { animation: settle 1.6s var(--ease-out) both; }
+.table tbody tr.new { animation: settle 2.4s var(--ease-out) both; }
 @keyframes settle { from { background: var(--accent-surface); } to { background: transparent; } }
 .table .num { text-align: right; font-size: 15px; font-weight: 600; white-space: nowrap; }
 .table th.num { font-size: 11px; }
@@ -348,6 +391,7 @@ select.control {
   .table td.lead { grid-column: 1; grid-row: 1; display: block; text-align: left; font-weight: 600; padding-bottom: var(--xs); }
   .table td.lead-figure { grid-column: 2; grid-row: 1; display: block; font-size: 15px; font-weight: 600; }
   .table td.lead::before, .table td.lead-figure::before { display: none; }
+  .table td .badges { justify-content: flex-end; }
   .table td.block { display: grid; justify-content: stretch; gap: var(--xs); text-align: left; }
   .table select.control { width: 100%; }
   .table .category-cell { justify-content: flex-start; flex-wrap: wrap; gap: var(--sm); }
@@ -442,7 +486,7 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 .ask-examples .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; text-align: left; max-width: 100%; line-height: 1.35; }
 #chat-welcome { flex: none; }
 #chat-messages {
-  display: grid; gap: var(--md); flex: none; width: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--md); flex: none; width: 100%;
   align-content: start; justify-items: stretch;
 }
 #chat-messages:empty { display: none; }
@@ -451,11 +495,19 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
   align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: 18px 18px 4px 18px;
   background: var(--accent-surface); color: var(--text-accent); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere;
 }
-.msg-bot { display: flex; gap: var(--md); align-items: flex-start; flex-shrink: 0; }
+.msg-bot { display: flex; gap: var(--md); align-items: flex-start; flex-shrink: 0; min-width: 0; }
 .msg-body { flex: 1; min-width: 0; overflow: visible; }
 .answer-text { font-size: 15.5px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
 .answer-text.cant-see { color: var(--text-secondary); }
 .bill-list { list-style: none; margin: 0 0 var(--sm); padding: 0; }
+/* A2UI surfaces (app/web/a2ui.js): a list of rows looks like .bill-list */
+.a2ui-list { list-style: none; margin: 0 0 var(--sm); padding: 0; }
+.a2ui-list > li { display: flex; align-items: center; gap: var(--sm); padding-block: 2px; border-top: 1px solid var(--border); font-size: 13.5px; }
+.a2ui-list > li:first-child { border-top: 0; }
+.a2ui-row { display: flex; align-items: center; gap: var(--sm); flex: 1; min-width: 0; }
+.a2ui-caption { color: var(--text-secondary); }
+.a2ui-row > .a2ui-caption { white-space: nowrap; }
+.a2ui-list > li .figure, .a2ui-list > li .btn { flex: none; white-space: nowrap; }
 .bill-list li { display: flex; align-items: center; gap: var(--sm); padding-block: 2px; border-top: 1px solid var(--border); font-size: 13.5px; }
 .bill-list li:first-child { border-top: 0; }
 .bill-list .what { flex: 1; min-width: 0; }
@@ -473,7 +525,28 @@ main.page { padding-bottom: 96px; }  /* room under the last card, so the button 
 @media (max-width: 600px) {
   .chat-launcher { right: var(--lg); bottom: var(--lg); }
   .chat-panel { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
-  .chat-history { width: 112px; padding: var(--sm); }
+  /* a phone gives the thread the full width: past chats become one row of chips above it that scrolls sideways */
+  .chat-body { flex-direction: column; }
+  .chat-history {
+    width: auto; flex: none; border-right: 0; border-bottom: 1px solid var(--border);
+    padding: var(--sm) var(--lg); overflow: hidden; display: block;
+  }
+  .chat-history-label, #chat-list-empty { display: none; }
+  .chat-list {
+    display: flex; gap: var(--sm); overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: none; touch-action: pan-x;
+  }
+  .chat-list:empty { display: none; }
+  .chat-history:has(.chat-list:empty) { display: none; }
+  .chat-list-item {
+    flex: none; width: auto; max-width: 200px; display: block; white-space: nowrap; text-overflow: ellipsis;
+    border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 13px;
+  }
+  .chat-list-item.active { border-color: transparent; }
+  .chat-thread { padding: var(--md) var(--lg); }
+  .chat-input { padding: var(--sm) var(--lg) calc(var(--md) + env(safe-area-inset-bottom)); }
+  /* a bill row on a phone: date and shop on one line, cut short if long; amount and "See bill" never wrap */
+  .a2ui-list > li .a2ui-row > span:not(.a2ui-caption):not(.figure) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Ask: the orb and the thinking line while an answer is worked out, then the answer word by word */

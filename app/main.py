@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db, env, graph, llm, mcp_server, seed_loader, temporal, worker
@@ -62,7 +62,32 @@ def people():
 @app.get("/health")
 def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
-            "model_gateway": "on" if llm.on() else "off", "graph": "neo4j" if graph.on() else "off"}
+            "model": llm.route(), "graph": "neo4j" if graph.on() else "off"}
+
+
+@app.get("/health/live")
+def health_live():
+    """The process answers (a hosting platform restarts it when this fails)."""
+    return {"ok": True}
+
+
+@app.get("/health/ready")
+async def health_ready():
+    """Ready for people: the database opens and, when work runs on Temporal, the server is reachable."""
+    waiting = []
+    try:
+        with db.session() as conn:
+            conn.execute("select 1").fetchone()
+    except Exception:  # noqa: BLE001 (any failure means not ready)
+        waiting.append("database")
+    if temporal.on():
+        try:
+            await temporal.client()
+        except temporal.Refused:
+            waiting.append("workflows")
+    if waiting:
+        return JSONResponse({"ok": False, "waiting_for": waiting}, status_code=503)
+    return {"ok": True}
 
 
 @app.get("/")
