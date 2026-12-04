@@ -333,6 +333,26 @@ def _bill_with_an_unread_item(person_id="p_a"):
                         values ('i_unread', 'b_unread', 'Office visit', '1', null, 'medical')""")
 
 
+def test_a_bill_saved_as_a_copy_is_never_counted_twice(client):
+    ledger = lookups.Ledger(None)
+    before = ledger.spend_total("p_a", **NOV), ledger.spend_total("p_a", category="groceries", **NOV)
+    by_category_before = ledger.spend_by("category", "p_a", **NOV)["total_cents"]
+    with db.session() as conn:
+        original = conn.execute("""select * from bills where person_id = 'p_a' and status = 'saved'
+                                   and bill_date like '2026-11-%' order by bill_date limit 1""").fetchone()
+        conn.execute("""insert into bills (id, person_id, caretaker_id, shop, bill_date, total_cents, tax_cents,
+                        photo_path, status, duplicate_of, created_at) values ('b_copy', 'p_a', ?, ?, ?, ?, null,
+                        null, 'saved', ?, ?)""", (original["caretaker_id"], original["shop"], original["bill_date"],
+                                                  original["total_cents"], original["id"], db.now()))
+        conn.execute("""insert into bill_items (id, bill_id, description, quantity, total_cents, category)
+                        select 'c_' || id, 'b_copy', description, quantity, total_cents, category
+                        from bill_items where bill_id = ?""", (original["id"],))
+    after = ledger.spend_total("p_a", **NOV), ledger.spend_total("p_a", category="groceries", **NOV)
+    assert [f["total_cents"] for f in after] == [f["total_cents"] for f in before]
+    assert all(b["bill_id"] != "b_copy" for f in after for b in f["bills"])
+    assert ledger.spend_by("category", "p_a", **NOV)["total_cents"] == by_category_before
+
+
 def test_an_item_with_no_amount_never_becomes_a_zero_total(client):
     _bill_with_an_unread_item()
     ledger = lookups.Ledger(C1_PEOPLE)
