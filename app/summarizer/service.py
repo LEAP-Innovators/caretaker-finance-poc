@@ -24,8 +24,8 @@ from functools import partial
 from fastapi import HTTPException
 
 from .. import access, db
-from . import a2ui, lookups, turn
-from .guards import dollars_in, off_topic, other_resident
+from . import a2ui, lookups, turn, visual
+from .guards import CANT_SEE, NO_CHANGE, dollars_in, off_topic, other_resident
 
 MAX_QUESTION = 500
 HISTORY = 6  # earlier Q&A pairs sent with the new question
@@ -96,12 +96,46 @@ def _figure_labels(cents_list: list[int]) -> list[dict]:
 
 
 def payload(conversation_id: str, chat_id: str, result: dict, bills: list[dict],
-            steps: list[str] | None = None) -> dict:
+            steps: list[str] | None = None, summary: dict | None = None) -> dict:
     return {"conversation_id": conversation_id, "chat_id": chat_id, "answer": result["answer"],
             "figures": _figure_labels(result["figures"]),
             "bill_ids": [b["bill_id"] for b in bills], "tools_used": result["tools_used"], "bills": bills,
-            "steps": steps or [],
-            "a2ui": a2ui.answer_surface(chat_id, result["answer"], bills, steps or [], result["figures"])}
+            "steps": steps or [], "summary": summary,
+            "a2ui": a2ui.answer_surface(chat_id, result["answer"], bills, steps or [], result["figures"], summary)}
+
+
+FIXED = {CANT_SEE, NO_CHANGE, turn.NOT_ON}
+
+
+def _picture(result: dict, trace: list[dict], names: dict[str, str], person_id: str | None = None,
+             caller: access.Caller | None = None) -> dict | None:
+    """The picture beside an answer (visual.py), only for a real answer: a fixed line (can't see, not on, another
+    resident, off topic, no change) gets none, so a picture never stands beside a refusal."""
+    text = result["answer"]
+    if not result["tools_used"] or text in FIXED or text.startswith((CANT_SEE, "I can only answer about",
+                                                                     "I can only help with")):
+        return None
+    summary = visual.build(trace, names)
+    if summary and summary.get("flags") and person_id and caller and caller.sees(person_id):
+        # What waits for a look, as it stands now, with what the caller may do about it right in the chat.
+        month = summary["flags"][0]["month"] or None
+        with db.session() as conn:
+            rows = lookups.reconcile.list_flags(conn, person_id)
+        items, more = visual.tasks(rows, month, caller.may("reconcile:write"))
+        if items:
+            summary["flags"] = items
+            summary.pop("flags_more", None)
+            if more:
+                summary["flags_more"] = more
+    return summary
+
+
+def _saved_picture(row) -> dict | None:
+    try:
+        value = json.loads(row["visual"] or "null")
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _when(arguments: dict) -> str:
@@ -226,7 +260,7 @@ def offline_example(question, person_id, name, people, trace):
         data = ledger.spend_total(**filters)
         tool = "spend_total"
     arguments = {**filters, **({"group_by": "shop"} if kind == "shop" else {})}
-    trace.append({"name": tool, "arguments": arguments, "found": turn.found(data)})
+    trace.append({"name": tool, "arguments": arguments, "found": turn.found(data), "seen": data})
     if data.get("found") == "nothing":
         return {"answer": f"No saved bills match this question for {name} in November 2026.",
                 "bill_ids": [], "figures": [], "tools_used": [tool]}
@@ -263,7 +297,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                 figures = dollars_in(saved["answer"])
             result = {"answer": saved["answer"], "figures": figures, "tools_used": json.loads(saved["tools_used"] or "[]")}
             # Temporal retry of the same turn: same answer, no steps (the first response already had them).
-            return payload(saved["conversation_id"] or "", chat_id, result, _bills(conn, ids, caller), [])
+            return payload(saved["conversation_id"] or "", chat_id, result, _bills(conn, ids, caller), [],
+                           _saved_picture(saved))
 
         people = _people(conn, caller)
         if person_id and not any(p["id"] == person_id for p in people):
@@ -291,7 +326,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                 else f"No statement lines or open flags for {name} in {month_label(month)}.")
         result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
                   "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
-        trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month}})
+        trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month},
+                      "seen": summary})
     else:
         result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id),
                              person_id=person_id, today=today,
@@ -301,6 +337,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
         result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
     steps = [step_text(step, names) for step in trace]
+    summary = _picture(result, trace, names, person_id, caller)
     with db.session() as conn:
         bills = _bills(conn, result["bill_ids"], caller)
         bill_ids = [b["bill_id"] for b in bills]
@@ -310,12 +347,13 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                             values (?, ?, ?, ?, ?, ?)""", (conversation_id, caller_id, person_id, question[:200], now, now))
         conn.execute(
             """insert into chats
-               (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used, created_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used, visual, created_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (chat_id, conversation_id, question, result["answer"], json.dumps(bill_ids),
-             json.dumps(result["figures"]), json.dumps(steps), json.dumps(result["tools_used"]), now))
+             json.dumps(result["figures"]), json.dumps(steps), json.dumps(result["tools_used"]),
+             json.dumps(summary), now))
         conn.execute("update conversations set updated_at = ? where id = ?", (now, conversation_id))
-    return payload(conversation_id, chat_id, result, bills, steps)
+    return payload(conversation_id, chat_id, result, bills, steps, summary)
 
 
 def list_conversations(caller_id: str, person_id: str | None = None) -> list[dict]:
@@ -356,12 +394,13 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
             except (TypeError, ValueError):
                 figures = dollars_in(turn_row["answer"])
             bills, steps = _bills(conn, ids, caller), json.loads(turn_row["steps"] or "[]")
+            summary = _saved_picture(turn_row)
             messages.append({
                 "chat_id": turn_row["id"], "question": turn_row["question"], "answer": turn_row["answer"],
                 "figures": _figure_labels(figures), "bill_ids": ids,
                 "bills": bills,
-                "steps": steps,
-                "a2ui": a2ui.answer_surface(turn_row["id"], turn_row["answer"], bills, steps, figures),
+                "steps": steps, "summary": summary,
+                "a2ui": a2ui.answer_surface(turn_row["id"], turn_row["answer"], bills, steps, figures, summary),
                 "tools_used": json.loads(turn_row["tools_used"] or "[]"),
                 "created_at": turn_row["created_at"],
             })

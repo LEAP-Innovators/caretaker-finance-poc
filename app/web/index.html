@@ -9,16 +9,19 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F2544'/%3E%3Cpath d='M11 9h10M11 14h10M11 19h6' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <!-- Links on this page are relative, so it works under a gateway path too; that needs the address to end in / -->
   <script>if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search + location.hash);</script>
-  <link rel="stylesheet" href="web/app.css?v=assist-3">
+  <link rel="stylesheet" href="web/app.css?v=assist-8">
 </head>
-<body>
+<body data-view="assist">
+  <!-- NDC Assist is the first screen, on a phone or a computer. Receipts and Reconciliation are full pages opened from
+       links in the chat; this bar shows with them, and its first button goes back to NDC Assist. -->
   <header class="top-bar">
-    <div class="brand">
+    <button type="button" id="to-assist" class="brand brand-button" aria-label="Back to NDC Assist">
+      <svg class="brand-back" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
       <span class="brand-mark" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
       </span>
       <span class="brand-name">NDC Assist</span>
-    </div>
+    </button>
 
     <nav class="segmented" role="tablist" aria-label="Sections">
       <span class="mark" aria-hidden="true"></span>
@@ -27,8 +30,8 @@
     </nav>
 
     <div class="top-actions">
-      <label for="person" class="visually-hidden">Resident</label>
-      <select id="person" class="control sm"></select><form action="/logout" method="post"><button class="btn ghost sm" type="submit">Sign out</button></form>
+      <span class="person-box" id="person-top"><label for="person" class="visually-hidden">Resident</label><select id="person" class="control sm"></select></span>
+      <form id="sign-out" action="/logout" method="post"><button class="btn ghost sm" type="submit">Sign out</button></form>
       <button type="button" id="theme" class="btn ghost icon" aria-label="Switch to dark">
         <svg class="icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         <svg class="icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -42,12 +45,15 @@
       <header class="page-head">
         <p class="eyebrow person-line"></p>
         <h1 class="headline">Receipts</h1>
-        <p class="subtitle">Upload a photo of a bill, check what was read, then save it.</p>
+        <p class="subtitle">Every saved bill, month by month. To add a bill, scan it in NDC Assist.</p>
+        <p id="scan-status" class="status" role="status" aria-live="polite"></p>
       </header>
 
       <div class="stack">
-        <div class="grid two">
-          <form id="scan-form" class="card" novalidate>
+        <div>
+          <!-- Bills are scanned in NDC Assist only. This form stays (hidden) for Edit from a chat card: the photo
+               it holds is shown beside the check step. -->
+          <form id="scan-form" class="card" novalidate hidden>
             <div class="section-head">
               <p class="eyebrow">Step 1</p>
               <h2 class="title">Upload a bill</h2>
@@ -67,7 +73,6 @@
               </span>
             </label>
             <div class="upload-row">
-              <p id="scan-status" class="status grow" role="status" aria-live="polite"></p>
               <button type="submit" id="scan-button" class="btn primary">Read bill</button>
             </div>
           </form>
@@ -94,7 +99,7 @@
         <form id="draft" class="card" novalidate hidden aria-labelledby="draft-title">
           <div class="card-head">
             <div class="section-head">
-              <p class="eyebrow">Step 2</p>
+              <p class="eyebrow">From NDC Assist</p>
               <h2 class="title" id="draft-title" tabindex="-1">Check and save</h2>
               <p class="subtitle">Compare with the photo. Pick a category for any item marked Check.</p>
             </div>
@@ -210,7 +215,7 @@
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14v-3a9 9 0 0 1 18 0v3"/><path d="M21 15a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 15a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/></svg>
   </button>
   <dialog id="assist-sheet" class="assist-sheet" popover="manual" aria-label="NDC Assist">
-    <div id="chat" class="assist" tabindex="-1">
+    <div id="chat" class="assist" tabindex="-1" data-facility="Sunrise Care Center" data-facility-id="NDC #40213">
       <header class="assist-head">
         <button type="button" id="assist-back" class="btn ghost icon assist-back" aria-label="Back to home" hidden>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -224,6 +229,7 @@
           <span class="helper-dot" aria-hidden="true"></span><span id="helpers-pill-text">Helpers · On</span>
           <svg class="pill-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
+        <span class="assist-tools" id="assist-tools"></span>
         <button type="button" id="assist-close" class="btn ghost icon assist-close" popovertarget="assist-sheet" popovertargetaction="hide" aria-label="Close NDC Assist">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
@@ -234,10 +240,11 @@
           <div class="assist-hero">
             <span class="assist-chip"><svg class="assist-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14v-3a9 9 0 0 1 18 0v3"/><path d="M21 15a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 15a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/></svg>NDC Assist</span>
             <h1 class="assist-title">Get daily tasks done faster</h1>
-            <p class="assist-lead">Ask a question or tap + to scan a bill, match a card statement, and see where the money went. No long forms.</p>
+            <p class="assist-lead">Ask a question or tap + to scan bills, match card statements, and see where resident money went—no long forms.</p>
           </div>
 
           <section class="money-card" aria-labelledby="money-label">
+            <div class="money-person" id="person-slot"></div>
             <div class="money-top">
               <div>
                 <p class="money-label" id="money-label">Resident money</p>
@@ -250,6 +257,10 @@
           </section>
 
           <div class="task-cards" id="task-cards"></div>
+          <nav class="page-links" aria-label="Full pages">
+            <button type="button" class="page-link" data-page="receipts">All bills<span aria-hidden="true">›</span></button>
+            <button type="button" class="page-link" data-page="reconcile">Card statements<span aria-hidden="true">›</span></button>
+          </nav>
 
           <div class="quick" aria-label="Quick starts">
             <button type="button" class="quick-chip" id="quick-scan">
@@ -268,6 +279,7 @@
             <p class="home-list-label">Recent chats</p>
             <div id="chat-list" class="chat-list" aria-label="Recent chats"></div>
           </div>
+          <div class="assist-account" id="account-slot"></div>
         </div>
         <div id="chat-messages"></div>
         <div id="helpers-view" class="helpers" hidden></div>
@@ -300,11 +312,12 @@
   </dialog>
 
 
-  <script src="web/shell.js?v=assist-3"></script>
-  <script src="web/receipts.js?v=assist-3"></script>
-  <script src="web/reconcile.js?v=assist-3"></script>
-  <script src="web/a2ui.js?v=assist-3"></script>
-  <script src="web/changes.js?v=assist-3"></script>
-  <script src="web/chat.js?v=assist-3"></script>
+  <script src="web/shell.js?v=assist-8"></script>
+  <script src="web/receipts.js?v=assist-8"></script>
+  <script src="web/reconcile.js?v=assist-8"></script>
+  <script src="web/a2ui.js?v=assist-8"></script>
+  <script src="web/changes.js?v=assist-8"></script>
+  <script src="web/cards.js?v=assist-8"></script>
+  <script src="web/chat.js?v=assist-8"></script>
 </body>
 </html>

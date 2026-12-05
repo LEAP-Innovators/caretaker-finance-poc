@@ -189,7 +189,8 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
         used.append(tool.name)
     info = found(result)
     if trace is not None:
-        trace.append({"name": tool.name, "arguments": arguments, "found": info})
+        # "seen" is the look-up's own result, for the picture beside the answer (visual.py); it never goes in a step.
+        trace.append({"name": tool.name, "arguments": arguments, "found": info, "seen": result})
     # Found something unless refused or empty. "No open flags" (0) is still an answer the look-up gave.
     return text, bool(info) and not ({"refused", "nothing"} & set(info))
 
