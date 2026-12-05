@@ -903,8 +903,9 @@ body[data-view="assist"] .assist-close { display: none; }
 .new-chat { gap: var(--xs); white-space: nowrap; }
 .assist-head-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) { .new-chat span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-body[data-view="assist"] .assist-back { display: none; }  /* the menu and New chat lead everywhere from here */
 .side-open { margin-left: calc(-1 * var(--sm)); color: var(--text-primary); flex: none; }
+.side-open:not([hidden]) + .assist-back { margin-left: calc(-1 * var(--xs)); }  /* in a chat: menu, then back home */
+@media (max-width: 480px) { .assist[data-mode="thread"] .assist-tools { display: none; } }  /* room for the title; on home */
 
 .chat-side { --side-w: min(300px, 82dvw, 100dvw - 24px); --side-dim: 0; }
 /* A drawer (phone, or over a page): fills the screen as a swipe strip, the sheet then an empty stop. */

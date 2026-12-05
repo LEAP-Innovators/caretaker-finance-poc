@@ -1093,11 +1093,13 @@ ${row.last}` : row.title },
   $("ask-form").addEventListener("submit", (event) => { event.preventDefault(); send(); });
   $("question").addEventListener("input", () => $("f-question").classList.remove("invalid"));
 
-  // "Ask about this month" on Reconciliation asks here.
+  // "Ask about this month" on Card statements asks here, in a new chat of its own named by the question (not added to
+  // whichever chat was open).
   document.addEventListener("askreconciliation", (event) => {
+    const question = `Summarize reconciliation for ${monthName(event.detail)}.`;
     app.show("assist");
-    if (mode !== "thread") startThread("Ask about spending");
-    ask(`Summarize reconciliation for ${monthName(event.detail)}.`);
+    startThread(question, true);
+    ask(question);
   });
   document.addEventListener("billsaved", (event) => {
     if (event.detail.from === "assist") return;
