@@ -357,23 +357,41 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
 
 
 def list_conversations(caller_id: str, person_id: str | None = None) -> list[dict]:
-    """The caller's past chats for one resident (or chats with no resident if person_id is omitted), newest first."""
+    """The caller's past chats for one resident (or chats with no resident if person_id is omitted), newest first,
+    each with how many questions it has and its latest answer, short."""
     caller = _caller(caller_id, person_id)
     with db.session() as conn:
         if person_id:
             rows = conn.execute(
-                """select id, person_id, title, created_at, updated_at from conversations
-                   where caller_id = ? and person_id = ?
-                   order by updated_at desc, created_at desc""",
+                """select c.id, c.person_id, c.title, c.created_at, c.updated_at,
+                          (select count(*) from chats t where t.conversation_id = c.id) as turns,
+                          (select t.answer from chats t where t.conversation_id = c.id
+                           order by t.created_at desc, t.rowid desc limit 1) as last
+                   from conversations c
+                   where c.caller_id = ? and c.person_id = ?
+                   order by c.updated_at desc,
+                            (select max(t.rowid) from chats t where t.conversation_id = c.id) desc""",
                 (caller.id, person_id)).fetchall()
         else:
             rows = conn.execute(
-                """select id, person_id, title, created_at, updated_at from conversations
-                   where caller_id = ? and person_id is null
-                   order by updated_at desc, created_at desc""",
+                """select c.id, c.person_id, c.title, c.created_at, c.updated_at,
+                          (select count(*) from chats t where t.conversation_id = c.id) as turns,
+                          (select t.answer from chats t where t.conversation_id = c.id
+                           order by t.created_at desc, t.rowid desc limit 1) as last
+                   from conversations c
+                   where c.caller_id = ? and c.person_id is null
+                   order by c.updated_at desc,
+                            (select max(t.rowid) from chats t where t.conversation_id = c.id) desc""",
                 (caller.id,)).fetchall()
+    # turns: questions asked in it; last: its latest answer, cut short (a reminder of where it stopped).
     return [{"conversation_id": r["id"], "person_id": r["person_id"], "title": r["title"],
-             "created_at": r["created_at"], "updated_at": r["updated_at"]} for r in rows]
+             "created_at": r["created_at"], "updated_at": r["updated_at"], "turns": r["turns"],
+             "last": _short(r["last"])} for r in rows]
+
+
+def _short(text: str | None, limit: int = 120) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 def get_conversation(conversation_id: str, caller_id: str) -> dict:

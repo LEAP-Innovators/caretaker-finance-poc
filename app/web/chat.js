@@ -113,6 +113,7 @@
     mode = next;
     const home = next === "home";
     $("assist-back").hidden = home;
+    $("new-chat").hidden = home;
     $("org-name").hidden = !home;
     $("chat-title").hidden = home;
     $("chat-title").textContent = title;
@@ -130,11 +131,12 @@
   // A question asked from home begins a new chat; a follow-up stays in it. A scan or a statement always opens its own
   // chat (fresh = true), so it shows that bill or statement only, not earlier answers or saved bills.
   function startThread(title, fresh = false) {
-    if (mode !== "thread" || fresh) {
+    const goingOn = mode === "thread" && !fresh;  // a follow-up keeps the chat's own title
+    if (!goingOn) {
       conversationId = null;
       $("chat-messages").replaceChildren();
     }
-    setMode("thread", title);
+    setMode("thread", goingOn ? $("chat-title").textContent : title);
   }
 
   function goHome() {
@@ -412,7 +414,7 @@
       return;
     }
     if (!person()) return;
-    startThread("Ask about spending");
+    startThread(question.length > 60 ? `${question.slice(0, 59).trimEnd()}…` : question);
     const ticket = ++asking;
     busy(true);
     status("");
@@ -441,31 +443,63 @@
     }
   }
 
-  // Recent chats (titled by their first question) reopen with their answers, bills and steps.
+  // Chats (titled by their first question), in the side list as in a chat app: newest first, grouped by day, the open
+  // one marked. Each reopens where it stopped (every answer, bill and step), and the next question goes on in it.
+  const dayFormat2 = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+  const daysAgo = (iso) => Math.round((new Date(new Date().toDateString()) - new Date(new Date(iso).toDateString())) / 864e5);
+  function group(iso) {
+    const days = daysAgo(iso);
+    return Number.isNaN(days) ? "Earlier" : days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "Previous 7 days" : "Earlier";
+  }
+  function when(iso) {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return "";
+    return daysAgo(iso) <= 1 ? timeFormat.format(at) : dayFormat2.format(at);
+  }
+  function chatRow(row) {
+    const turns = row.turns ?? 0;
+    const item = el("button", { type: "button", className: "side-row", title: row.last ? `${row.title}
+${row.last}` : row.title },
+      el("span", { className: "side-row-title", textContent: row.title }),
+      el("span", { className: "side-row-meta", textContent: [when(row.updated_at), `${turns} ${turns === 1 ? "question" : "questions"}`].filter(Boolean).join(" · ") }));
+    item.dataset.id = row.conversation_id;
+    item.addEventListener("click", () => { side.close(); openConversation(row.conversation_id, row.title); });
+    return item;
+  }
+  // The open chat is marked in the list (and said to screen readers).
+  function markOpen() {
+    for (const row of $("chat-list").querySelectorAll(".side-row")) {
+      if (mode === "thread" && conversationId && row.dataset.id === conversationId) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+  }
   async function refreshList() {
+    const who = person();
+    $("side-who").textContent = who && personName() ? `${personName()}'s chats` : "Chats";
+    if (!who) { $("chat-list").replaceChildren(); return; }
     try {
-      const who = person();
-      if (!who) return;
       const rows = await api(`/chats?person_id=${encodeURIComponent(who)}`);
       if (who !== person()) return;
-      // The same question asked twice shows once: its newest chat (the list comes newest first).
-      const seen = new Set();
-      const latest = rows.filter((row) => {
-        const key = String(row.title ?? "").trim().toLowerCase();
-        return !seen.has(key) && seen.add(key);
-      });
-      $("chat-list").replaceChildren(...latest.slice(0, 6).map((row) => {
-        const item = el("button", { type: "button", className: "home-chip", textContent: row.title, title: row.title });
-        item.addEventListener("click", () => openConversation(row.conversation_id));
-        return item;
-      }));
-      $("recent").hidden = !rows.length;
+      if (!rows.length) {
+        $("chat-list").replaceChildren(el("p", { className: "side-empty", textContent: "No chats yet. Ask a question to start one." }));
+        return;
+      }
+      const parts = [];
+      let last = null;
+      for (const row of rows) {
+        const name = group(row.updated_at);
+        if (name !== last) parts.push(el("p", { className: "side-group", textContent: name }));
+        last = name;
+        parts.push(chatRow(row));
+      }
+      $("chat-list").replaceChildren(...parts);
+      markOpen();
     } catch {
-      $("recent").hidden = true;
+      $("chat-list").replaceChildren(el("p", { className: "side-empty", textContent: "Chats could not be loaded. Try again shortly." }));
     }
   }
 
-  async function openConversation(id) {
+  async function openConversation(id, title = "") {
     const ticket = ++asking;
     stopTimers();
     busy(true);
@@ -473,13 +507,17 @@
     try {
       const found = await api(`/chats/${encodeURIComponent(id)}`);
       if (ticket !== asking) return;
-      setMode("thread", "Ask about spending");
+      setMode("thread", title || found.title || "Ask about spending");
       conversationId = found.conversation_id;
-      paintSaved(found.messages || []);
+      paintSaved(found.messages || []);  // ends at the last answer; the next question continues this chat
+      markOpen();
     } catch (error) {
       if (ticket === asking) status(say(error), "error");
     } finally {
-      if (ticket === asking) busy(false);
+      if (ticket === asking) {
+        busy(false);
+        if (visible() && !touch()) $("question").focus({ preventScroll: true });
+      }
     }
   }
 
@@ -943,6 +981,70 @@
 
   // Wiring ---------------------------------------------------------------------------------------------------------
 
+  // The chats list: docked at the left on a wide NDC Assist screen; otherwise a drawer from the menu button. The drawer
+  // is a scroll-snap strip (sheet | empty stop): a swipe, x, a tap outside or Esc slides it away, and it is closed once
+  // the sheet has left the screen (IntersectionObserver), so every way out ends the same.
+  const side = (() => {
+    const node = $("chat-side");
+    const scroller = node.querySelector(".side-scroller");
+    const sheet = node.querySelector(".side-sheet");
+    const opener = $("side-open");
+    const wide = matchMedia("(min-width: 900px)");
+    const behind = () => [$("chat"), document.querySelector(".top-bar"), document.querySelector("main.page")].filter(Boolean);
+    const isOpen = () => node.hasAttribute("aria-modal");
+    function closed() {
+      if (!isOpen()) return;
+      node.removeAttribute("aria-modal");
+      if (node.matches(":popover-open")) node.hidePopover();
+      behind().forEach((n) => { n.inert = false; });
+      opener.setAttribute("aria-expanded", "false");
+      if (!opener.hidden && opener.checkVisibility?.() !== false) opener.focus({ preventScroll: true });
+    }
+    async function open() {
+      if (node.classList.contains("docked") || isOpen()) return;
+      node.showPopover();
+      node.setAttribute("aria-modal", "true");
+      behind().forEach((n) => { n.inert = true; });
+      opener.setAttribute("aria-expanded", "true");
+      if (!CSS.supports("scroll-initial-target", "nearest")) {  // start off screen, so it slides in
+        scroller.scrollTo({ left: scroller.offsetWidth, behavior: "instant" });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }
+      scroller.scrollTo({ left: 0, behavior: "auto" });
+    }
+    function close() {
+      if (!isOpen()) return;
+      if (still()) { closed(); return; }
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: "auto" });
+    }
+    const shown = 1 / Math.max(window.innerWidth, 1);
+    new IntersectionObserver((entries) => {
+      if (entries.at(-1).intersectionRatio < shown && !node.classList.contains("docked")) closed();
+    }, { root: node, threshold: [shown, 1] }).observe(sheet);
+    if (!CSS.supports("animation-timeline: scroll()")) {  // the dim follows the swipe without scroll-driven animations
+      scroller.addEventListener("scroll", () => {
+        node.style.setProperty("--side-dim", String(Math.max(0, 1 - scroller.scrollLeft / Math.max(sheet.offsetWidth, 1))));
+      });
+    }
+    // Docked on NDC Assist's own wide screen; a drawer on a phone or over a page.
+    function place() {
+      const dock = document.body.dataset.view === "assist" && wide.matches;
+      if (dock) { closed(); node.removeAttribute("role"); } else node.setAttribute("role", "dialog");
+      node.classList.toggle("docked", dock);
+      opener.hidden = dock;
+    }
+    wide.addEventListener("change", place);
+    new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
+    place();
+    opener.addEventListener("click", open);
+    $("side-close").addEventListener("click", close);
+    node.addEventListener("click", (event) => { if (!sheet.contains(event.target)) close(); });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && isOpen()) { event.preventDefault(); close(); }
+    }, true);
+    return { open, close: () => { if (!node.classList.contains("docked")) close(); } };
+  })();
+
   const pickPhoto = () => $("chat-photo").click();
   function pickStatement() { $("chat-statement").click(); }
   const menu = $("add-menu");
@@ -984,6 +1086,10 @@
   $("quick-helpers").addEventListener("click", showHelpers);
   $("helpers-pill").addEventListener("click", () => (mode === "helpers" ? goHome() : showHelpers()));
   $("assist-back").addEventListener("click", goHome);
+  // A new chat: the start screen, ready for a question, a scan or a statement. The chat left stays in the list.
+  const newChat = () => { side.close(); goHome(); if (!touch()) $("question").focus({ preventScroll: true }); };
+  $("new-chat").addEventListener("click", newChat);
+  $("side-new").addEventListener("click", newChat);
   $("ask-form").addEventListener("submit", (event) => { event.preventDefault(); send(); });
   $("question").addEventListener("input", () => $("f-question").classList.remove("invalid"));
 
@@ -1033,6 +1139,7 @@
     thread.scrollTop = kept.top;
   }
   document.addEventListener("personchange", () => {
+    refreshList();  // the side list is the resident's own chats
     putAway();
     clearAttachment(true);  // a photo picked for one resident never goes to another
     $("question").value = "";

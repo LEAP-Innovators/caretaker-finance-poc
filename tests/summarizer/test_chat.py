@@ -470,3 +470,24 @@ def test_a_picked_name_that_holds_another_residents_name_is_not_refused(client, 
 def test_another_resident_is_found_by_first_or_last_name(client, question, other):
     with db.session() as conn:
         assert service.names_other_resident(conn, question, "p_a") is other
+
+
+def test_the_chats_list_says_how_far_each_chat_went_and_a_reopened_chat_goes_on(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", **NOV}))
+    first = client.post("/chat", json={"question": "How much in November?", "person_id": "p_a"}).json()
+    client.post("/chat", json={"question": "Another chat", "person_id": "p_a"})
+    # Reopened from the list, a question goes on in the same chat.
+    more = client.post("/chat", json={"question": "And groceries?", "person_id": "p_a",
+                                      "conversation_id": first["conversation_id"]}).json()
+    assert more["conversation_id"] == first["conversation_id"]
+    rows = client.get("/chats", params={"person_id": "p_a"}).json()
+    assert [r["title"] for r in rows][:2] == ["How much in November?", "Another chat"]  # the one just used comes first
+    assert rows[0]["turns"] == 2 and rows[0]["last"] == more["answer"] and rows[1]["turns"] == 1
+    opened = client.get(f"/chats/{first['conversation_id']}").json()
+    assert [m["question"] for m in opened["messages"]] == ["How much in November?", "And groceries?"]
+
+
+def test_a_long_last_answer_is_cut_at_a_word():
+    from app.summarizer.service import _short
+    assert _short("word " * 60).endswith("…") and len(_short("word " * 60)) <= 120
+    assert _short("  Short   answer. ") == "Short answer." and _short(None) == ""
