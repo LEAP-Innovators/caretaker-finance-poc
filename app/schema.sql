@@ -102,6 +102,7 @@ create table if not exists chats (               -- Summarizer: one question/ans
   figures          text not null default '[]',    -- JSON list of cents (for follow-up guards)
   steps            text not null default '[]',    -- JSON list of plain "how I worked this out" lines
   tools_used       text not null default '[]',    -- JSON list
+  visual           text not null default 'null',  -- JSON: the picture beside the answer (summarizer/visual.py)
   created_at       text not null
 );
 

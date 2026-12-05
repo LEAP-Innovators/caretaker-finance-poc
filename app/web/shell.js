@@ -1,15 +1,21 @@
-// The page shell: tabs, the NDC Assist orb, the person picker, and helpers every tab uses (window.app).
-// A tab that is shown sends "tabshown" with its name; opening NDC Assist (the orb, on every page) sends "assist".
+// The page shell: NDC Assist first, the full pages, the person picker, and helpers every part uses (window.app).
+// Two views (body[data-view]):
+//   assist   NDC Assist fills the screen. It is what anyone sees first, on a phone or a computer.
+//   pages    Receipts or Reconciliation, opened from a link in the chat, with a bar to go back; the orb opens NDC Assist
+//            over them.
+// A page that is shown sends "tabshown" with its name; NDC Assist opening (or coming back) sends "assist".
 // A tab listens for "personchange" on document to reload its data.
 // Moving between parts (one tab opens another at the right place):
-//   app.uploadFor({ person_id, line_date, amount_cents, description })   Receipts, ready to upload the bill for a card line
+//   app.uploadFor({ person_id, line_date, amount_cents, description })   NDC Assist, ready to scan the bill for a card line
 //   app.showBill({ bill_id, person_id, bill_date })                      Receipts, the bill's row picked out
 //   app.billLink(bill, text)                                             a link that does showBill, for answers and flags
+//   app.open(page, month)                                                a page from a link in the chat, at that month
 (() => {
   const picker = document.getElementById("person");
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const mark = document.querySelector(".segmented .mark");
   const sheet = document.getElementById("assist-sheet");
+  const body = document.body;
   let people = [];
 
   // No sign-in in the PoC: the API is called as the picked person's caretaker (see app/access.py).
@@ -23,6 +29,7 @@
     if (!response.ok) {
       const error = new Error(body?.detail ?? `HTTP ${response.status}`);
       error.reason = body?.detail;
+      error.status = response.status;
       throw error;
     }
     return body;
@@ -45,17 +52,35 @@
       node.append(...children);
       return node;
     },
-    // "assist" opens NDC Assist over the page; a tab's name shows that tab (and puts NDC Assist away).
+    // "home" goes back to NDC Assist on its own screen; "assist" opens it (over a page when one is open); a page's
+    // name opens that page.
     show: (name) => {
+      if (name === "home") { view("assist"); return; }
       if (name === "assist") { if (!sheet.matches(":popover-open")) sheet.showPopover(); return; }
+      view("pages");
       if (sheet.matches(":popover-open")) sheet.hidePopover();
       select(document.getElementById(`tab-${name}`));
     },
-    shown: (name) => (name === "assist" ? sheet.matches(":popover-open") : !document.getElementById(`panel-${name}`).hidden),
+    // A link in the chat: that page, at the month the answer was about ("2026-11", or "" to keep the page's month).
+    open: (page, month = "") => {
+      if (/^\d{4}-\d{2}$/.test(month)) {
+        if (page === "receipts" && document.getElementById("month")) document.getElementById("month").value = month;
+        document.dispatchEvent(new CustomEvent("showmonth", { detail: { page, month } }));
+      }
+      app.show(page);
+    },
+    shown: (name) => (name === "assist" ? sheet.matches(":popover-open")
+      : body.dataset.view === "pages" && !document.getElementById(`panel-${name}`).hidden),
+    view: () => body.dataset.view,
     // The month every part looks at: the one picked on Receipts (November 2026 in the demo data).
     month: () => document.getElementById("month")?.value || "2026-11",
     caretaker: () => people.find((p) => p.id === picker.value) ?? null,
-    uploadFor: (line) => openReceipts(line.person_id, "uploadfor", line),
+    // Bills are added in NDC Assist only: back to the chat, the photo picker open, the card payment named.
+    uploadFor: (line) => {
+      follow(line.person_id);
+      view("assist");
+      document.dispatchEvent(new CustomEvent("scanfor", { detail: line }));
+    },
     showBill: (bill) => openReceipts(bill.person_id, "showbill", bill),
     // A bill read in the chat: Receipts shows it at the check step, where a person checks and saves it.
     checkDraft: (detail) => openReceipts(detail.person_id, "checkdraft", detail),
@@ -67,11 +92,14 @@
   };
 
   // Another tab sends the person to Receipts: the picker follows the person first, then Receipts gets the detail.
-  function openReceipts(personId, type, detail) {
+  function follow(personId) {
     if (personId && personId !== picker.value && people.some((p) => p.id === personId)) {
       picker.value = personId;
       picker.dispatchEvent(new Event("change"));
     }
+  }
+  function openReceipts(personId, type, detail) {
+    follow(personId);
     app.show("receipts");
     document.dispatchEvent(new CustomEvent(type, { detail }));
   }
@@ -98,13 +126,44 @@
     document.dispatchEvent(new CustomEvent("tabshown", { detail: tab.id.replace(/^tab-/, "") }));
   }
 
-  // NDC Assist: the orb opens it over the page (the page stays usable beside it); the close button, Esc or the orb
-  // again put it away, and the chat keeps its place for next time.
+  // The resident picker and the account buttons sit in NDC Assist on its own screen, and in the bar on a page; on a
+  // page the chat's money card names the resident instead of repeating the picker.
+  const pickerLabel = document.querySelector('label[for="person"]');
+  const bar = document.querySelector(".top-actions");
+  function place() {
+    const onPage = body.dataset.view === "pages";
+    const slot = document.getElementById("person-slot");
+    if (onPage) {
+      document.getElementById("person-top").replaceChildren(pickerLabel, picker);
+      slot.replaceChildren(app.el("p", { className: "person-line money-person-name" }));
+      bar.append(document.getElementById("sign-out"), document.getElementById("theme"));
+    } else {
+      slot.replaceChildren(pickerLabel, picker);
+      document.getElementById("assist-tools").append(document.getElementById("theme"));
+      document.getElementById("account-slot").append(document.getElementById("sign-out"));
+    }
+    showPerson();
+  }
+
+  // NDC Assist on its own screen stays open; over a page, the close button, Esc or the orb put it away, and the chat
+  // keeps its place for next time.
+  function view(next) {
+    const was = body.dataset.view;
+    body.dataset.view = next;
+    place();
+    if (next === "assist") {
+      if (!sheet.matches(":popover-open")) sheet.showPopover();
+      else if (was !== next) document.dispatchEvent(new CustomEvent("tabshown", { detail: "assist" }));
+      scrollTo({ top: 0 });
+    }
+  }
   sheet.addEventListener("toggle", (event) => {
     if (event.newState === "open") document.dispatchEvent(new CustomEvent("tabshown", { detail: "assist" }));
+    else if (body.dataset.view === "assist") sheet.showPopover();  // its own screen: nothing to close to
   });
+  document.getElementById("to-assist").addEventListener("click", () => view("assist"));
   sheet.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented && sheet.matches(":popover-open")) {
+    if (event.key === "Escape" && !event.defaultPrevented && body.dataset.view === "pages" && sheet.matches(":popover-open")) {
       sheet.hidePopover();
       document.getElementById("assist-orb").focus();
     }
@@ -142,6 +201,7 @@
   });
   new ResizeObserver(() => placeMark()).observe(segmented);
   document.fonts?.ready.then(() => placeMark());
+  view("assist");  // the first screen
 
   function showPerson() {
     const p = people.find((x) => x.id === picker.value);

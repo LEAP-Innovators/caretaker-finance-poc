@@ -1,4 +1,6 @@
-// NDC Assist: the orb on every page opens it; the home screen and the one chat of the Business Office Helper.
+// NDC Assist: the first screen (and, over a full page, the orb opens it); the home screen and the chat of the
+// Business Office Helper. Each resident has their own chat: switching resident puts one chat away and brings the other
+// back, so nothing read or typed for one resident ever shows for another.
 //   Home      the resident's money this month (paid by card, and how much a saved bill backs), what is waiting,
 //             quick starts, example questions and recent chats.
 //   Chat      + scans a bill photo into a card to Save or Edit, or matches a card statement into a card that says
@@ -71,6 +73,8 @@
   let homeTicket = 0;
   const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
   const visible = () => app.shown("assist");
+  const facility = panel.dataset.facility ?? "";
+  const facilityId = panel.dataset.facilityId ?? "";
 
   function status(text, tone = "") {
     const node = $("ask-status");
@@ -87,15 +91,15 @@
   }
 
   // The header and what the screen shows: home, a chat, or the helpers.
+  // The facility heads every screen, as in NDC Assist: its name and NDC number on home, its name under a chat's title.
   function header() {
-    const who = app.caretaker();
     if (mode === "home") {
-      $("org-name").textContent = who ? `${who.caretaker} · Caretaker` : "";
-      $("chat-about").textContent = who ? `${who.fund_type} · ${who.name}` : "";
+      $("org-name").textContent = facility;
+      $("chat-about").textContent = facilityId;
     } else if (mode === "helpers") {
-      $("chat-about").textContent = who ? `Tools connected to ${who.caretaker}` : "";
+      $("chat-about").textContent = "Tools connected to your facility";
     } else {
-      $("chat-about").textContent = who ? `${who.name} · ${who.fund_type}` : "";
+      $("chat-about").textContent = facility;
     }
     $("question").placeholder = mode !== "thread" || !personName() ? "Ask a question or tell us what you need"
       : changing() ? "Ask to change an amount or a category" : `Ask a follow-up about ${personName()}`;
@@ -109,6 +113,7 @@
     mode = next;
     const home = next === "home";
     $("assist-back").hidden = home;
+    $("new-chat").hidden = home;
     $("org-name").hidden = !home;
     $("chat-title").hidden = home;
     $("chat-title").textContent = title;
@@ -123,13 +128,15 @@
     if (was !== next && next !== "thread") thread.scrollTo({ top: 0 });
   }
 
-  // A question asked from home (or a scan or statement started there) begins a new chat.
-  function startThread(title) {
-    if (mode !== "thread") {
+  // A question asked from home begins a new chat; a follow-up stays in it. A scan or a statement always opens its own
+  // chat (fresh = true), so it shows that bill or statement only, not earlier answers or saved bills.
+  function startThread(title, fresh = false) {
+    const goingOn = mode === "thread" && !fresh;  // a follow-up keeps the chat's own title
+    if (!goingOn) {
       conversationId = null;
       $("chat-messages").replaceChildren();
     }
-    setMode("thread", title);
+    setMode("thread", goingOn ? $("chat-title").textContent : title);
   }
 
   function goHome() {
@@ -283,8 +290,64 @@
     return window.A2UI.render(reply.a2ui, {
       text: (node, value, meta) => { if (meta.role === "answer" && animate) reveal(node, value); else node.textContent = value; },
       fold: folded,
-      onAction: ({ action }) => { if (action.name === "open_bill") app.showBill(action.context); },
+      onAction: ({ action }, node) => {
+        if (action.name === "open_bill") app.showBill(action.context);
+        else if (action.name === "open_page") app.open(action.context.page, action.context.month);
+        else if (action.name === "flag_action") flagAction(action.context, node);
+      },
     });
+  }
+
+  // A waiting item handled right in the chat (app/summarizer/visual.py tasks): match the right bill, close it as
+  // checked, scan the missing bill, or open Card statements. The same calls as the Card statements page, so both agree.
+  const FLAG_GONE = "Already handled. Card statements has the latest.";
+  async function flagAction(act, node) {
+    if (act.do === "review") { app.open("reconcile", act.month); return; }
+    if (act.do === "scan") {
+      app.uploadFor({ person_id: act.person_id, line_date: act.line_date, amount_cents: act.amount_cents, description: act.description });
+      return;
+    }
+    const item = node?.closest('[data-part="flag"]');
+    const row = item?.querySelector('[data-part="flag-actions"]');
+    const buttons = row ? [...row.querySelectorAll("button")] : [];
+    const label = node?.textContent ?? "";
+    buttons.forEach((b) => { b.disabled = true; });
+    if (node) working(node, true, label);
+    const path = `/reconcile/flags/${encodeURIComponent(act.flag_id)}/${act.do === "choose" ? "choose" : "resolve"}`;
+    let said;
+    try {
+      await api(path, act.do === "choose"
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bill_id: act.bill_id }) }
+        : { method: "POST" });
+      said = act.do === "choose" ? "Matched. The card payment now has its bill." : "Done. Marked as checked.";
+    } catch (error) {
+      // The item is still open: say why beside it, and leave the other choices to pick from.
+      const keep = (text, drop = false) => {
+        if (drop) node?.closest(".sum-flag-actions > div, .sum-flag-actions > *")?.remove();
+        else if (node) working(node, false, label);
+        buttons.forEach((b) => { b.disabled = false; });
+        const note = el("p", { className: "sum-flag-note", textContent: text });
+        note.setAttribute("role", "status");
+        item?.querySelector(".sum-flag-note")?.remove();
+        item?.append(note);
+        live.textContent = text;
+      };
+      if (error.reason === "bill_not_eligible") {
+        keep(act.do === "choose" ? "That bill is already matched to another card payment. Pick another one."
+          : "That bill is matched to another payment now. Use Review to sort it out.", act.do === "choose");
+        return;
+      }
+      if (error.status !== 409 && error.status !== 404) { keep("That did not go through. Try again."); return; }
+      said = FLAG_GONE;
+    }
+    const done = el("p", { className: "sum-flag-note done", textContent: said });
+    done.setAttribute("role", "status");
+    row?.replaceWith(done);
+    item?.querySelector(".sum-flag-note:not(.done)")?.remove();
+    item?.classList.add("handled");
+    live.textContent = said;
+    document.dispatchEvent(new CustomEvent("flagchanged", { detail: { person_id: person() } }));
+    refreshHome();
   }
 
   function plainAnswer(reply, animate) {
@@ -305,6 +368,7 @@
 
   // The answer's one figure and the bills behind it go in a card; the words stay above it.
   function answerCard(reply, drawn) {
+    if (drawn.querySelector('[data-part="summary"]')) return null;  // the answer brought its own picture
     const fold = drawn.querySelector(".bills-fold");
     const figure = reply.figures?.length === 1 ? reply.figures[0].label : "";
     if (!fold && !figure) return null;
@@ -350,7 +414,7 @@
       return;
     }
     if (!person()) return;
-    startThread("Ask about spending");
+    startThread(question.length > 60 ? `${question.slice(0, 59).trimEnd()}…` : question);
     const ticket = ++asking;
     busy(true);
     status("");
@@ -379,25 +443,63 @@
     }
   }
 
-  // Recent chats (titled by their first question) reopen with their answers, bills and steps.
+  // Chats (titled by their first question), in the side list as in a chat app: newest first, grouped by day, the open
+  // one marked. Each reopens where it stopped (every answer, bill and step), and the next question goes on in it.
+  const dayFormat2 = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+  const daysAgo = (iso) => Math.round((new Date(new Date().toDateString()) - new Date(new Date(iso).toDateString())) / 864e5);
+  function group(iso) {
+    const days = daysAgo(iso);
+    return Number.isNaN(days) ? "Earlier" : days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "Previous 7 days" : "Earlier";
+  }
+  function when(iso) {
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return "";
+    return daysAgo(iso) <= 1 ? timeFormat.format(at) : dayFormat2.format(at);
+  }
+  function chatRow(row) {
+    const turns = row.turns ?? 0;
+    const item = el("button", { type: "button", className: "side-row", title: row.last ? `${row.title}
+${row.last}` : row.title },
+      el("span", { className: "side-row-title", textContent: row.title }),
+      el("span", { className: "side-row-meta", textContent: [when(row.updated_at), `${turns} ${turns === 1 ? "question" : "questions"}`].filter(Boolean).join(" · ") }));
+    item.dataset.id = row.conversation_id;
+    item.addEventListener("click", () => { side.close(); openConversation(row.conversation_id, row.title); });
+    return item;
+  }
+  // The open chat is marked in the list (and said to screen readers).
+  function markOpen() {
+    for (const row of $("chat-list").querySelectorAll(".side-row")) {
+      if (mode === "thread" && conversationId && row.dataset.id === conversationId) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+  }
   async function refreshList() {
+    const who = person();
+    $("side-who").textContent = who && personName() ? `${personName()}'s chats` : "Chats";
+    if (!who) { $("chat-list").replaceChildren(); return; }
     try {
-      const who = person();
-      if (!who) return;
       const rows = await api(`/chats?person_id=${encodeURIComponent(who)}`);
       if (who !== person()) return;
-      $("chat-list").replaceChildren(...rows.slice(0, 6).map((row) => {
-        const item = el("button", { type: "button", className: "home-chip", textContent: row.title, title: row.title });
-        item.addEventListener("click", () => openConversation(row.conversation_id));
-        return item;
-      }));
-      $("recent").hidden = !rows.length;
+      if (!rows.length) {
+        $("chat-list").replaceChildren(el("p", { className: "side-empty", textContent: "No chats yet. Ask a question to start one." }));
+        return;
+      }
+      const parts = [];
+      let last = null;
+      for (const row of rows) {
+        const name = group(row.updated_at);
+        if (name !== last) parts.push(el("p", { className: "side-group", textContent: name }));
+        last = name;
+        parts.push(chatRow(row));
+      }
+      $("chat-list").replaceChildren(...parts);
+      markOpen();
     } catch {
-      $("recent").hidden = true;
+      $("chat-list").replaceChildren(el("p", { className: "side-empty", textContent: "Chats could not be loaded. Try again shortly." }));
     }
   }
 
-  async function openConversation(id) {
+  async function openConversation(id, title = "") {
     const ticket = ++asking;
     stopTimers();
     busy(true);
@@ -405,13 +507,17 @@
     try {
       const found = await api(`/chats/${encodeURIComponent(id)}`);
       if (ticket !== asking) return;
-      setMode("thread", "Ask about spending");
+      setMode("thread", title || found.title || "Ask about spending");
       conversationId = found.conversation_id;
-      paintSaved(found.messages || []);
+      paintSaved(found.messages || []);  // ends at the last answer; the next question continues this chat
+      markOpen();
     } catch (error) {
       if (ticket === asking) status(say(error), "error");
     } finally {
-      if (ticket === asking) busy(false);
+      if (ticket === asking) {
+        busy(false);
+        if (visible() && !touch()) $("question").focus({ preventScroll: true });
+      }
     }
   }
 
@@ -427,8 +533,6 @@
   }
 
   // Bills: + reads a photo into a card. Save keeps it as read; Edit opens every field on Receipts first. -------------
-
-  const UNSURE = { shop: "shop", bill_date: "date", total_cents: "total", tax_cents: "tax" };
 
   // A card payment with no bill yet that this bill pays: same amount, 0 to 5 days after the bill's date, the same
   // days the server matches in (MATCH_DAYS in app/reconcile/matching.py), so a card never says "Matched" for a bill
@@ -454,67 +558,51 @@
       return `I matched ${what} to ${personName()}'s card payment of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}. Check the details below before you save it.`;
     }
     return [`I read ${shop}${when}${total}, with ${items} ${items === 1 ? "item" : "items"}.`,
-      draft.possible_duplicate_of?.length ? "It looks like a bill that is already saved, so it will not be counted twice." : "",
       toCheck(draft) ? "Check the details below, then save it." : "Check the details below before you save it.",
     ].filter(Boolean).join(" ");
   }
 
-  // What a person must look at before this bill can be saved: a shop, date, total or tax not read clearly (those
-  // need Edit, beside the photo), and items whose category is a guess (picked right here on the card).
-  const unsureFields = (draft) => (draft.needs_check ?? []).filter((key) => UNSURE[key]).length
-    + ["shop", "bill_date", "total_cents"].filter((key) => draft[key] == null || draft[key] === "").length;
-  const unsureItems = (draft) => (draft.items ?? []).filter((item) => !item.category || item.needs_check);
-  const toCheck = (draft) => unsureFields(draft) + unsureItems(draft).length;
+  // What a person must look at before this bill can be saved (app/web/cards.js): a shop, date, total or tax not read
+  // clearly (those need Edit, beside the photo), and items whose category is a guess (picked right on the card).
+  const { unsureItems } = window.ndcCards;
+  const toCheck = (draft) => window.ndcCards.unsureFields(draft) + unsureItems(draft).length;
   let categories = null;
   const loadCategories = () => (categories ??= api("/receipts/categories").catch(() => { categories = null; return []; }));
   const label = (c) => c[0].toUpperCase() + c.slice(1);
 
-  // One row per item whose category is a guess: its name, amount and a category to confirm.
-  function itemPickers(draft, list) {
-    const rows = unsureItems(draft).map((item) => {
-      const select = el("select", { className: "control sm" });
-      select.setAttribute("aria-label", `Category for ${item.description ?? "item"}`);
-      select.append(el("option", { value: "", textContent: "Pick one" }),
-        ...list.map((c) => el("option", { value: c, textContent: label(c), selected: c === item.category })));
-      select.dataset.index = String(draft.items.indexOf(item));
-      select.addEventListener("change", () => select.classList.remove("invalid"));
-      return el("div", { className: "rc-pick" },
-        el("span", { className: "rc-pick-name", textContent: item.description ?? "Item" }),
-        el("span", { className: "mono rc-pick-amount", textContent: money(item.total_cents) }), select);
+  // A card in the chat is an A2UI surface (app/web/cards.js builds it, app/web/a2ui.js draws it, as for every answer).
+  // A badge's icon is the one thing this page adds; the card's buttons come back as A2UI actions.
+  function drawCard(message, onAction) {
+    const card = window.A2UI.render(message, {
+      text: (node, value, meta) => {
+        if (meta.style === "badge" && ICON[meta.mark]) node.replaceChildren(icon(meta.mark, 13), el("span", { textContent: value }));
+        else node.textContent = value;
+      },
+      onAction: ({ action }) => onAction(action),
     });
-    return rows.length ? el("div", { className: "rc-picks" },
-      el("p", { className: "rc-pick-title", textContent: rows.length === 1 ? "Confirm this item's category" : "Confirm these items' categories" }), ...rows) : null;
+    const tag = card.querySelector('[data-part="tag"]');
+    return {
+      card, row: card.querySelector('[data-part="actions"]'), note: card.querySelector('[data-part="note"]'),
+      data: card.a2uiData,
+      setTag: ({ tone = "accent", text, mark = "" }) => {
+        tag.className = `rc-badge ${tone}`;
+        tag.replaceChildren(...(mark ? [icon(mark, 13)] : []), el("span", { textContent: text }));
+      },
+    };
   }
 
   function scanCard(draft, file, who, list, match) {
-    const look = unsureFields(draft);
-    const copy = draft.possible_duplicate_of?.length > 0;
-    const categories = [...new Set((draft.items ?? []).map((i) => i.category).filter(Boolean))]
-      .map((c) => c[0].toUpperCase() + c.slice(1)).join(", ");
-    const items = draft.items?.length ?? 0;
-    const fields = [
-      ["Resident", personName()], ["Shop", draft.shop || "Not read"],
-      ["Date", draft.bill_date ? longDay(draft.bill_date) : "Not read", true],
-      ["Items", `${items} ${items === 1 ? "item" : "items"}${categories ? ` · ${categories}` : ""}`],
-    ];
-    if (draft.tax_cents != null) fields.push(["Tax", money(draft.tax_cents), true]);
-    if (match) fields.push(["Card payment", `${day(match.line_date)} · ${money(Math.abs(match.amount_cents))}`, true]);
-    const guessed = unsureItems(draft).length;
-    const tag = copy ? { tone: "warning", text: "Possible copy" } : match ? { text: "Matched", mark: "check" }
-      : look + guessed ? { tone: "warning", text: look + guessed === 1 ? "1 to check" : `${look + guessed} to check` } : { text: "Read", mark: "check" };
-    const edit = () => app.checkDraft({ person_id: who, draft, file });
-    const picks = look || !list.length ? null : itemPickers(draft, list);
-    const parts = resultCard({ eyebrow: "Bill total", figure: draft.total_cents == null ? "Not read" : money(draft.total_cents),
-      tag, fields, extra: picks ? [picks] : [] });
-    const save = button("Save bill", "primary", () => saveBill(draft, who, parts, save, picks));
-    // A shop, date or total not read clearly is checked beside the photo; anything else can be saved from here.
-    parts.row.append(...(look || (guessed && !picks) ? [button("Check and save", "primary", edit)] : [save, button("Edit", "outline", edit)]));
+    const edit = () => app.checkDraft({ person_id: who, draft: withPicks(draft, parts), file });
+    const parts = drawCard(window.ndcCards.bill(draft, { resident: personName(), match, categories: list }), (action) => {
+      if (action.name === "save_bill") saveBill(draft, who, parts, action.context.picks ?? []);
+      else if (action.name === "edit_bill") edit();
+    });
     return parts;
   }
 
   // A card changed by typed words is kept, greyed, above the new one, so the chat still shows what was read.
   function retire(parts) {
-    parts.card.querySelector(".rc-picks")?.remove();
+    parts.card.querySelector('[data-part="picks"]')?.remove();
     parts.row.replaceChildren();
     parts.note.textContent = "";
     parts.setTag({ tone: "muted", text: "Changed below" });
@@ -522,8 +610,10 @@
   }
 
   // Categories already picked on a card carry over when the card is changed.
-  const pickedOnCard = (parts) => [...parts.card.querySelectorAll(".rc-picks select")]
-    .filter((select) => select.value).map((select) => ({ index: Number(select.dataset.index), category: select.value }));
+  const pickedOnCard = (parts) => (parts.data.picks ?? [])
+    .filter((pick) => pick.category?.length).map((pick) => ({ index: pick.index, category: pick.category[0] }));
+  // The draft with the categories picked on its card, for Edit (Receipts opens it with those picks in place).
+  const withPicks = (draft, parts) => (parts ? window.billChanges.apply(draft, { items: pickedOnCard(parts) }) : draft);
 
   function changeSaid(result, draft) {
     const said = result.fields.map(({ field, value }) => ({
@@ -585,25 +675,28 @@
     const { bot, body } = botMessage(false);
     const what = ready.draft.shop ? `This ${ready.draft.shop} bill` : "This bill";
     const answer = el("p", { className: "answer-text", textContent: `${what} is ready to save. Check the details below, then save it.` });
-    const match = ready.draft.possible_duplicate_of?.length ? null : cardMatch(ready.draft, ready.space);
-    const parts = scanCard(ready.draft, ready.file, ready.person_id, ready.list ?? [], match);
+    const draft = withPicks(ready.draft, ready.parts);  // categories already picked on the card stay picked
+    const match = draft.possible_duplicate_of?.length ? null : cardMatch(draft, ready.space);
+    const parts = scanCard(draft, ready.file, ready.person_id, ready.list ?? [], match);
     body.append(answer, parts.card);
     $("chat-messages").append(bot);
-    pendingDraft = { ...ready, parts };
+    pendingDraft = { ...ready, draft, parts };
     header();
     toStart(bot);
   }
 
-  async function saveBill(draft, who, parts, save, picks) {
+  async function saveBill(draft, who, parts, picks) {
     if (who !== person()) { parts.note.textContent = `Pick ${draft.shop ?? "this bill"}'s resident again to save it.`; return; }
-    const chosen = new Map([...(picks?.querySelectorAll("select") ?? [])].map((s) => [Number(s.dataset.index), s]));
-    const empty = [...chosen.values()].filter((s) => !s.value);
-    chosen.forEach((s) => s.classList.toggle("invalid", !s.value));
+    const chosen = new Map(picks.filter((p) => p.category?.length).map((p) => [p.index, p.category[0]]));
+    const selects = [...parts.card.querySelectorAll('[data-part="picks"] select')];
+    const empty = picks.map((p, n) => (p.category?.length ? null : selects[n])).filter(Boolean);
+    selects.forEach((s) => s.classList.toggle("invalid", empty.includes(s)));
     if (empty.length) {
       parts.note.textContent = empty.length === 1 ? "Pick a category for the item above." : `Pick a category for ${empty.length} items.`;
       empty[0].focus();
       return;
     }
+    const save = parts.row.querySelector(".btn.primary");
     working(save, true, "Saving…");
     parts.note.textContent = "";
     try {
@@ -612,12 +705,12 @@
         body: JSON.stringify({
           shop: draft.shop, bill_date: draft.bill_date, total_cents: draft.total_cents, tax_cents: draft.tax_cents ?? null,
           items: draft.items.map((item, n) => ({ description: item.description, quantity: item.quantity, total_cents: item.total_cents,
-            category: chosen.get(n)?.value || item.category })),
+            category: chosen.get(n) || item.category })),
         }),
       });
       if (pendingDraft?.draft.draft_id === draft.draft_id) pendingDraft = null;
       header();
-      picks?.remove();
+      parts.card.querySelector('[data-part="picks"]')?.remove();
       parts.setTag(saved.flags?.length ? { tone: "warning", text: "Saved, check it" } : { tone: "positive", text: "Saved", mark: "check" });
       parts.row.replaceChildren(app.billLink({ bill_id: saved.id, person_id: who, bill_date: saved.bill_date }, "See bill"));
       // Who approved it, and when: the card keeps the record in the chat.
@@ -643,7 +736,8 @@
   async function scanPhoto(file, text, thumb = URL.createObjectURL(file)) {
     const who = person();
     if (!file || !who) return;
-    startThread("Add a bill");
+    startThread("Add a bill", true);
+    pendingDraft = null;
     const ticket = ++asking;
     busy(true);
     status("");
@@ -684,7 +778,7 @@
     const who = person();
     if (!file || !who) return;
     const month = app.month();
-    startThread("Card statement");
+    startThread("Card statement", true);
     const ticket = ++asking;
     busy(true);
     status("");
@@ -705,15 +799,10 @@
         + (open ? ` ${open} ${open === 1 ? "needs" : "need"} a look.` : open === 0 ? " Nothing needs a look." : "");
       const answer = el("p", { className: "answer-text" });
       reveal(answer, summary);
-      const fields = [["Resident", personName()], ["Month", monthName(month)]];
-      if (space) fields.push(["Paid by card", money(space.card_cents), true], ["Backed by a bill", money(space.matched_cents), true]);
-      const parts = resultCard({
-        eyebrow: "Card statement", figure: `${result.matched} of ${result.lines}`,
-        tag: open ? { tone: "warning", text: `${open} to check` } : { text: "All matched", mark: "check" }, fields,
+      const parts = drawCard(window.ndcCards.statement(result, space, { resident: personName(), month }), (action) => {
+        if (action.name === "open_page") app.open(action.context.page, month);
+        else if (action.name === "ask") ask(`Summarize reconciliation for ${monthName(action.context.month || month)}.`);
       });
-      parts.row.append(
-        button(open ? "Review flags" : "Open statement", "primary", () => app.show("reconcile")),
-        button("Ask about it", "outline", () => ask(`Summarize reconciliation for ${monthName(month)}.`)));
       turn.body.append(answer, parts.card);
       live.textContent = summary;
       toStart(turn.mine);
@@ -829,7 +918,7 @@
       ["Payee & Guardian Helper", "Monthly benefits, bills and reports", "payee"]];
     view.replaceChildren(
       el("h1", { className: "helpers-title", textContent: "Your helpers" }),
-      el("p", { className: "helpers-lead", textContent: "Helpers read your papers and get daily tasks ready for you to approve." }),
+      el("p", { className: "helpers-lead", textContent: "Turn on the helpers that read your papers and get daily tasks ready for you to approve." }),
       main,
       ...later.map(([name, sub, mark]) => el("article", { className: "helper-card" },
         el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon(mark, 18)),
@@ -892,6 +981,70 @@
 
   // Wiring ---------------------------------------------------------------------------------------------------------
 
+  // The chats list: docked at the left on a wide NDC Assist screen; otherwise a drawer from the menu button. The drawer
+  // is a scroll-snap strip (sheet | empty stop): a swipe, x, a tap outside or Esc slides it away, and it is closed once
+  // the sheet has left the screen (IntersectionObserver), so every way out ends the same.
+  const side = (() => {
+    const node = $("chat-side");
+    const scroller = node.querySelector(".side-scroller");
+    const sheet = node.querySelector(".side-sheet");
+    const opener = $("side-open");
+    const wide = matchMedia("(min-width: 900px)");
+    const behind = () => [$("chat"), document.querySelector(".top-bar"), document.querySelector("main.page")].filter(Boolean);
+    const isOpen = () => node.hasAttribute("aria-modal");
+    function closed() {
+      if (!isOpen()) return;
+      node.removeAttribute("aria-modal");
+      if (node.matches(":popover-open")) node.hidePopover();
+      behind().forEach((n) => { n.inert = false; });
+      opener.setAttribute("aria-expanded", "false");
+      if (!opener.hidden && opener.checkVisibility?.() !== false) opener.focus({ preventScroll: true });
+    }
+    async function open() {
+      if (node.classList.contains("docked") || isOpen()) return;
+      node.showPopover();
+      node.setAttribute("aria-modal", "true");
+      behind().forEach((n) => { n.inert = true; });
+      opener.setAttribute("aria-expanded", "true");
+      if (!CSS.supports("scroll-initial-target", "nearest")) {  // start off screen, so it slides in
+        scroller.scrollTo({ left: scroller.offsetWidth, behavior: "instant" });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }
+      scroller.scrollTo({ left: 0, behavior: "auto" });
+    }
+    function close() {
+      if (!isOpen()) return;
+      if (still()) { closed(); return; }
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: "auto" });
+    }
+    const shown = 1 / Math.max(window.innerWidth, 1);
+    new IntersectionObserver((entries) => {
+      if (entries.at(-1).intersectionRatio < shown && !node.classList.contains("docked")) closed();
+    }, { root: node, threshold: [shown, 1] }).observe(sheet);
+    if (!CSS.supports("animation-timeline: scroll()")) {  // the dim follows the swipe without scroll-driven animations
+      scroller.addEventListener("scroll", () => {
+        node.style.setProperty("--side-dim", String(Math.max(0, 1 - scroller.scrollLeft / Math.max(sheet.offsetWidth, 1))));
+      });
+    }
+    // Docked on NDC Assist's own wide screen; a drawer on a phone or over a page.
+    function place() {
+      const dock = document.body.dataset.view === "assist" && wide.matches;
+      if (dock) { closed(); node.removeAttribute("role"); } else node.setAttribute("role", "dialog");
+      node.classList.toggle("docked", dock);
+      opener.hidden = dock;
+    }
+    wide.addEventListener("change", place);
+    new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
+    place();
+    opener.addEventListener("click", open);
+    $("side-close").addEventListener("click", close);
+    node.addEventListener("click", (event) => { if (!sheet.contains(event.target)) close(); });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && isOpen()) { event.preventDefault(); close(); }
+    }, true);
+    return { open, close: () => { if (!node.classList.contains("docked")) close(); } };
+  })();
+
   const pickPhoto = () => $("chat-photo").click();
   function pickStatement() { $("chat-statement").click(); }
   const menu = $("add-menu");
@@ -923,18 +1076,30 @@
     attach(file, "card");
   });
   $("quick-scan").addEventListener("click", pickPhoto);
+  // "Upload receipt" on a card payment with no bill (Reconciliation): the bill is scanned here, with the payment named.
+  document.addEventListener("scanfor", ({ detail: line }) => {
+    const what = line.description ? ` at ${line.description}` : "";
+    $("question").value = `The bill for the card payment of ${money(Math.abs(line.amount_cents))}${what} on ${day(line.line_date)}`;
+    pickPhoto();
+  });
   $("quick-statement").addEventListener("click", pickStatement);
   $("quick-helpers").addEventListener("click", showHelpers);
   $("helpers-pill").addEventListener("click", () => (mode === "helpers" ? goHome() : showHelpers()));
   $("assist-back").addEventListener("click", goHome);
+  // A new chat: the start screen, ready for a question, a scan or a statement. The chat left stays in the list.
+  const newChat = () => { side.close(); goHome(); if (!touch()) $("question").focus({ preventScroll: true }); };
+  $("new-chat").addEventListener("click", newChat);
+  $("side-new").addEventListener("click", newChat);
   $("ask-form").addEventListener("submit", (event) => { event.preventDefault(); send(); });
   $("question").addEventListener("input", () => $("f-question").classList.remove("invalid"));
 
-  // "Ask about this month" on Reconciliation asks here.
+  // "Ask about this month" on Card statements asks here, in a new chat of its own named by the question (not added to
+  // whichever chat was open).
   document.addEventListener("askreconciliation", (event) => {
+    const question = `Summarize reconciliation for ${monthName(event.detail)}.`;
     app.show("assist");
-    if (mode !== "thread") startThread("Ask about spending");
-    ask(`Summarize reconciliation for ${monthName(event.detail)}.`);
+    startThread(question, true);
+    ask(question);
   });
   document.addEventListener("billsaved", (event) => {
     if (event.detail.from === "assist") return;
@@ -949,12 +1114,43 @@
     refreshHome();
   });
   document.addEventListener("tabshown", (event) => { if (event.detail === "assist" && mode === "home") { refreshHome(); refreshList(); } });
+  // Each resident's own chat: put away as it was, and brought back when that resident is picked again.
+  const chats = new Map();
+  let current = null;
+  function putAway() {
+    if (!current) return;
+    asking++;  // an answer still on its way belongs to the chat being put away: it is dropped
+    stopTimers();
+    busy(false);
+    status("");
+    $("chat-messages").querySelectorAll(".bot-label.working").forEach((working) => {
+      const bot = working.closest(".msg-bot");
+      if (bot.previousElementSibling?.classList.contains("msg-mine")) bot.previousElementSibling.remove();
+      bot.remove();
+    });
+    chats.set(current, { mode, title: $("chat-title").textContent, conversationId, pendingDraft,
+      nodes: [...$("chat-messages").childNodes], top: thread.scrollTop });
+  }
+  function bringBack(id) {
+    const kept = chats.get(id);
+    pendingDraft = kept?.pendingDraft ?? null;
+    if (kept?.mode !== "thread" || !kept.nodes.length) { goHome(); return; }
+    conversationId = kept.conversationId;
+    $("chat-messages").replaceChildren(...kept.nodes);
+    setMode("thread", kept.title);
+    thread.scrollTop = kept.top;
+  }
   document.addEventListener("personchange", () => {
-    pendingDraft = null;
+    refreshList();  // the side list is the resident's own chats
+    putAway();
     clearAttachment(true);  // a photo picked for one resident never goes to another
+    $("question").value = "";
     examples();
-    goHome();
+    current = person();
+    bringBack(current);
   });
+  // Links to the full pages (every bill, every card statement): NDC Assist steps aside for them.
+  document.querySelectorAll(".page-link").forEach((link) => link.addEventListener("click", () => app.show(link.dataset.page)));
 
   setMode("home");
   examples();

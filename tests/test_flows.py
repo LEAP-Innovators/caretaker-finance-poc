@@ -193,6 +193,29 @@ def test_every_graph_query_keeps_to_the_callers_people(monkeypatch):
         graph.query("MATCH (b:Bill) RETURN b", people=None)
 
 
+def test_a_graph_that_did_not_answer_is_not_waited_on_again_for_a_while(monkeypatch):
+    from neo4j.exceptions import ServiceUnavailable
+
+    monkeypatch.setenv("NEO4J_URI", "bolt://localhost:1")
+    monkeypatch.setattr(graph, "_resting_until", 0.0)
+    tried = []
+
+    class Down:
+        def session(self, **_):
+            tried.append(1)
+            raise ServiceUnavailable("no graph")
+
+    monkeypatch.setattr(graph, "driver", lambda: Down())
+    for _ in range(3):
+        with pytest.raises(graph.GraphOff):
+            graph.query("MATCH (p:Person) WHERE p.id IN $people RETURN p", people=frozenset({"p_a"}))
+    assert tried == [1]  # one wait, then the page's figures come straight back without the graph
+    monkeypatch.setattr(graph, "_resting_until", 0.0)
+    with pytest.raises(graph.GraphOff):
+        graph.query("MATCH (p:Person) WHERE p.id IN $people RETURN p", people=frozenset({"p_a"}))
+    assert tried == [1, 1]  # tried again once the rest is over
+
+
 # Embeddings --------------------------------------------------------------------------------------------------------
 
 def test_embeddings_go_through_the_gateway_in_order(monkeypatch):

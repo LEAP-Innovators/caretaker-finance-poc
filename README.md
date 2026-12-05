@@ -1,9 +1,11 @@
 # NDC Assist (Caretaker Finance PoC)
 
-A finance bot over the bills caretakers upload for the people they look after. On the page it is NDC Assist: an orb on
-every page opens the Business Office Helper's chat, and each scan, statement or question comes back as a card to
-approve. Typed words change a bill card before it is saved ("change the total to $52.73", `app/web/changes.js`), and a
-saved card says who saved it and when.
+A finance bot over the bills caretakers upload for the people they look after. On the page it is NDC Assist, the first
+screen on a phone or a computer: the Business Office Helper's chat, where each scan, statement or question comes back as
+an A2UI card to approve (`app/web/cards.js`, drawn by `app/web/a2ui.js` like every answer). Receipts and Reconciliation
+are full pages opened from links in the chat; there the orb brings NDC Assist back. Each resident has their own chat, and
+a scan opens a chat of its own. Typed words change a bill card before it is saved ("change the total to $52.73",
+`app/web/changes.js`), and a saved card says who saved it and when.
 Three parts in one app:
 
 | Part | Owner | Code | Page |
@@ -16,11 +18,17 @@ The spec (what each part builds, the shared contract, rubrics and evals) is the 
 
 Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
 unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
-workflow, the NDC Assist chat (the orb on every page) with the bills behind each answer, and evals E9 to E12 and E14. What is left for each part (for the
+workflow, the NDC Assist chat (the first screen) with the bills behind each answer, and evals E9 to E12 and E14. What is left for each part (for the
 Summarizer: the fund rules with PageIndex, and GraphRAG) is listed at the top of its `routes.py`.
 
 Every chat answer is also an [A2UI](https://a2ui.org/specification/v1.0-a2ui/) v1.0 surface (`app/summarizer/a2ui.py`):
-the answer, the steps and the bills as basic-catalog components plus their data, never HTML. The page draws it with
+the answer, the steps and the bills as basic-catalog components plus their data, never HTML. Beside an answer that
+found something sits a picture of it (`app/summarizer/visual.py`, built by code from the look-ups, never the model):
+figure tiles, bars by shop or category, the statement lines backed by a bill, what is waiting for a look, and links
+that open All bills or Card statements at that month. Each item waiting for a look can be handled right there: match
+the right bill, mark it checked, scan the missing bill, or Review on the page (the same calls as Card statements). Bills
+and statements are added in the chat only; the full pages show the data. A scan's card shows that scan only. The page
+draws it with
 `app/web/a2ui.js`, and an MCP client gets the same surface from the `ask` tool. The seed uses made-up names only.
 
 ## Run it

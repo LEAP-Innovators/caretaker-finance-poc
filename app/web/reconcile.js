@@ -22,12 +22,10 @@
   const root = document.querySelector("#reconcile-root");
   root.className = "recon";
   const month = el("input", {type:"month", value:"2026-11", required:true, className:"control"});
-  const file = el("input", {type:"file", accept:".csv,text/csv", required:true});
-  const submit = node("button","btn accent","Import statement");
   const message = node("p","body-sm secondary");
   message.setAttribute("role","status");
-  const form = node("form","recon-import",node("h2","title","Statement import"),
-    node("label","field","Statement month",month), node("label","field","Card statement · CSV",file), submit,message);
+  // Statements are added in NDC Assist only (like bills): this page shows a month and what needs a look.
+  const form = node("form","recon-import",node("label","field","Statement month",month), node("p","body-sm secondary","To add a card statement, use + in NDC Assist."),message);
   const stats = node("div","recon-stats");
   const queue = node("div","recon-queue");
   const count = node("span","badge neutral");
@@ -112,7 +110,7 @@
         metric("Open flags",data.flags.length,"flagged"));
       count.textContent=String(data.flags.length);
       queue.replaceChildren(...data.flags.map(item));
-      if (!data.flags.length) queue.append(node("p","secondary",data.lines?"No open flags for this month.":"Import a statement to start reviewing this month."));
+      if (!data.flags.length) queue.append(node("p","secondary",data.lines?"No open flags for this month.":"No card statement for this month yet. Add it with + in NDC Assist."));
       const rules=node("details","recon-resource",node("summary","","Fund rules"));
       for(const page of data.rules) for(const section of page.sections) {
         rules.append(node("details","rule",node("summary","",section.title+" · p. "+page.page),
@@ -125,26 +123,18 @@
       evidence.replaceChildren(node("h2","title","Evidence"),rules,links);
     } catch { if(id===version) queue.replaceChildren(node("p","","Could not load this statement."),el("button",{className:"btn outline sm",onclick:load},"Try again")); }
   }
-  form.onsubmit=async event=>{
-    event.preventDefault();
-    const selected=person(), data=new FormData();
-    data.append("person_id",selected); data.append("month",month.value); data.append("file",file.files[0]);
-    message.className="status"; submit.disabled=true; message.textContent="Matching statement…";
-    try {
-      const result=await api("/reconcile/statements",{method:"POST",body:data});
-      if(selected===person()){message.textContent=result.matched+" of "+result.lines+" lines matched."; await load();}
-    } catch(error){if(selected===person()) { message.className="status error"; message.textContent=importErrors[error.reason] || "We could not import this statement. Check the file and try again."; }}
-    finally {submit.disabled=false;}
-  };
+  form.onsubmit=event=>{ event.preventDefault(); load(); };
   // Loaded when the tab is on screen (by a click, the arrow keys or another part sending the person here), so a
   // hidden tab never shows old figures and costs nothing while it is away.
   const shown = () => app.shown("reconcile");
-  function reset(){file.value="";message.textContent="";if(shown()) load();}
+  function reset(){message.textContent="";if(shown()) load();}
   month.onchange=reset;
+  document.addEventListener("showmonth",event=>{ if(event.detail.page==="reconcile" && event.detail.month!==month.value) { month.value=event.detail.month; reset(); } });
   document.addEventListener("personchange",reset);
   // The Assist chat imports statements too: it says the same words when one is refused, and this tab catches up.
   app.statementMessage = error => importErrors[error.reason] || "We could not import this statement. Check the file and try again.";
   document.addEventListener("statementimported",event=>{ if(event.detail.person_id===person()) { month.value=event.detail.month; if(shown()) load(); } });
   document.addEventListener("billsaved",()=>{ if(shown()) load(); });
+  document.addEventListener("flagchanged",()=>{ if(shown()) load(); });  // a flag handled in the chat
   document.addEventListener("tabshown",event=>{ if(event.detail==="reconcile") load(); });
 })();

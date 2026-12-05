@@ -814,4 +814,151 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
 .recon-chevron {color:var(--positive)}.recon-body {padding:16px 20px;display:grid;gap:12px}.recon-body p {line-height:1.5}.recon-body>.btn {justify-self:start}
 .recon-option {flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px}.recon-option span {flex:1;min-width:130px}
 .recon-resource {border-top:1px solid var(--border);padding-top:12px}.recon-resource summary {cursor:pointer;font-weight:600}.rule {font-size:.86rem;margin-top:12px}.rule p {white-space:pre-line;padding:8px 0;line-height:1.55}.recon-queue>p {padding:20px}
-@media(max-width:780px){.recon-layout{grid-template-columns:1fr}.recon-summary{gap:6px;padding:14px}.recon-metric{padding:12px}.recon-stats{gap:6px}.recon-summary .badge{white-space:normal}.recon-import{order:0}}
+@media(max-width:780px){.recon-layout{grid-template-columns:1fr}.recon-summary{gap:6px;padding:14px}.recon-metric{padding:12px}.recon-stats{gap:6px}.recon-summary .badge{white-space:normal}.recon-import{order:-1}.recon-side{display:contents}}
+
+/* NDC Assist on its own screen: the first thing anyone sees, on a phone or a computer. The full pages open from links
+   in it; their bar's first button comes back here. */
+body[data-view="assist"] .top-bar, body[data-view="assist"] main.page, body[data-view="assist"] .assist-orb { display: none; }
+body[data-view="assist"] .assist-sheet {
+  inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none;
+  opacity: 1; transform: none; transition: none;
+}
+body[data-view="assist"] .assist-close { display: none; }
+@media (min-width: 601px) {
+  body[data-view="assist"] .assist { flex: 0 1 760px; max-width: 760px; margin-inline: auto; }
+}
+.brand-button {
+  border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm);
+}
+.brand-button:focus-visible { outline: 3px solid var(--border-focus); outline-offset: 4px; }
+.brand-back { color: var(--text-secondary); flex: none; }
+.assist-tools { display: flex; align-items: center; }
+.assist-tools:empty { display: none; }
+.assist-tools .btn.icon { color: var(--text-secondary); }
+
+/* The resident, at the top of the money card: picked here when NDC Assist has its own screen */
+.money-person {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--md);
+  padding-bottom: var(--md); border-bottom: 1px solid var(--border);
+}
+.money-person:empty { display: none; }
+.money-person label {
+  position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: nowrap;
+  font-size: 13px; color: var(--text-secondary);
+}
+.money-person select.control { flex: 0 1 230px; min-width: 0; }
+.money-person-name { font-size: 12px; color: var(--text-secondary); }
+
+/* Links to the full pages, and the account at the foot of home */
+.page-links { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--xs) var(--xl); }
+.page-link {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 var(--xs); border: 0; background: none;
+  color: var(--text-accent); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; border-radius: var(--r-xs);
+}
+.page-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.page-link:focus-visible { outline: 3px solid var(--border-focus); outline-offset: 2px; }
+.assist-account { display: flex; justify-content: center; }
+.assist-account:empty { display: none; }
+.assist-account .btn { color: var(--text-secondary); }
+
+/* A2UI cards: plain lists (the items to confirm) */
+.a2ui-plain { display: grid; gap: var(--sm); }
+
+/* The picture beside an answer (A2UI, app/summarizer/a2ui.py _summary): figure tiles, a meter, bars by shop or
+   category, what is waiting for a look, and links to the full pages. */
+.sum-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--sm); }
+.sum-tile { display: grid; gap: var(--xxs); padding: var(--md); border-radius: var(--r-md); background: var(--accent-surface); }
+.sum-tile-label { font-size: 12px; color: var(--text-secondary); }
+.sum-tile-value { font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--text-primary); overflow-wrap: anywhere; }
+.sum-bars { display: grid; gap: var(--sm); }
+.sum-bars > .a2ui-plain { display: grid; gap: var(--md); }
+.sum-bar { display: grid; gap: 6px; }
+.sum-bar-head { display: flex; align-items: baseline; gap: var(--sm); font-size: 14px; }
+.sum-bar-head .a2ui-caption { color: var(--text-secondary); font-size: 12px; }
+.sum-bar-head .figure { font-variant-numeric: tabular-nums; font-weight: 600; }
+.sum-meter { height: 8px; border-radius: var(--r-pill); background: var(--surface-sunken); overflow: hidden; position: relative; }
+.sum-meter::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--primary);
+  transform-origin: left center; transform: scaleX(var(--fill, 0));
+  transition: transform var(--slow) var(--smooth);
+}
+@starting-style { .sum-meter::after { transform: scaleX(0); } }
+.sum-flag { display: flex; align-items: center; gap: var(--sm); padding: var(--sm) 0; border-top: 1px solid var(--border); }
+.sum-flag .a2ui-column { display: grid; gap: var(--xxs); font-size: 14px; }
+.sum-flag .a2ui-caption { color: var(--text-secondary); font-size: 12.5px; }
+.sum-links { flex-wrap: wrap; }
+.sum-links > div { display: contents; }
+.sum-links .btn { flex: 1 1 140px; }
+@media (prefers-reduced-motion: reduce) { .sum-meter::after { transition: none; } }
+#scan-status:empty { display: none; }
+/* A waiting item handled in the chat: its buttons, then one line saying what was done. */
+.sum-flag { display: grid; gap: var(--xs); align-items: start; font-size: 14px; }
+.sum-flag-actions { display: flex; flex-wrap: wrap; gap: var(--xs); margin-top: var(--xs); }
+.sum-flag-actions > div { display: contents; }
+.sum-flag-actions .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; text-align: start; }
+.sum-flag-note { font-size: 13px; color: var(--negative); margin-top: var(--xs); }
+.sum-flag-note.done { color: var(--positive); font-weight: 600; }
+.sum-flag.handled > :is(p, span):not(.sum-flag-note) { color: var(--text-secondary); }
+/* Chats: New chat in the header; the chats list at the side (app/web/chat.js "side"). */
+.new-chat { gap: var(--xs); white-space: nowrap; }
+.assist-head-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .new-chat span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+.side-open { margin-left: calc(-1 * var(--sm)); color: var(--text-primary); flex: none; }
+.side-open:not([hidden]) + .assist-back { margin-left: calc(-1 * var(--xs)); }  /* in a chat: menu, then back home */
+@media (max-width: 480px) { .assist[data-mode="thread"] .assist-tools { display: none; } }  /* room for the title; on home */
+
+.chat-side { --side-w: min(300px, 82dvw, 100dvw - 24px); --side-dim: 0; }
+/* A drawer (phone, or over a page): fills the screen as a swipe strip, the sheet then an empty stop. */
+.chat-side:popover-open {
+  inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
+  background: transparent; border: 0; overflow: visible; color: var(--text-primary);
+}
+.chat-side::backdrop { background: rgb(10 12 24); opacity: calc(var(--side-dim) * 0.45); }
+.side-scroller {
+  display: grid; grid-template-columns: var(--side-w) 100%; height: 100%;
+  overflow-x: scroll; overscroll-behavior: none; scrollbar-width: none; scroll-snap-type: x mandatory;
+}
+@media (prefers-reduced-motion: no-preference) { .side-scroller { scroll-behavior: smooth; } }
+.side-scroller::after { content: ""; scroll-snap-align: end; scroll-initial-target: nearest; }
+.side-sheet {
+  display: flex; flex-direction: column; gap: var(--md); height: 100svh; min-width: 0;
+  padding: max(var(--md), env(safe-area-inset-top)) var(--md) var(--md);
+  background: var(--surface); border-right: 1px solid var(--border); box-shadow: var(--shadow-raised);
+  overflow-y: auto; scroll-snap-align: start; scrollbar-width: thin;
+}
+@supports (animation-timeline: scroll()) {
+  @property --side-dim { syntax: "<number>"; inherits: true; initial-value: 0; }
+  @keyframes side-dim { 0% { --side-dim: 1; } 100% { --side-dim: 0; } }
+  .chat-side:popover-open { timeline-scope: --side-strip; animation: side-dim linear both; animation-timeline: --side-strip; }
+  .side-scroller { scroll-timeline: --side-strip x; }
+}
+/* Docked: a column at the left of NDC Assist's own wide screen. */
+.chat-side.docked {
+  display: block; position: static; inset: auto; flex: none; width: 280px; height: 100%; margin: 0; padding: 0;
+  border: 0; background: var(--surface); overflow: hidden; color: var(--text-primary);
+}
+.chat-side.docked .side-scroller { display: block; overflow: visible; }
+.chat-side.docked .side-scroller::after { display: none; }
+.chat-side.docked .side-sheet { height: 100%; box-shadow: none; }
+.chat-side.docked .side-close { display: none; }
+@media (min-width: 900px) { body[data-view="assist"] .new-chat { display: none; } }
+
+.side-top { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding-inline: var(--xs); }
+.side-brand { font-weight: 700; font-size: 15px; }
+.side-new { justify-content: flex-start; gap: var(--sm); width: 100%; height: 44px; border-radius: var(--r-md); font-weight: 600; }
+.side-label { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-secondary); padding: var(--xs) var(--sm) 0; }
+.side-list { display: grid; gap: 2px; }
+.side-group { font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: var(--md) var(--sm) var(--xs); }
+.side-group:first-child { padding-top: 0; }
+.side-empty { font-size: 13px; color: var(--text-secondary); padding: var(--sm); }
+.side-row {
+  display: grid; gap: 1px; width: 100%; text-align: start; padding: var(--sm) var(--sm); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text-primary); font: inherit; cursor: pointer;
+  transition: background var(--fast) var(--ease-out);
+}
+.side-row:hover { background: var(--surface-sunken); }
+.side-row[aria-current="true"] { background: var(--accent-surface); }
+.side-row:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.side-row-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-row[aria-current="true"] .side-row-title { font-weight: 600; color: var(--text-accent); }
+.side-row-meta { font-size: 11.5px; color: var(--text-secondary); }

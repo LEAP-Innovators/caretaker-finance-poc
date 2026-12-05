@@ -413,9 +413,13 @@
     const wasChecking = draft !== null || wasReading;
     closeDraft();
     showForLine(null);
+    $("scan-form").reset();  // a photo chosen for one resident never stays ready to read for the next
+    showChosen();
     status($("scan-status"), wasReading
       ? `Reading stopped because the resident changed. Read the photo again to save it for ${personName()}.`
       : wasChecking ? `The bill you were checking was not saved. Read it again to save it for ${personName()}.` : "");
-    loadBills();
+    if (app.shown("receipts")) loadBills();
   });
+  // NDC Assist is the first screen: this page loads its bills when it is opened.
+  document.addEventListener("tabshown", (event) => { if (event.detail === "receipts") loadBills(); });
 })();

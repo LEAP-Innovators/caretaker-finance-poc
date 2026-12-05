@@ -100,6 +100,8 @@ def _ensure_summarizer(conn: sqlite3.Connection) -> None:
         conn.execute("alter table chats add column steps text not null default '[]'")
     if "tools_used" not in cols:
         conn.execute("alter table chats add column tools_used text not null default '[]'")
+    if "visual" not in cols:
+        conn.execute("alter table chats add column visual text not null default 'null'")
 
 
 def init() -> None:

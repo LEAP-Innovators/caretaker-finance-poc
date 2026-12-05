@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from typing import Any
 
 from . import db
@@ -202,17 +203,28 @@ def sync(person_id: str | None = None) -> dict[str, int]:
     return {kind: len(found[kind]) for kind, _ in WRITES}
 
 
+RESTING_SECONDS = 30
+_resting_until = 0.0  # after the graph fails to answer, reads skip it for a while instead of each waiting for it
+
+
 def query(cypher: str, *, people: frozenset[str] | None, **params: Any) -> list[dict]:
-    """A read-only query. `people` is the caller's people (None: everyone) and is passed as $people."""
+    """A read-only query. `people` is the caller's people (None: everyone) and is passed as $people.
+
+    A graph that did not answer is left alone for RESTING_SECONDS: the page's figures never wait on it again and again
+    (one wait of up to 15 s, not one per request)."""
+    global _resting_until
     from neo4j import READ_ACCESS
     from neo4j.exceptions import Neo4jError, DriverError
     if "$people" not in cypher:
         raise ValueError("every graph query keeps to the caller's people: use $people")
+    if time.monotonic() < _resting_until:
+        raise GraphOff("graph_unavailable")
     try:
         with driver().session(default_access_mode=READ_ACCESS) as session:
             result = session.execute_read(lambda tx: tx.run(cypher, people=None if people is None else sorted(people),
                                                             **params).data())
     except (Neo4jError, DriverError, OSError):
         forget()
+        _resting_until = time.monotonic() + RESTING_SECONDS
         raise GraphOff("graph_unavailable") from None
     return result
