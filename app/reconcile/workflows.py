@@ -22,13 +22,13 @@ class StatementRequest:
 class ReconcileStatement:
     @workflow.run
     async def run(self, request: StatementRequest) -> dict:
-        for activity, summary in (("reconcile.read_lines", "Read the card statement lines"),
-                                  ("reconcile.match", "Match each card payment to a saved bill"),
-                                  ("reconcile.check_unusual", "Flag missing bills, differing and unusual amounts")):
+        for activity, summary in (("reconcile.read_lines", "Read the transactions"),
+                                  ("reconcile.match", "Reconcile each transaction with a receipt"),
+                                  ("reconcile.check_unusual", "Raise exceptions: missing receipts, amount mismatches, unusual amounts")):
             await workflow.execute_activity(activity, request, summary=summary, start_to_close_timeout=TIMEOUT,
                                             retry_policy=RETRY)
         return await workflow.execute_activity("reconcile.finish", request, result_type=dict,
-                                               summary="Count what matched and what needs a look",
+                                               summary="Count what is reconciled and the exceptions",
                                                start_to_close_timeout=TIMEOUT, retry_policy=RETRY)
 
 

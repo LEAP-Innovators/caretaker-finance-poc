@@ -148,7 +148,7 @@ def test_money_in_is_left_alone():
 def test_flag_words_name_shop_day_and_amount_never_an_id():
     found = outcomes(person_a_bills())
     words = [matching.detail(d) for d in found.values() if d.flag]
-    assert "The card paid $47.62 on Nov 21, but the Kroger bill that day says $45.62." in " ".join(words)
+    assert "The transaction is $47.62 on Nov 21, but the Kroger receipt that day says $45.62." in " ".join(words)
     assert "Great Clips Nov 10, Great Clips Nov 12" in " ".join(words)
     assert not any("b_0" in w for w in words)
 

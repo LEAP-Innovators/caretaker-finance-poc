@@ -11,7 +11,7 @@ from typing import Callable
 from .. import llm
 from .categories import CATEGORIES
 
-PROMPT = ("Pick the spending category for one item on a shop bill. Answer with exactly one of: "
+PROMPT = ("Pick the expense category for one item on a receipt. Answer with exactly one of: "
           + ", ".join(CATEGORIES) + ". Item: {description}. Shop: {shop}.")
 
 

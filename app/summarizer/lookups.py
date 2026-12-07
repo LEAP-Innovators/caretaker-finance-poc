@@ -39,14 +39,15 @@ FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
 TAX_NOTE = "Category amounts add up the items in that category; tax is not in any category."
-INCOMPLETE = ("Some items in these bills have no amount on the bill, so there is no exact total. Say the total can't be "
-              "given because of that, how many items have no amount, and that the bill can be checked on the Receipts tab.")
-NOTHING = ("No saved bills match these filters, so there is no figure to give. Answer: I can't see that yet, "
-           "and suggest another person, month or shop.")
-KINDS = {"duplicate_bill": "possible copy of another bill", "missing_receipt": "card payment with no bill",
-         "amount_mismatch": "card payment and bill differ a little", "unusual_amount": "unusual amount",
-         "choose_match": "card payment that could be one of several bills",
-         "unclear_bill": "unclear bill: read with low confidence, a person must check it against the photo"}
+INCOMPLETE = ("Some items on these receipts have no amount, so there is no exact total. Say the total can't be "
+              "given because of that, how many items have no amount, and that the receipt can be reviewed on the Receipts tab.")
+NOTHING = ("No recorded receipts match these filters, so there is no figure to give. Answer: I can't see that yet, "
+           "and suggest another person, month or merchant.")
+KINDS = {"duplicate_bill": "possible duplicate", "missing_receipt": "missing receipt: a transaction with no receipt",
+         "amount_mismatch": "amount mismatch: the transaction and its receipt differ a little",
+         "unusual_amount": "unusual amount",
+         "choose_match": "multiple possible receipts for one transaction",
+         "unclear_bill": "unclear receipt: read with low confidence, a person must review it against the photo"}
 
 
 class Refusal(Exception):
@@ -130,7 +131,7 @@ class Ledger:
     def behind(bills: list[dict]) -> dict:
         listed = [{"bill_id": b["id"], "person": b["person"], "shop": b["shop"], "bill_date": b["bill_date"],
                    **({"amount_cents": b["amount_cents"]} if b["amount_cents"] is not None
-                      else {"amount": "not known: an item has no amount on the bill"})} for b in bills[:MAX_BILLS]]
+                      else {"amount": "not known: an item has no amount on the receipt"})} for b in bills[:MAX_BILLS]]
         return {"bills": listed, **({"bills_not_listed": len(bills) - MAX_BILLS} if len(bills) > MAX_BILLS else {})}
 
     def spend_total(self, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> dict:
@@ -248,7 +249,7 @@ FILTERS = {
     "person_id": {"type": "string", "description": "One resident's id, from the residents in the context. Leave out for "
                                                    "every resident you look after."},
     "category": {"type": "string", "enum": list(CATEGORIES)},
-    "shop": {"type": "string", "description": "Shop name, for example Walmart"},
+    "shop": {"type": "string", "description": "Merchant name, for example Walmart"},
     "date_from": {"type": "string", "description": "First day, YYYY-MM-DD"},
     "date_to": {"type": "string", "description": "Last day, YYYY-MM-DD, included"},
 }
@@ -330,9 +331,9 @@ def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | No
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
-        return {"found": "nothing", "note": "No shops on the graph for this resident yet."}
+        return {"found": "nothing", "note": "No merchants on the graph for this resident yet."}
     return {"for": person_id, "shops": [{"shop": r["shop"], "bill_count": r["bill_count"]} for r in rows],
-            "note": "Shop names and counts only; dollar totals still come from spend_total or spend_by."}
+            "note": "Merchant names and counts only; dollar totals still come from spend_total or spend_by."}
 
 
 def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, picked: str | None = None) -> dict:
@@ -357,22 +358,22 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
-        return {"count": 0, "flags": [], "note": "No open flags on the graph for this resident."}  # an answer, not "nothing"
+        return {"count": 0, "flags": [], "note": "No open exceptions on the graph for this resident."}  # an answer, not "nothing"
     return {"count": len(rows), "flags": [{"person": r["person"], "kind": r["kind"], "detail": r["detail"]}
                                          for r in rows],
-            "note": "Flag details from the graph; amounts still come from ledger look-ups if needed."}
+            "note": "Exception details from the graph; amounts still come from ledger look-ups if needed."}
 
 
 def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None) -> list[Tool]:
     ledger = Ledger(people, picked)
     out = [
-        Tool("spend_total", "Total spent, with the bills behind it. Filter by resident, category, shop and dates.",
+        Tool("spend_total", "Total expenses, with the receipts behind them. Filter by resident, expense category, merchant and dates.",
              _schema(), _safe(ledger.spend_total)),
-        Tool("spend_by", "Totals per resident (group_by person), category, shop or month, biggest first, with the bills behind them.",
+        Tool("spend_by", "Expense totals per resident (group_by person), category, merchant (group_by shop) or month, biggest first, with the receipts behind them.",
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
                      required=["group_by"]), _safe(ledger.spend_by)),
         Tool("list_bills",
-             "List saved bills. For recently added, uploaded or saved bills use order_by=saved_at; "
+             "List recorded receipts. For recently added, uploaded or recorded receipts use order_by=saved_at; "
              "leave purchase-date filters empty unless requested. For latest purchases use bill_date.",
              _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT},
                       "order_by": {"type": "string", "enum": ["bill_date", "saved_at"]}}),
@@ -385,21 +386,21 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
                                           "description": "The fund-rule question in plain words."}},
               "required": ["question"], "additionalProperties": False},
              _safe(fund_rules)),
-        Tool("graph_shops", "Which shops a resident uses, from the Neo4j graph (no dollar totals).",
+        Tool("graph_shops", "Which merchants a resident uses, from the Neo4j graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_shops(people, person_id, picked))),
-        Tool("graph_flags", "Open flags for a resident from the Neo4j graph (relationships / review items).",
+        Tool("graph_flags", "Open exceptions for a resident from the Neo4j graph (relationships / review items).",
              _schema(only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_flags(people, person_id, picked))),
     ]
     if reconciliation:
         out.extend([
             Tool("reconciliation_status",
-                 "Monthly statement lines, matched bills and open review issues for one resident.",
+                 "Monthly transactions, how many are reconciled with receipts, and open exceptions for one resident.",
                  _schema({"month": {"type": "string", "description": "YYYY-MM"}},
                          required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
             Tool("open_flags",
-                 "Things still to look at: possible copies, card payments with no bill, amounts that differ.",
+                 "Open exceptions to review: possible duplicates, missing receipts, amount mismatches, unusual amounts, unclear receipts.",
                  _schema(only=("person_id",)), _safe(ledger.open_flags)),
         ])
     return out

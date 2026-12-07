@@ -68,8 +68,8 @@ async def import_statement(file: UploadFile, person_id: str = Form(...), month: 
             return await temporal.run(ReconcileStatement.run, request,
                                       workflow_id=f"reconcile-{db.new_id('run')}",
                                       task_queue=temporal.queue(TASK_QUEUE),
-                                      summary=f"Match {await run_in_threadpool(db.person_name, person_id)}'s "
-                                              f"{datetime.strptime(month, '%Y-%m'):%B %Y} card statement to saved bills")
+                                      summary=f"Reconcile {await run_in_threadpool(db.person_name, person_id)}'s "
+                                              f"{datetime.strptime(month, '%Y-%m'):%B %Y} transactions with receipts")
         for step in (steps.read_lines, steps.match, steps.check_unusual):
             await run_in_threadpool(step, request)
         return await run_in_threadpool(steps.finish, request)

@@ -23,7 +23,7 @@ from functools import partial
 
 from fastapi import HTTPException
 
-from .. import access, db
+from .. import access, db, feedback
 from . import a2ui, lookups, turn, visual
 from .guards import CANT_SEE, NO_CHANGE, dollars_in, off_topic, other_resident
 
@@ -170,19 +170,21 @@ def step_text(step: dict, names: dict[str, str]) -> str:
     person = arguments.get("person_id")
     who = names.get(person, "someone else") if person else "everyone you can see"
     category, shop = arguments.get("category"), arguments.get("shop")
-    what = f"{category} spending" if category else f"spending at {shop}" if shop else "all spending"
+    what = f"{category} expenses" if category else f"expenses at {shop}" if shop else "all expenses"
     if step["name"] == "spend_total":
         text = f"Added up {what} for {who}"
     elif step["name"] == "spend_by":
-        text = f"Compared {what} by {arguments.get('group_by', 'group')} for {who}"
+        by = {"person": "resident", "category": "expense category", "shop": "merchant"}.get(
+            arguments.get("group_by"), arguments.get("group_by") or "group")
+        text = f"Compared {what} by {by} for {who}"
     elif step["name"] == "list_bills":
-        text = f"Listed the bills for {who}"
+        text = f"Listed the receipts for {who}"
         text += f" ({category} only)" if category else f" at {shop}" if shop else ""
     elif step["name"] == "reconciliation_status":
-        return f"Checked statement lines, matches and open flags for {who} in {month_label(arguments.get('month'))}."
+        return f"Checked transactions, reconciliation and open exceptions for {who} in {month_label(arguments.get('month'))}."
     elif step["name"] == "open_flags":
         count = found.get("flags", 0)
-        return f"Checked what is waiting for a look for {who}: " + (
+        return f"Checked the open exceptions for {who}: " + (
             "nothing open" if not count else "1 open" if count == 1 else f"{count} open")
     elif step["name"] == "fund_rules":
         pages = found.get("pages") or []
@@ -192,15 +194,15 @@ def step_text(step: dict, names: dict[str, str]) -> str:
         return f"Looked up the fund rules: cited page {page}"
     elif step["name"] in ("graph_shops", "graph_flags"):
         count = found.get("bills", found.get("flags", 0))
-        label = "shops" if step["name"] == "graph_shops" else "flags"
+        label = "merchants" if step["name"] == "graph_shops" else "exceptions"
         return f"Followed the graph for {who}: {count} {label}" if count else f"Followed the graph for {who}: nothing"
     else:
-        text = f"Looked at saved bills for {who}"
+        text = f"Looked at recorded receipts for {who}"
     text += _when(arguments)
     if found.get("nothing"):
-        return text + ": no saved bills match"
+        return text + ": no recorded receipts match"
     count = found.get("bills", 0)
-    return text + (": 1 bill" if count == 1 else f": {count} bills")
+    return text + (": 1 receipt" if count == 1 else f": {count} receipts")
 
 
 def _load_history(conn, conversation_id: str) -> tuple[list[dict], set[int]]:
@@ -240,9 +242,9 @@ def _get_conversation(conn, conversation_id: str | None, caller_id: str, person_
 def offline_example(question, person_id, name, people, trace):
     """Answer the demo's November 2026 starter questions from the same scoped ledger."""
     prompts = {
-        f"How much did {name} spend in November?": "total",
+        f"How much did {name} spend in November?": "total",  # vocabulary-ok: words people type
         f"How much went on groceries for {name} in November?": "groceries",
-        f"Which shop cost the most for {name} in November?": "shop",
+        f"Which shop cost the most for {name} in November?": "shop",  # vocabulary-ok: words people type
     }
     normalized = " ".join(question.casefold().rstrip("?.!").split())
     normalized = normalized.removesuffix(" 2026")
@@ -265,23 +267,23 @@ def offline_example(question, person_id, name, people, trace):
     arguments = {**filters, **({"group_by": "shop"} if kind == "shop" else {})}
     trace.append({"name": tool, "arguments": arguments, "found": turn.found(data), "seen": data})
     if data.get("found") == "nothing":
-        return {"answer": f"No saved bills match this question for {name} in November 2026.",
+        return {"answer": f"No recorded receipts match this question for {name} in November 2026.",
                 "bill_ids": [], "figures": [], "tools_used": [tool]}
     if data.get("found") == "incomplete" or "total_cents" not in data:  # an item with no amount: no exact figure
         count = data.get("items_without_amount", 1)
         return {"answer": f"I can't give an exact total for {name}: {count} {'item has' if count == 1 else 'items have'} "
-                          "no amount on the bill. You can check it on the Receipts tab.",
+                          "no amount on the receipt. You can review it on the Receipts tab.",
                 "bill_ids": [b["bill_id"] for b in data.get("bills", [])], "figures": [], "tools_used": [tool]}
     bills = data["bills"]
     if kind == "shop":
         amount = data["groups"][0]["total_cents"]
         shops = [g["group"] for g in data["groups"] if g["total_cents"] == amount]
-        text = f"Highest shop spending for {name} in November 2026: {', '.join(shops)} ({money_text(amount)}{' per shop' if len(shops) > 1 else ''})."
+        text = f"Highest merchant expenses for {name} in November 2026: {', '.join(shops)} ({money_text(amount)}{' per merchant' if len(shops) > 1 else ''})."
         bills = [b for b in bills if b["shop"] in shops]
     else:
         amount = data["total_cents"]
-        category = " on groceries before tax" if kind == "groceries" else ""
-        text = f"{name} spent {money_text(amount)}{category} in November 2026, based on {data['bill_count']} saved bills."
+        category = " for groceries before tax" if kind == "groceries" else ""
+        text = f"{name}'s expenses were {money_text(amount)}{category} in November 2026, based on {data['bill_count']} recorded receipts."
     return {"answer": text, "figures": [amount], "bill_ids": [b["bill_id"] for b in bills], "tools_used": [tool]}
 
 
@@ -324,9 +326,9 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     elif month and person_id and allowed:
         summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
         name = next(p["name"] for p in people if p["id"] == person_id)
-        text = (f"{name}, {month_label(month)}: {summary['matched']} of {summary['lines']} statement lines matched. "
-                f"Open flags: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
-                else f"No statement lines or open flags for {name} in {month_label(month)}.")
+        text = (f"{name}, {month_label(month)}: {summary['matched']} of {summary['lines']} transactions reconciled. "
+                f"Open exceptions: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
+                else f"No transactions or open exceptions for {name} in {month_label(month)}.")
         result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
                   "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
         trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month},
@@ -348,6 +350,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         if new:
             conn.execute("""insert into conversations (id, caller_id, person_id, title, created_at, updated_at)
                             values (?, ?, ?, ?, ?, ?)""", (conversation_id, caller_id, person_id, question[:200], now, now))
+        elif not conn.execute("select 1 from conversations where id = ?", (conversation_id,)).fetchone():
+            raise Refused("conversation_not_found", 404)  # deleted while the answer was being worked out
         conn.execute(
             """insert into chats
                (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used, visual, created_at)
@@ -453,6 +457,22 @@ def _live_note(meta: dict, person_id: str, caller: access.Caller) -> dict | None
     return {"summary": built["summary"], "figures": [1], "answer": built["answer"], "bills": built["bills"]}
 
 
+def delete_conversation(conversation_id: str, caller_id: str) -> dict:
+    """Deletes one of the caller's chats for good: every question and answer in it and the feedback given on them.
+    Only the owner may delete it (the same rule as opening it). Receipts, transactions and exceptions it showed are
+    records of their own and stay."""
+    caller = _caller(caller_id, None)
+    with db.session() as conn:
+        row = conn.execute("select caller_id from conversations where id = ?", (conversation_id,)).fetchone()
+        if not row or row["caller_id"] != caller.id:
+            raise Refused("conversation_not_found", 404)
+        conn.execute("delete from feedback where chat_id in (select id from chats where conversation_id = ?)",
+                     (conversation_id,))
+        conn.execute("delete from chats where conversation_id = ?", (conversation_id,))
+        conn.execute("delete from conversations where id = ?", (conversation_id,))
+    return {"deleted": conversation_id}
+
+
 def list_conversations(caller_id: str, person_id: str | None = None) -> list[dict]:
     """The caller's past chats for one resident (or chats with no resident if person_id is omitted), newest first,
     each with how many questions it has and its latest answer, short."""
@@ -512,7 +532,7 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
             meta, answer, live = _note_meta(turn_row), turn_row["answer"], None
             summary = None if meta else _saved_picture(turn_row)
             if meta and meta["kind"] == "scan" and not bills:
-                answer = f"{answer} It was not saved; scan it again to add it."
+                answer = f"{answer} It was not recorded; scan it again to add it."
             pending.append((meta, row["person_id"]))
             messages.append({
                 "chat_id": turn_row["id"], "question": turn_row["question"], "answer": answer,
@@ -523,6 +543,9 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
                 "tools_used": json.loads(turn_row["tools_used"] or "[]"),
                 "created_at": turn_row["created_at"],
             })
+        rated = feedback.given(conn, caller.id, [m["chat_id"] for m in messages])
+        for message in messages:
+            message["feedback"] = rated.get(message["chat_id"])
     # Saved lists, statements and reports are drawn again as they stand now (outside the read above: they read too).
     for message, (meta, person_id) in zip(messages, pending):
         if meta and meta["kind"] in LIVE_NOTES and (live := _live_note(meta, person_id, caller)):

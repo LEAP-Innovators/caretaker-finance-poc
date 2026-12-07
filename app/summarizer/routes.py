@@ -5,6 +5,7 @@
                              "bills", "steps"} out (service.py)
     GET  /chats?person_id=  that resident's conversations for the caller (title = first question), newest first
     GET  /chats/{id}        one conversation with its turns, bills and steps (owner only)
+    DELETE /chats/{id}      deletes it for good, with its answers and their feedback (owner only)
 
 Built and tested (tests/summarizer, evals E9-E12 and E14):
     lookups.py     spend_total, spend_by, list_bills, open_flags, fund_rules, graph look-ups
@@ -84,5 +85,13 @@ async def save_note(body: dict = Body(...), caller: access.Caller = Depends(ASK)
 async def open_chat(conversation_id: str, caller: access.Caller = Depends(ASK)):
     try:
         return await run_in_threadpool(service.get_conversation, conversation_id, caller.id)
+    except service.Refused as error:
+        raise HTTPException(error.status, error.reason) from None
+
+
+@router.delete("/chats/{conversation_id}")
+async def delete_chat(conversation_id: str, caller: access.Caller = Depends(ASK)):
+    try:
+        return await run_in_threadpool(service.delete_conversation, conversation_id, caller.id)
     except service.Refused as error:
         raise HTTPException(error.status, error.reason) from None

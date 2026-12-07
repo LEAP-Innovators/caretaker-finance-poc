@@ -182,9 +182,9 @@ def _follow_up(conn, bill_id: str, person_id: str) -> None:
 
 
 # A bill the reader read with doubt (a blurry, torn or faded receipt: confidence under 0.85, reading.py) and saved with
-# that doubtful value unchanged is an unclear bill: a person checks it against the photo before it counts as clean.
+# that doubtful value unchanged is an unclear receipt: a person checks it against the photo before it counts as clean.
 # A value the person corrected was looked at already, so it raises nothing.
-UNCLEAR = {"shop": "shop name", "bill_date": "date", "total_cents": "total", "tax_cents": "tax"}
+UNCLEAR = {"shop": "merchant name", "bill_date": "date", "total_cents": "total", "tax_cents": "tax"}
 
 
 def _unclear(draft: dict, values: dict) -> str | None:
@@ -196,8 +196,8 @@ def _unclear(draft: dict, values: dict) -> str | None:
     names = [UNCLEAR[key] for key in doubtful]
     said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
     verb = "was" if len(names) == 1 else "were"
-    return (f"The {said} {verb} hard to read on this bill. Check {'it' if len(names) == 1 else 'them'} against the "
-            "photo, then mark it checked.")
+    return (f"The {said} {verb} hard to read on this receipt. Check {'it' if len(names) == 1 else 'them'} against the "
+            "photo, then mark it as reviewed.")
 
 
 def save(draft_id: str, body: dict) -> dict:
@@ -226,10 +226,10 @@ def save(draft_id: str, body: dict) -> dict:
         flags = []
         if copies:
             first = copies[0]
-            same = "same shop, total and day" if first["why"] == "same_total_same_day" else "same shop and total"
+            same = "same merchant, total and day" if first["why"] == "same_total_same_day" else "same merchant and total"
             day = date.fromisoformat(first["bill_date"])
-            detail = (f"Looks like a copy of the {first['shop'] or 'same shop'} bill from {day:%b} {day.day}: {same}. "
-                      "Check it before it is counted twice.")
+            detail = (f"Possible duplicate of the {first['shop'] or 'same merchant'} receipt from {day:%b} {day.day}: {same}. "
+                      "Review it before it is counted twice.")
             flag = {"id": db.new_id("f"), "kind": "duplicate_bill", "bill_id": bill_id, "detail": detail}
             conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
                             values (?, 'duplicate_bill', ?, ?, 'open', ?)""", (flag["id"], bill_id, detail, db.now()))

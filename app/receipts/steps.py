@@ -45,7 +45,7 @@ class ReceiptsNexus:
     async def read_receipt(self, ctx: nexus.WorkflowRunOperationContext,
                            request: ScanRequest) -> nexus.WorkflowHandle[dict]:
         return await ctx.start_workflow(ScanBill.run, request, id=f"{scope()}receipts-scan-{request.draft_id}",
-                                        static_summary=f"Read a bill photo for {db.person_name(request.person_id)} "
+                                        static_summary=f"Read a receipt photo for {db.person_name(request.person_id)} "
                                                        "(asked by an agent)")
 
 

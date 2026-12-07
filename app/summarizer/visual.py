@@ -20,7 +20,7 @@ from datetime import date
 
 MAX_BARS = 8
 MAX_FLAGS = 4
-GROUPS = {"category": "By category", "shop": "By shop", "month": "By month", "person": "By resident"}
+GROUPS = {"category": "By category", "shop": "By merchant", "month": "By month", "person": "By resident"}
 
 
 def _money(cents: int) -> str:
@@ -80,9 +80,9 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
         title_month = title_month or month
         title_person = title_person or names.get(arguments.get("person_id") or "")
         if name == "spend_total":
-            label = f"Spent on {arguments['category']}" if arguments.get("category") else "Spent"
+            label = f"Expenses: {arguments['category']}" if arguments.get("category") else "Expenses"
             tile(label, _money(seen["total_cents"]) if "total_cents" in seen else "Not known yet")
-            tile("Bills", str(seen.get("bill_count", 0)))
+            tile("Receipts", str(seen.get("bill_count", 0)))
             pages.setdefault("receipts", month)
         elif name == "spend_by" and seen.get("groups") and bars is None:
             group_by = seen.get("group_by", "")
@@ -91,28 +91,28 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
             bars = {"title": GROUPS.get(group_by, "Breakdown"), "rows": [
                 {"name": _group_name(group_by, g["group"]),
                  "value": _money(g["total_cents"]) if "total_cents" in g else "Not known yet",
-                 "note": _count(g.get("bill_count", 0), "bill", "bills"),
+                 "note": _count(g.get("bill_count", 0), "receipt", "receipts"),
                  "share": round((g.get("total_cents") or 0) / top, 3)} for g in seen["groups"][:MAX_BARS]]}
             if len(seen["groups"]) > MAX_BARS:
                 bars["more"] = f"and {len(seen['groups']) - MAX_BARS} more"
             if "total_cents" in seen:
-                tile("Spent", _money(seen["total_cents"]))
-            tile("Bills", str(len(seen.get("bills", [])) + seen.get("bills_not_listed", 0)))
+                tile("Expenses", _money(seen["total_cents"]))
+            tile("Receipts", str(len(seen.get("bills", [])) + seen.get("bills_not_listed", 0)))
             pages.setdefault("receipts", month)
         elif name == "list_bills" and seen.get("bills"):
-            tile("Bills", str(seen.get("bill_count", len(seen["bills"]))))
+            tile("Receipts", str(seen.get("bill_count", len(seen["bills"]))))
             pages.setdefault("receipts", month)
         elif name == "reconciliation_status":
             lines, matched = seen.get("lines", 0), seen.get("matched", 0)
             if lines:
-                meter = {"label": "Card payments matched to a bill", "value": f"{matched} of {lines}",
+                meter = {"label": "Transactions reconciled", "value": f"{matched} of {lines}",
                          "share": round(matched / lines, 3)}
-            tile("To check", str(seen.get("open_flag_count", 0)))
-            flags += [{"what": f["kind"][:1].upper() + f["kind"][1:], "detail": f.get("detail") or "",
+            tile("Exceptions", str(seen.get("open_flag_count", 0)))
+            flags += [{"what": KINDS.get(f["kind"], f["kind"]), "detail": f.get("detail") or "",
                        "bill_id": f.get("bill_id")} for f in seen.get("flags", [])]
             pages["reconcile"] = month
         elif name == "open_flags":
-            tile("To check", str(seen.get("count", 0)))
+            tile("Exceptions", str(seen.get("count", 0)))
             flags += [{"what": f["what"][:1].upper() + f["what"][1:], "detail": f.get("detail") or "",
                        "bill_id": f.get("bill_id")} for f in seen.get("open_flags", [])]
             pages.setdefault("reconcile", None)
@@ -132,8 +132,8 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
         out["flags"] = [{**f, "month": review_month, "actions": [action("Review", "review", month=review_month)]}
                         for f in unique[:MAX_FLAGS]]
         if len(unique) > MAX_FLAGS:
-            out["flags_more"] = f"and {len(unique) - MAX_FLAGS} more on Card statements"
-    labels = {"receipts": "All bills", "reconcile": "Card statements"}
+            out["flags_more"] = f"and {len(unique) - MAX_FLAGS} more in Reconciliation"
+    labels = {"receipts": "All receipts", "reconcile": "Reconciliation"}
     out["links"] = [{"label": labels[page], "page": page, "month": month or ""} for page, month in pages.items()]
     return out
 
@@ -169,36 +169,36 @@ def tasks(rows: list[dict], month: str | None, writable: bool, limit: int = MAX_
     items = []
     for row in rows[:limit]:
         kind = row.get("kind")
-        what = KINDS.get(kind, kind or "Flag")
+        what = KINDS.get(kind, kind or "Exception")
         acts = []
         if writable:
             flag = {"flag_id": row["id"]}
             if kind == "choose_match":
-                acts += [action(f"Match {o['shop']} · {_day(o['bill_date'])} · {_money(o['total_cents'] or 0)}", "choose",
+                acts += [action(f"Reconcile with {o['shop']} · {_day(o['bill_date'])} · {_money(o['total_cents'] or 0)}", "choose",
                                 bill_id=o["bill_id"], **flag) for o in (row.get("options") or [])[:MAX_OPTIONS]]
             elif kind == "missing_receipt":
-                acts += [action("Scan the bill", "scan", person_id=row.get("person_id"), line_date=row.get("line_date"),
+                acts += [action("Scan the receipt", "scan", person_id=row.get("person_id"), line_date=row.get("line_date"),
                                 amount_cents=row.get("amount_cents") or 0, description=row.get("description") or "", **flag),
-                         action("Close without a bill", "resolve", **flag)]
+                         action("Close without a receipt", "resolve", **flag)]
             elif kind == "amount_mismatch":
-                acts.append(action("Same purchase, match it", "resolve", **flag))
+                acts.append(action("Same purchase, reconcile it", "resolve", **flag))
             elif kind == "duplicate_bill":
-                acts += [action("It is a copy, clear it", "resolve", **flag),
-                         action("Not a copy, count it", "not_copy", **flag)]
+                acts += [action("Confirm duplicate", "resolve", **flag),
+                         action("Not a duplicate, count it", "not_copy", **flag)]
             else:
-                acts.append(action("Checked, it is right", "resolve", **flag))
+                acts.append(action("Mark as reviewed", "resolve", **flag))
         if row.get("bill_id") and kind != "choose_match":
-            acts.append(action("Open bill", "open", bill_id=row["bill_id"], person_id=row.get("person_id"),
+            acts.append(action("Open receipt", "open", bill_id=row["bill_id"], person_id=row.get("person_id"),
                                bill_date=row.get("bill_date"), month=(row.get("bill_date") or "")[:7] or None))
         if kind in LINE_KINDS or kind not in KINDS:
             acts.append(action("Review", "review", month=review_month))
         items.append({"what": what, "detail": row.get("detail") or "", "bill_id": row.get("bill_id"),
                       "month": review_month, "actions": acts})
-    more = f"and {len(rows) - limit} more on Card statements" if len(rows) > limit else None
+    more = f"and {len(rows) - limit} more in Reconciliation" if len(rows) > limit else None
     return items, more
 
 
-KINDS = {"duplicate_bill": "Possible copy of another bill", "missing_receipt": "Missing bill",
-         "amount_mismatch": "Card payment and bill differ a little", "unusual_amount": "Unusual amount",
-         "choose_match": "Card payment that could be one of several bills",
-         "unclear_bill": "Unclear bill, needs a person to check"}
+KINDS = {"duplicate_bill": "Possible duplicate", "missing_receipt": "Missing receipt",
+         "amount_mismatch": "Amount mismatch", "unusual_amount": "Unusual amount",
+         "choose_match": "Multiple possible receipts",
+         "unclear_bill": "Unclear receipt, needs review"}

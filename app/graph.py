@@ -166,8 +166,8 @@ PRUNES: list[tuple[str, str]] = [
 UNMATCH = """MATCH (l:CardLine)-[m:MATCHES]->(b:Bill) WHERE NOT (l.id + ' ' + b.id) IN $pairs DELETE m"""
 
 
-KEYS = [("Caretaker", "id"), ("Person", "id"), ("Bill", "id"), ("Item", "id"), ("Shop", "key"), ("Category", "name"),
-        ("CardLine", "id"), ("Flag", "id")]
+KEYS = [("Caretaker", "id"), ("Person", "id"), ("Bill", "id"), ("Item", "id"), ("Shop", "key"), ("Category", "name"),  # vocabulary-ok: graph labels
+        ("CardLine", "id"), ("Flag", "id")]  # vocabulary-ok: graph labels
 
 
 def sync(person_id: str | None = None) -> dict[str, int]:

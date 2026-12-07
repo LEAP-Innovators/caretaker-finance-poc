@@ -579,6 +579,25 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
   text-decoration: underline; text-underline-offset: 2px;
 }
 
+/* Feedback under an answer: thumbs up or down, then an optional note (chat.js feedbackRow). */
+.fb { margin-top: var(--sm); display: grid; gap: 8px; }
+.fb-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-secondary); }
+.fb-ask { margin-right: 4px; }
+.fb-thumb {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: 999px;
+  background: none; color: var(--text-secondary); cursor: pointer;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.fb-thumb:hover { background: var(--surface-sunken); color: var(--text-primary); }
+.fb-thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.fb-thumb[aria-pressed="true"] { color: var(--primary); border-color: var(--primary); background: var(--surface-sunken); }
+.fb-said { margin-left: 4px; }
+.fb-form { display: flex; gap: 8px; max-width: 520px; }
+.fb-form[hidden] { display: none; }
+.fb-note { flex: 1; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .fb-thumb { transition: none; } }
+@media print { .fb { display: none; } }
+
 /* Print or save as PDF: one answer (a family statement) on a page of its own (chat.js printAnswer). */
 .print-copy { display: none; }
 @media print {
@@ -863,6 +882,7 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
 .recon-chevron {color:var(--positive)}.recon-body {padding:16px 20px;display:grid;gap:12px}.recon-body p {line-height:1.5}.recon-body>.btn {justify-self:start}
 .recon-option {flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px}.recon-option span {flex:1;min-width:130px}
 .recon-resource {border-top:1px solid var(--border);padding-top:12px}.recon-resource summary {cursor:pointer;font-weight:600}.rule {font-size:.86rem;margin-top:12px}.rule p {white-space:pre-line;padding:8px 0;line-height:1.55}.recon-queue>p {padding:20px}
+.recon-sources {display:grid;gap:8px}.recon-sources .badge {vertical-align:middle}.recon-csv {margin:0;padding:10px 12px;border-radius:10px;background:var(--surface-sunken);font-size:.8rem;line-height:1.5;overflow-x:auto;white-space:pre}
 @media(max-width:780px){.recon-layout{grid-template-columns:1fr}.recon-summary{gap:6px;padding:14px}.recon-metric{padding:12px}.recon-stats{gap:6px}.recon-summary .badge{white-space:normal}.recon-import{order:-1}.recon-side{display:contents}}
 
 /* NDC Assist on its own screen: the first thing anyone sees, on a phone or a computer. The full pages open from links
@@ -1011,3 +1031,20 @@ body[data-view="assist"] .assist-close { display: none; }
 .side-row-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-row[aria-current="true"] .side-row-title { font-weight: 600; color: var(--text-accent); }
 .side-row-meta { font-size: 11.5px; color: var(--text-secondary); }
+/* Delete a chat (chat.js confirmDelete): the bin shows on hover or focus (always on a touch screen), then asks once. */
+.side-item { position: relative; }
+.side-item .side-row { padding-inline-end: 40px; }
+.side-delete {
+  position: absolute; inset-block-start: 50%; inset-inline-end: 4px; translate: 0 -50%;
+  display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text-secondary); cursor: pointer; opacity: 0;
+  transition: opacity var(--fast) var(--ease-out), background var(--fast) var(--ease-out);
+}
+.side-item:hover .side-delete, .side-item:focus-within .side-delete { opacity: 1; }
+.side-delete:hover { background: var(--surface-sunken); color: var(--negative); }
+.side-delete:focus-visible { opacity: 1; outline: 2px solid var(--border-focus); outline-offset: -2px; }
+@media (hover: none) { .side-delete { opacity: 1; } }
+.side-item.confirming { display: grid; gap: var(--xs); padding: var(--sm); border-radius: var(--r-sm); background: var(--surface-sunken); }
+.side-confirm-text { font-size: 13px; color: var(--text-primary); }
+.side-confirm-actions { display: flex; gap: var(--xs); justify-content: flex-end; }
+@media (prefers-reduced-motion: reduce) { .side-delete { transition: none; } }

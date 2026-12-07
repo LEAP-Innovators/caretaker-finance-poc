@@ -106,7 +106,7 @@ def test_open_flags_give_the_amounts_behind_their_words(client):
     found = lookups.Ledger(C1_PEOPLE).open_flags()
     assert found["count"] == 1
     flag = found["open_flags"][0]
-    assert flag["person"] == "Agnes Ellis" and flag["card_payment_cents"] == 5273 and flag["what"] == "card payment with no bill"
+    assert flag["person"] == "Agnes Ellis" and flag["card_payment_cents"] == 5273 and flag["what"] == "missing receipt: a transaction with no receipt"
 
 
 # POST /chat --------------------------------------------------------------------------------------------------------
@@ -129,22 +129,22 @@ def test_an_answer_carries_its_figure_and_the_bills_behind_it(client, scripted):
 def test_the_answer_says_how_it_was_worked_out_in_plain_words(client, scripted):
     scripted["model"] = model(("spend_total", {"person_id": "p_a", "category": "groceries", **NOV}))
     body = client.post("/chat", json={"question": "Groceries?", "person_id": "p_a"}).json()
-    assert body["steps"] == ["Added up groceries spending for Agnes Ellis in November 2026: 5 bills"]
+    assert body["steps"] == ["Added up groceries expenses for Agnes Ellis in November 2026: 5 receipts"]
 
 
 def test_steps_name_no_ids_and_no_amounts(client):
     names = {"p_a": "Agnes Ellis"}
     cases = [
         ({"name": "spend_by", "arguments": {"group_by": "shop", "date_from": "2026-11-10", "date_to": "2026-11-20"},
-          "found": {"bills": 1}}, "Compared all spending by shop for everyone you can see from Nov 10 to Nov 20, 2026: 1 bill"),
+          "found": {"bills": 1}}, "Compared all expenses by merchant for everyone you can see from Nov 10 to Nov 20, 2026: 1 receipt"),
         ({"name": "list_bills", "arguments": {"person_id": "p_a", "shop": "walmart"}, "found": {"nothing": True}},
-         "Listed the bills for Agnes Ellis at walmart: no saved bills match"),
+         "Listed the receipts for Agnes Ellis at walmart: no recorded receipts match"),
         ({"name": "open_flags", "arguments": {}, "found": {"flags": 2}},
-         "Checked what is waiting for a look for everyone you can see: 2 open"),
+         "Checked the open exceptions for everyone you can see: 2 open"),
         ({"name": "spend_total", "arguments": {"person_id": "p_b"}, "found": {"refused": "That resident is not one you look after."}},
          "Tried a look-up that was turned down: That resident is not one you look after."),
         ({"name": "spend_total", "arguments": {"person_id": "p_zz", "date_from": "bad"}, "found": {"bills": 3}},
-         "Added up all spending for someone else: 3 bills"),
+         "Added up all expenses for someone else: 3 receipts"),
     ]
     for step, text in cases:
         assert service.step_text(step, names) == text
@@ -220,8 +220,8 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
     question = {"question": "Summarize reconciliation for 2026-11.", "person_id": "p_a"}
     reply = client.post("/chat", json=question).json()
     assert reply["tools_used"] == ["reconciliation_status"]
-    assert "0 of 1 statement lines matched" in reply["answer"]
-    assert "Open flags: 1" in reply["answer"]
+    assert "0 of 1 transactions reconciled" in reply["answer"]
+    assert "Open exceptions: 1" in reply["answer"]
     assert client.post("/chat", json={**question, "person_id": "p_b"},
                        headers={"X-Caller": "c_1"}).status_code == 403
     scripted["model"] = model(("reconciliation_status", {"person_id": "p_a", "month": "2026-11"}),

@@ -48,7 +48,7 @@ def test_the_same_bill_again_is_saved_with_a_duplicate_flag(client):
     again = client.post(f"/receipts/{second['draft_id']}/save", json=checked(second)).json()
     assert again["duplicate_of"] == kept["id"] and [f["kind"] for f in again["flags"]] == ["duplicate_bill"]
     detail = again["flags"][0]["detail"]  # plain words for the caretaker: the shop and day, never an id
-    assert "Walmart bill from Nov 14" in detail and kept["id"] not in detail
+    assert "Walmart receipt from Nov 14" in detail and kept["id"] not in detail
     listed = client.get("/bills", params={"person_id": "p_a"}).json()
     assert [f["kind"] for row in listed if row["id"] == again["id"] for f in row["open_flags"]] == ["duplicate_bill"]
     assert [row["open_flags"] for row in listed if row["id"] == kept["id"]] == [[]]

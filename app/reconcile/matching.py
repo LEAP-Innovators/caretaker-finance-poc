@@ -100,11 +100,11 @@ def detail(decision: Decision) -> str:
     if decision.outcome == "choose_match":
         by_date = sorted(decision.bills, key=lambda b: b["bill_date"])
         options = ", ".join(f"{b['shop']} {day(b['bill_date'])}" for b in by_date)
-        return f"The card paid {paid}. It could be any of these bills: {options}. Pick the right one."
+        return f"The transaction of {paid} could be any of these receipts: {options}. Pick the right one."
     if decision.outcome == "amount_mismatch":
         bill = decision.bills[0]
-        return (f"The card paid {paid}, but the {bill['shop']} bill that day says {money(bill['total_cents'])}. "
-                "Often tax or a tip. Check the bill.")
+        return (f"The transaction is {paid}, but the {bill['shop']} receipt that day says {money(bill['total_cents'])}. "
+                "Often tax or a tip. Review the receipt.")
     if decision.outcome == "missing_receipt":
-        return f"The card paid {paid} and no bill matches it. Upload the bill if you have it."
+        return f"The transaction of {paid} has no receipt. Upload the receipt if you have it."
     return ""

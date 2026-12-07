@@ -48,8 +48,8 @@ async def _run_bill_saved(bill_id: str, person_id: str) -> dict:
         return await temporal.run(BillSaved.run, BillSavedRequest(bill_id, person_id),
                                   workflow_id=f"bill-saved-{bill_id}", task_queue=temporal.queue(TASK_QUEUE),
                                   wait=AFTER_SAVE_WAIT,
-                                  summary=f"After a bill is saved for {await run_in_threadpool(db.person_name, person_id)}: "
-                                          "match it to the card statement, update the graph")
+                                  summary=f"After a receipt is recorded for {await run_in_threadpool(db.person_name, person_id)}: "
+                                          "reconcile it with a transaction, update the graph")
     result = await run_in_threadpool(rematch.bill_saved, bill_id)
     return {**result, "graph": await run_in_threadpool(_sync_now, person_id)}
 
@@ -103,7 +103,7 @@ async def sync_graph_at_start() -> bool:
         return False
     return await temporal.start(SyncGraph.run, SyncRequest(), workflow_id="graph-sync-all",
                                 task_queue=temporal.queue(TASK_QUEUE),
-                                summary="Copy every resident's bills and card payments into the graph")
+                                summary="Load every resident's receipts and transactions into the graph")
 
 
 async def scan_via_nexus(photo: bytes, person_id: str) -> dict:
@@ -117,5 +117,5 @@ async def scan_via_nexus(photo: bytes, person_id: str) -> dict:
                                                          "draft_id": draft_id})
     return await temporal.run(ScanViaNexus.run, call, workflow_id=f"nexus-scan-{draft_id}",
                               task_queue=temporal.queue(TASK_QUEUE),
-                              summary=f"An agent asks the receipts service to read a bill for "
+                              summary=f"An agent asks the receipts service to read a receipt for "
                                       f"{await run_in_threadpool(db.person_name, person_id)}")

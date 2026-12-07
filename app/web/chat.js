@@ -35,6 +35,10 @@
     admit: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
     papers: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h4M7 13h10M7 17h6"/>',
     payee: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/>',
+    up: '<path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7"/>',
+    down: '<path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1z"/><path d="M17 14l-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.9 3H17"/>',
+    learn: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/>',
   };
   const icon = (name, size = 16) => {
     const span = el("span", { className: "ico" });
@@ -52,12 +56,12 @@
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   // On a touch screen, putting the cursor in the box opens the keyboard over the chat: only when asked for.
   const touch = () => matchMedia("(pointer: coarse)").matches;
-  const PHASES = [[0, "Reading your question…"], [1200, "Looking through saved bills…"],
-    [2800, "Checking every figure against the bills…"]];
-  const SCAN_PHASES = [[0, "Reading the bill…"], [1500, "Finding the shop, date and total…"],
-    [4000, "Sorting each item into a category…"]];
-  const STATEMENT_PHASES = [[0, "Reading the statement…"], [1200, "Matching each card payment to a saved bill…"],
-    [3000, "Checking for anything unusual…"]];
+  const PHASES = [[0, "Reading your question…"], [1200, "Looking through recorded receipts…"],
+    [2800, "Checking every figure against the receipts…"]];
+  const SCAN_PHASES = [[0, "Reading the receipt…"], [1500, "Finding the merchant, date and total…"],
+    [4000, "Sorting each item into an expense category…"]];
+  const STATEMENT_PHASES = [[0, "Reading the transactions…"], [1200, "Reconciling each transaction with a receipt…"],
+    [3000, "Checking for exceptions…"]];
   const SETTLE = 450;
   const panel = $("chat");
   const thread = $("chat-thread");
@@ -298,7 +302,7 @@
   function billRow(bill) {
     return el("li", {},
       el("span", { className: "what" }, el("span", { className: "when", textContent: `${day(bill.bill_date)} · ` }), bill.shop),
-      el("span", { className: "figure mono", textContent: money(bill.total_cents) }), app.billLink(bill, "See bill"));
+      el("span", { className: "figure mono", textContent: money(bill.total_cents) }), app.billLink(bill, "See receipt"));
   }
 
   // An answer arrives as an A2UI surface (app/summarizer/a2ui.py); A2UI.render draws it with this page's look.
@@ -319,9 +323,9 @@
 
   // A waiting item handled right in the chat (app/summarizer/visual.py tasks): match the right bill, close it as
   // checked, scan the missing bill, or open Card statements. The same calls as the Card statements page, so both agree.
-  const FLAG_GONE = "Already handled. Card statements has the latest.";
-  const DONE = { choose: "Matched. The card payment now has its bill.", not_copy: "Done. It counts as its own bill now.",
-    resolve: "Cleared. Marked as checked.", clear_spike: "Checked. It is no longer shown for this month." };
+  const FLAG_GONE = "Already handled. Reconciliation has the latest.";
+  const DONE = { choose: "Reconciled. The transaction now has its receipt.", not_copy: "Done. It counts as its own receipt now.",
+    resolve: "Cleared. Marked as reviewed.", clear_spike: "Reviewed. It is no longer shown for this month." };
   async function flagAction(act, node) {
     if (act.do === "review") { app.open("reconcile", act.month); return; }
     if (act.do === "bills") { app.open("receipts", act.month); return; }
@@ -350,7 +354,7 @@
         : { method: "POST" });
       said = DONE[act.do] ?? DONE.resolve;
       const paid = act.do === "not_copy" ? reply?.matched_card_lines?.[0] : null;
-      if (paid) said += ` It matches the card payment of ${money(Math.abs(paid.amount_cents))} on ${day(paid.line_date)}.`;
+      if (paid) said += ` It reconciles the transaction of ${money(Math.abs(paid.amount_cents))} on ${day(paid.line_date)}.`;
     } catch (error) {
       // The item is still open: say why beside it, and leave the other choices to pick from.
       const keep = (text, drop = false) => {
@@ -364,8 +368,8 @@
         live.textContent = text;
       };
       if (error.reason === "bill_not_eligible") {
-        keep(act.do === "choose" ? "That bill is already matched to another card payment. Pick another one."
-          : "That bill is matched to another payment now. Use Review to sort it out.", act.do === "choose");
+        keep(act.do === "choose" ? "That receipt already reconciles another transaction. Pick another one."
+          : "That receipt reconciles another transaction now. Open it in Reconciliation to sort it out.", act.do === "choose");
         return;
       }
       if (error.status !== 409 && error.status !== 404) { keep("That did not go through. Try again."); return; }
@@ -391,7 +395,7 @@
       box.append(folded("How I worked this out", false, el("ol", {}, ...reply.steps.map((step) => el("li", { textContent: step })))));
     }
     if (reply.bills.length) {
-      const title = reply.bills.length === 1 ? "The bill behind this answer" : `The ${reply.bills.length} bills behind this answer`;
+      const title = reply.bills.length === 1 ? "The receipt behind this answer" : `The ${reply.bills.length} receipts behind this answer`;
       box.append(folded(title, reply.bills.length <= 3, el("ul", { className: "a2ui-list" }, ...reply.bills.map(billRow))));
     }
     return box;
@@ -405,8 +409,8 @@
     if (!fold && !figure) return null;
     const count = reply.bills?.length ?? 0;
     const { card } = resultCard({
-      eyebrow: figure ? "Amount" : "From saved bills", figure,
-      tag: count ? { text: count === 1 ? "From 1 bill" : `From ${count} bills`, mark: "check" } : null,
+      eyebrow: figure ? "Amount" : "From recorded receipts", figure,
+      tag: count ? { text: count === 1 ? "From 1 receipt" : `From ${count} receipts`, mark: "check" } : null,
       extra: fold ? [fold] : [],
     });
     return card;
@@ -418,8 +422,47 @@
     turn.body.append(drawn);
     const card = answerCard(reply, drawn);
     if (card) turn.body.append(card);
+    if (reply.chat_id && !reply.note) turn.body.append(feedbackRow(reply.chat_id, reply.feedback));
     live.textContent = reply.answer;
     if (animate && turn.mine) toStart(turn.mine);
+  }
+
+  // Feedback: a thumbs up or down under each answer, and an optional note. Kept with who gave it (POST /feedback);
+  // using it to improve answers, matching and categories is coming next (My helpers says so).
+  function feedbackRow(chatId, given) {
+    let rating = given?.rating ?? null;
+    const said = el("span", { className: "fb-said" });
+    said.setAttribute("role", "status");
+    const note = el("input", { className: "control sm fb-note", maxLength: 500, autocomplete: "off",
+      placeholder: "What should it have said? (optional)", ariaLabel: "Feedback note (optional)" });
+    const form = el("form", { className: "fb-form", noValidate: true }, note, el("button", { type: "submit", className: "btn outline sm", textContent: "Send" }));
+    form.hidden = true;
+    const thumb = (value, label) => {
+      const node = el("button", { type: "button", className: "fb-thumb", title: label, ariaLabel: label }, icon(value, 15));
+      node.setAttribute("aria-pressed", String(rating === value));
+      node.addEventListener("click", () => { if (rating !== value) send(value, ""); form.hidden = false; note.focus(); });
+      return node;
+    };
+    const up = thumb("up", "Helpful"), down = thumb("down", "Not helpful");
+    async function send(value, text) {
+      try {
+        const kept = await api("/feedback", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chat_id: chatId, rating: value, note: text }) });
+        rating = kept.rating;
+        up.setAttribute("aria-pressed", String(rating === "up"));
+        down.setAttribute("aria-pressed", String(rating === "down"));
+        said.textContent = text ? "Thanks, your note is kept." : "Thanks for the feedback.";
+        if (text) { form.hidden = true; note.value = ""; }
+      } catch {
+        said.textContent = "Could not send. Try again.";
+      }
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (rating && note.value.trim()) send(rating, note.value.trim());
+    });
+    return el("div", { className: "fb" }, el("div", { className: "fb-row" },
+      el("span", { className: "fb-ask", textContent: "Was this helpful?" }), up, down, said), form);
   }
 
   function paintSaved(messages) {
@@ -515,7 +558,37 @@ ${row.last}` : row.title },
       el("span", { className: "side-row-meta", textContent: [when(row.updated_at), `${turns} ${turns === 1 ? "question" : "questions"}`].filter(Boolean).join(" · ") }));
     item.dataset.id = row.conversation_id;
     item.addEventListener("click", () => { side.close(); openConversation(row.conversation_id, row.title); });
-    return item;
+    const remove = el("button", { type: "button", className: "side-delete", title: "Delete chat",
+      ariaLabel: `Delete chat: ${row.title}` }, icon("trash", 15));
+    const wrap = el("div", { className: "side-item" }, item, remove);
+    remove.addEventListener("click", () => confirmDelete(wrap, row));
+    return wrap;
+  }
+
+  // Delete a chat: asked once in place (the row turns into the question), then gone for good, with its answers and
+  // their feedback. The receipts and transactions it showed stay. An open chat that is deleted goes back to Home.
+  function confirmDelete(wrap, row) {
+    const before = [...wrap.childNodes];
+    const said = el("p", { className: "side-confirm-text", textContent: "Delete this chat? This can't be undone." });
+    const keep = button("Cancel", "ghost sm", () => { wrap.classList.remove("confirming"); wrap.replaceChildren(...before); before[1].focus(); });
+    const yes = button("Delete", "danger sm", async () => {
+      working(yes, true, "Delete");
+      keep.disabled = true;
+      try {
+        await api(`/chats/${encodeURIComponent(row.conversation_id)}`, { method: "DELETE" });
+        if (conversationId === row.conversation_id) goHome();
+        status("Chat deleted.");
+        refreshList();
+      } catch (error) {
+        said.textContent = error.status === 404 ? "This chat is already gone." : "Could not delete. Try again.";
+        working(yes, false, "Delete");
+        keep.disabled = false;
+        if (error.status === 404) refreshList();
+      }
+    });
+    wrap.classList.add("confirming");
+    wrap.replaceChildren(said, el("div", { className: "side-confirm-actions" }, keep, yes));
+    keep.focus();
   }
   // The open chat is marked in the list (and said to screen readers).
   function markOpen() {
@@ -574,7 +647,7 @@ ${row.last}` : row.title },
 
   function examples() {
     const name = personName();
-    const list = name ? [`How much did ${name} spend in November 2026?`, `How much went on groceries for ${name} in November 2026?`,
+    const list = name ? [`What were ${name}'s total expenses in November 2026?`, `How much went on groceries for ${name} in November 2026?`,
       `Can the fund pay for gift cards?`] : [];
     $("ask-examples").replaceChildren(...list.map((text) => {
       const item = el("button", { type: "button", className: "home-chip", textContent: text });
@@ -601,12 +674,12 @@ ${row.last}` : row.title },
 
   function readSummary(draft, match) {
     const items = draft.items?.length ?? 0;
-    const shop = draft.shop ? `a ${draft.shop} bill` : "a bill";
+    const shop = draft.shop ? `a ${draft.shop} receipt` : "a receipt";
     const when = draft.bill_date ? ` from ${day(draft.bill_date)}` : "";
     const total = draft.total_cents == null ? "" : ` for ${money(draft.total_cents)}`;
     if (match) {
-      const what = draft.shop ? `this ${draft.shop} bill` : "this bill";
-      return `I matched ${what} to ${personName()}'s card payment of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}. Check the details below before you save it.`;
+      const what = draft.shop ? `this ${draft.shop} receipt` : "this receipt";
+      return `This reconciles ${what} with ${personName()}'s transaction of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}. Check the details below before you save it.`;
     }
     return [`I read ${shop}${when}${total}, with ${items} ${items === 1 ? "item" : "items"}.`,
       toCheck(draft) ? "Check the details below, then save it." : "Check the details below before you save it.",
@@ -669,7 +742,7 @@ ${row.last}` : row.title },
   function changeSaid(result, draft) {
     const said = result.fields.map(({ field, value }) => ({
       total_cents: `the total to ${money(value)}`, tax_cents: `the tax to ${money(value)}`,
-      bill_date: `the date to ${day(value)}`, shop: `the shop to ${value}`,
+      bill_date: `the date to ${day(value)}`, shop: `the merchant to ${value}`,
     })[field]);
     const byCategory = new Map();
     for (const { index, category } of result.items) byCategory.set(category, [...(byCategory.get(category) ?? []), index]);
@@ -699,7 +772,7 @@ ${row.last}` : row.title },
     body.append(answer);
     if (!found) {
       const example = unsureItems(now.draft)[0]?.description ?? now.draft.items?.[0]?.description ?? "Snack mix";
-      const help = result.unclear ?? `I can change the total, tax, date or shop, or an item's category. For example: "change the date to Nov 15" or "${example} is groceries".`;
+      const help = result.unclear ?? `I can change the total, tax, date or merchant, or an item's expense category. For example: "change the date to Nov 15" or "${example} is groceries".`;
       reveal(answer, help);
       live.textContent = help;
       toStart(mine);
@@ -709,7 +782,7 @@ ${row.last}` : row.title },
     retire(now.parts);
     const match = draft.possible_duplicate_of?.length ? null : cardMatch(draft, now.space);
     const ready = toCheck(draft) ? "Check the card, then save it." : "Check the card before you save it.";
-    const said = `Done. I changed ${changeSaid(result, draft)}.${match ? ` It now matches ${personName()}'s card payment of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}.` : ""} ${ready}`;
+    const said = `Done. I changed ${changeSaid(result, draft)}.${match ? ` It now reconciles ${personName()}'s transaction of ${money(Math.abs(match.amount_cents))} on ${day(match.line_date)}.` : ""} ${ready}`;
     reveal(answer, said);
     const parts = scanCard(draft, now.file, now.person_id, now.list ?? [], match);
     body.append(parts.card);
@@ -722,9 +795,9 @@ ${row.last}` : row.title },
 
   // "Ready to save" on home opens the bill's card again in a chat.
   function reopenDraft(ready) {
-    startThread("Add a bill");
+    startThread("Add a receipt");
     const { bot, body } = botMessage(false);
-    const what = ready.draft.shop ? `This ${ready.draft.shop} bill` : "This bill";
+    const what = ready.draft.shop ? `This ${ready.draft.shop} receipt` : "This receipt";
     const answer = el("p", { className: "answer-text", textContent: `${what} is ready to save. Check the details below, then save it.` });
     const draft = withPicks(ready.draft, ready.parts);  // categories already picked on the card stay picked
     const match = draft.possible_duplicate_of?.length ? null : cardMatch(draft, ready.space);
@@ -737,7 +810,7 @@ ${row.last}` : row.title },
   }
 
   async function saveBill(draft, who, parts, picks) {
-    if (who !== person()) { parts.note.textContent = `Pick ${draft.shop ?? "this bill"}'s resident again to save it.`; return; }
+    if (who !== person()) { parts.note.textContent = `Pick ${draft.shop ?? "this receipt"}'s resident again to save it.`; return; }
     const chosen = new Map(picks.filter((p) => p.category?.length).map((p) => [p.index, p.category[0]]));
     const selects = [...parts.card.querySelectorAll('[data-part="picks"] select')];
     const empty = picks.map((p, n) => (p.category?.length ? null : selects[n])).filter(Boolean);
@@ -763,14 +836,14 @@ ${row.last}` : row.title },
       header();
       parts.card.querySelector('[data-part="picks"]')?.remove();
       parts.setTag(saved.flags?.length ? { tone: "warning", text: "Saved, check it" } : { tone: "positive", text: "Saved", mark: "check" });
-      parts.row.replaceChildren(app.billLink({ bill_id: saved.id, person_id: who, bill_date: saved.bill_date }, "See bill"));
+      parts.row.replaceChildren(app.billLink({ bill_id: saved.id, person_id: who, bill_date: saved.bill_date }, "See receipt"));
       // Who approved it, and when: the card keeps the record in the chat.
       const by = app.caretaker()?.caretaker;
       parts.row.prepend(el("p", { className: "rc-audit", textContent: `${by ? `Saved by ${by}` : "Saved"} · ${timeFormat.format(new Date())}` }));
       const matched = saved.matched_card_lines ?? [];
       const text = saved.flags?.length ? `Saved. ${saved.flags[0].detail}`
-        : matched.length ? `Saved. It matches the card payment of ${money(Math.abs(matched[0].amount_cents))} on ${day(matched[0].line_date)}.`
-          : `Saved to ${personName()}'s bills.`;
+        : matched.length ? `Saved. It reconciles the transaction of ${money(Math.abs(matched[0].amount_cents))} on ${day(matched[0].line_date)}.`
+          : `Saved to ${personName()}'s receipts.`;
       const line = el("p", { className: "answer-text follow" });
       reveal(line, text);
       parts.card.after(line);
@@ -780,21 +853,21 @@ ${row.last}` : row.title },
       const kept = notes.get(draft.draft_id);
       if (kept) {
         notes.delete(draft.draft_id);
-        const shop = saved.shop || draft.shop || "The bill";
+        const shop = saved.shop || draft.shop || "The receipt";
         keepNote({ kind: "scan", person_id: who, chat_id: kept.chat_id, question: kept.question, bill_ids: [saved.id],
-          answer: `Saved ${shop}, ${money(saved.total_cents ?? draft.total_cents ?? 0)}, to ${personName()}'s bills. ${text.startsWith("Saved. ") ? text.slice(7) : ""}`.trim() });
+          answer: `Saved ${shop}, ${money(saved.total_cents ?? draft.total_cents ?? 0)}, to ${personName()}'s receipts. ${text.startsWith("Saved. ") ? text.slice(7) : ""}`.trim() });
       }
       refreshHome();
     } catch (error) {
-      working(save, false, "Save bill");
-      parts.note.textContent = app.receiptMessage ? app.receiptMessage(error) : "The bill was not saved. Try again.";
+      working(save, false, "Save receipt");
+      parts.note.textContent = app.receiptMessage ? app.receiptMessage(error) : "The receipt was not saved. Try again.";
     }
   }
 
   async function scanPhoto(file, text, thumb = URL.createObjectURL(file)) {
     const who = person();
     if (!file || !who) return;
-    startThread("Add a bill", true);
+    startThread("Add a receipt", true);
     pendingDraft = null;
     const ticket = ++asking;
     busy(true);
@@ -827,7 +900,7 @@ ${row.last}` : row.title },
     } catch (error) {
       if (ticket !== asking) return;
       URL.revokeObjectURL(thumb);
-      failTurn(turn, app.receiptMessage ? app.receiptMessage(error) : "The bill service did not answer. Try again.");
+      failTurn(turn, app.receiptMessage ? app.receiptMessage(error) : "The receipt reader did not answer. Try again.");
     } finally {
       if (ticket === asking) busy(false);
     }
@@ -839,7 +912,7 @@ ${row.last}` : row.title },
     const who = person();
     if (!file || !who) return;
     const month = app.month();
-    startThread("Card statement", true);
+    startThread("Reconciliation", true);
     const ticket = ++asking;
     busy(true);
     status("");
@@ -856,8 +929,8 @@ ${row.last}` : row.title },
       if (ticket !== asking) return;
       finish(turn);
       const open = space ? space.flags.length : null;
-      const summary = `I matched ${result.matched} of ${result.lines} card payments to saved bills.`
-        + (open ? ` ${open} ${open === 1 ? "needs" : "need"} a look.` : open === 0 ? " Nothing needs a look." : "");
+      const summary = `I reconciled ${result.matched} of ${result.lines} transactions with receipts.`
+        + (open ? ` ${open} ${open === 1 ? "exception needs" : "exceptions need"} review.` : open === 0 ? " No exceptions." : "");
       const answer = el("p", { className: "answer-text" });
       reveal(answer, summary);
       const parts = drawCard(window.ndcCards.statement(result, space, { resident: personName(), month }), (action) => {
@@ -868,12 +941,12 @@ ${row.last}` : row.title },
       live.textContent = summary;
       toStart(turn.mine);
       document.dispatchEvent(new CustomEvent("statementimported", { detail: { person_id: who, month } }));
-      keepNote({ kind: "statement", person_id: who, month, question: text, title: `Card statement · ${monthName(month)}`,
+      keepNote({ kind: "statement", person_id: who, month, question: text, title: `Reconciliation · ${monthName(month)}`,
         answer: summary }, ticket);
       refreshHome();
     } catch (error) {
       if (ticket !== asking) return;
-      failTurn(turn, app.statementMessage ? app.statementMessage(error) : "The statement was not imported. Try again.");
+      failTurn(turn, app.statementMessage ? app.statementMessage(error) : "The transactions were not imported. Try again.");
     } finally {
       if (ticket === asking) busy(false);
     }
@@ -894,7 +967,7 @@ ${row.last}` : row.title },
   const DETECTOR = { saved: "good", anomaly: "warn" };
 
   function detector(found) {
-    const unit = found.over === "card" ? ["payment", "payments"] : ["bill", "bills"];
+    const unit = found.over === "card" ? ["transaction", "transactions"] : ["receipt", "receipts"];
     const shown = found.groups.filter((g) => g.count);
     const bar = el("div", { className: "detector-bar", role: "img",
       ariaLabel: shown.map((g) => `${g.label}: ${money(g.cents)}`).join(", ") || "Nothing this month" },
@@ -922,7 +995,7 @@ ${row.last}` : row.title },
       bar, el("div", { className: "detector-rows" }, ...rows));
     if (found.other_bills) {
       const more = el("button", { type: "button", className: "detector-more",
-        textContent: `Also ${found.other_bills} saved ${found.other_bills === 1 ? "bill looks" : "bills look"} off ›` });
+        textContent: `Also ${found.other_bills} recorded ${found.other_bills === 1 ? "receipt is an exception" : "receipts are exceptions"} ›` });
       more.addEventListener("click", () => reviewAnomalies("anomaly"));
       section.append(more);
     }
@@ -931,7 +1004,7 @@ ${row.last}` : row.title },
       const top = spikes[0];
       const rest = spikes.length > 1 ? ` and ${spikes.length - 1} more` : "";
       const up = el("button", { type: "button", className: "detector-more",
-        textContent: `Spending is up: ${top.label}, ${money(top.cents)} (usually ${money(top.usual_cents)})${rest} ›` });
+        textContent: `Spending variance: ${top.label}, ${money(top.cents)} (usually ${money(top.usual_cents)})${rest} ›` });
       up.addEventListener("click", () => reviewAnomalies("anomaly"));
       section.append(up);
     }
@@ -940,8 +1013,8 @@ ${row.last}` : row.title },
 
   // Reviewing by hand: what waits for the month opens in a chat of its own, each item with Open bill / Review and the
   // ways to clear it (GET /anomalies/review; the buttons are the flag actions above). No model is asked.
-  const REVIEW_TITLE = { all: "To check", anomaly: "Anomalies", no_bill: "No bill saved" };
-  const REVIEW_ASK = { all: "what to check", anomaly: "what looks off", no_bill: "card payments with no bill" };
+  const REVIEW_TITLE = { all: "Exceptions", anomaly: "Exceptions", no_bill: "Missing receipts" };
+  const REVIEW_ASK = { all: "the exceptions", anomaly: "the exceptions", no_bill: "transactions with a missing receipt" };
   function reviewAnomalies(show) {
     const month = app.month();
     builtAnswer({ title: `${REVIEW_TITLE[show]} · ${monthName(month)}`, question: `Show ${REVIEW_ASK[show]} for ${monthName(month)}.`,
@@ -952,10 +1025,10 @@ ${row.last}` : row.title },
   // Reports from the + menu (app/reports.py): built by code from the saved bills, kept as a chat that shows them as
   // they stand when reopened. The family statement prints on its own (Print or save as PDF).
   const REPORTS = {
-    family: { url: "/reports/family-statement", title: "Family statement",
-      ask: (name, month) => `Make ${name}'s family statement for ${monthName(month)}.` },
-    trend: { url: "/reports/trend", title: "Spending over 6 months",
-      ask: (name, month) => `Show ${name}'s spending over the six months to ${monthName(month)}.` },
+    family: { url: "/reports/family-statement", title: "Resident expense statement",
+      ask: (name, month) => `Make ${name}'s expense statement for ${monthName(month)}.` },
+    trend: { url: "/reports/trend", title: "Expenses over 6 months",
+      ask: (name, month) => `Show ${name}'s expenses over the six months to ${monthName(month)}.` },
   };
   function openReport(kind) {
     const month = app.month();
@@ -1010,7 +1083,7 @@ ${row.last}` : row.title },
       api(`/anomalies?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
     ]);
     if (ticket !== homeTicket || who !== person()) return;
-    $("money-label").textContent = `Resident money · ${monthName(month)}`;
+    $("money-label").textContent = `Resident funds · ${monthName(month)}`;
     const chip = $("money-chip");
     if (!bills && !space) {
       $("money-figure").textContent = "–";
@@ -1025,36 +1098,36 @@ ${row.last}` : row.title },
     const flagged = (bills ?? []).filter((b) => b.open_flags.length).length;  // as Receipts counts "To check"
     if (space?.lines) {
       $("money-figure").textContent = money(space.card_cents);
-      $("money-caption").textContent = `Paid by card in ${monthName(month)}`;
-      chip.textContent = `${space.matched}/${space.lines} matched`;
+      $("money-caption").textContent = `Card transactions, ${monthName(month)}`;
+      chip.textContent = `${space.matched}/${space.lines} reconciled`;
       chip.hidden = false;
       $("money-rows").replaceChildren(...(found?.over === "card" ? [detector(found)] : [
-        moneyRow("Matched to a bill", space.matched_cents, space.card_cents, "good"),
-        moneyRow("Missing bill", space.card_cents - space.matched_cents, space.card_cents, "warn")]));
+        moneyRow("Reconciled", space.matched_cents, space.card_cents, "good"),
+        moneyRow("Missing receipt", space.card_cents - space.matched_cents, space.card_cents, "warn")]));
     } else {
       $("money-figure").textContent = money(billsTotal);
-      $("money-caption").textContent = `Spent on ${counted.length} saved ${counted.length === 1 ? "bill" : "bills"}`;
+      $("money-caption").textContent = `Expenses from ${counted.length} ${counted.length === 1 ? "receipt" : "receipts"}`;
       chip.hidden = true;
       $("money-rows").replaceChildren(...(found?.over === "bills" && found.count ? [detector(found)]
-        : [moneyRow("Money out", billsTotal, billsTotal, "bad")]),
-        el("p", { className: "money-hint", textContent: "Match a card statement to see which payments have a bill." }));
+        : [moneyRow("Expenses", billsTotal, billsTotal, "bad")]),
+        el("p", { className: "money-hint", textContent: "Reconcile the card transactions to see which have a receipt." }));
     }
     const ready = pendingDraft?.person_id === who ? pendingDraft : null;
     const first = ready
-      ? taskCard({ tone: "indigo", mark: "photo", figure: ready.draft.total_cents == null ? "Bill" : money(ready.draft.total_cents),
-        title: `${ready.draft.shop ?? "A"} bill`, note: "Ready to save", onClick: () => reopenDraft(ready) })
-      : taskCard({ tone: "indigo", mark: "bill", figure: `${counted.length} ${counted.length === 1 ? "bill" : "bills"}`,
-        title: "Saved this month", note: flagged ? `${flagged} to check` : "Nothing to check", onClick: () => app.show("receipts") });
+      ? taskCard({ tone: "indigo", mark: "photo", figure: ready.draft.total_cents == null ? "Receipt" : money(ready.draft.total_cents),
+        title: `${ready.draft.shop ?? "A"} receipt`, note: "Ready to save", onClick: () => reopenDraft(ready) })
+      : taskCard({ tone: "indigo", mark: "bill", figure: `${counted.length} ${counted.length === 1 ? "receipt" : "receipts"}`,
+        title: "Receipts this month", note: flagged ? `${flagged} ${flagged === 1 ? "exception" : "exceptions"}` : "No exceptions", onClick: () => app.show("receipts") });
     // Card payments to check, counted as the Anomaly Detector colours them (orange + red), so the card and the bar agree.
     const toCheck = found?.over === "card"
       ? found.groups.filter((g) => g.key !== "saved").reduce((sum, g) => sum + (g.open ?? g.count), 0) : null;
     const open = toCheck ?? space?.flags.length ?? 0;
     const second = space?.lines
-      ? taskCard({ tone: "amber", mark: "flag", figure: toCheck == null ? `${open} open` : `${open} to check`, title: "Card payments",
-        note: open ? "Need a look" : "All matched",
+      ? taskCard({ tone: "amber", mark: "flag", figure: `${open} ${open === 1 ? "exception" : "exceptions"}`, title: "Transactions",
+        note: open ? "Review in Reconciliation" : "All reconciled",
         onClick: () => (toCheck == null ? app.show("reconcile") : reviewAnomalies("all")) })
-      : taskCard({ tone: "amber", mark: "card", figure: "No statement", title: "Card payments",
-        note: "Match a statement", onClick: pickStatement });
+      : taskCard({ tone: "amber", mark: "card", figure: "Not reconciled", title: "Transactions",
+        note: "Reconcile transactions", onClick: pickStatement });
     $("task-cards").replaceChildren(first, second);
   }
 
@@ -1068,47 +1141,52 @@ ${row.last}` : row.title },
     if (mode !== "helpers") return;
     const state = (on) => el("span", { className: `helper-state ${on ? "on" : "off"}`, textContent: on ? "On" : "Off" });
     const skills = [
-      ["Read bill photos", "Shop, date, total and each item, sorted into categories", Boolean(health)],
-      ["Match card statements", "Every card payment checked against a saved bill", Boolean(health)],
-      ["Answer questions", "Figures from saved bills, with the bills behind them", Boolean(health) && health.model !== "off"],
-      ["Family statements", "A month's spending by category, ready to print or save as PDF", Boolean(health)],
-      ["Spending over time", "Six months side by side, and what moved", Boolean(health)],
-      ["Linked payments", "Which payment paid for which bill", Boolean(health) && health.graph === "neo4j"],
+      ["Read receipts", "Merchant, date, total and each line item, sorted into expense categories", Boolean(health)],
+      ["Reconcile transactions", "Every transaction reconciled with a receipt (CSV now, bank link through Plaid soon)", Boolean(health)],
+      ["Answer questions", "Figures from recorded receipts, with the receipts behind them", Boolean(health) && health.model !== "off"],
+      ["Resident expense statements", "A month's expenses by category, ready to print or save as PDF", Boolean(health)],
+      ["Expenses over time", "Six months side by side, and what moved", Boolean(health)],
+      ["Linked transactions", "Which transaction paid for which receipt", Boolean(health) && health.graph === "neo4j"],
     ];
     const main = el("article", { className: "helper-card main" },
       el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("office", 18)),
         el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Business Office Helper" }),
           el("p", { className: "helper-sub", textContent: "Default helper" })),
         el("span", { className: "helper-state on dot", textContent: "On" })),
-      el("p", { className: "helper-text", textContent: "Reads bill photos and card statements, matches each card payment to a saved bill, and answers questions about resident money with the bills behind every figure." }),
+      el("p", { className: "helper-text", textContent: "Reads receipts, reconciles each card transaction with a receipt, and answers questions about resident funds with the receipts behind every figure." }),
       el("ul", { className: "helper-skills" }, ...skills.map(([name, what, on]) =>
         el("li", {}, el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
           el("span", { className: "skill-what", textContent: what })), state(on)))));
     const checks = [
-      ["Possible copies", "The same bill saved twice is never counted twice"],
-      ["Unusual amounts", "A first big bill from a shop, or a spike above what is usual there"],
-      ["Missing bills", "A card payment with no saved bill: it cannot go into the books without one"],
-      ["Unclear bills", "A bill read with low confidence (blurry, torn or faded): a person checks it against the photo"],
-      ["Payment and bill differ", "A tip or tax that makes the card payment and the bill a little different"],
-      ["Spending spikes", "A category that cost far more than in a usual month"],
+      ["Possible duplicates", "The same receipt recorded twice is never counted twice"],
+      ["Unusual amounts", "A first large receipt from a merchant, or one far above what is usual there"],
+      ["Missing receipts", "A transaction with no receipt: it cannot go into the books without one"],
+      ["Unclear receipts", "A receipt read with low confidence (blurry, torn or faded): a person reviews it against the photo"],
+      ["Amount mismatches", "A tip or tax that makes the transaction and its receipt differ a little"],
+      ["Spending variances", "An expense category far above a usual month"],
     ];
     const watcher = el("article", { className: "helper-card" },
       el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("flag", 18)),
         el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Anomaly Detector" }),
           el("p", { className: "helper-sub", textContent: "Works with the Business Office Helper" })),
         state(Boolean(health))),
-      el("p", { className: "helper-text", textContent: "Watches every payment and bill and flags what looks off before it reaches the books. The home screen shows each month in two colours: saved bill and anomaly. A payment with no bill, or a bill that was hard to read, stays an anomaly until a person checks it." }),
+      el("p", { className: "helper-text", textContent: "Watches every transaction and receipt and raises an exception for anything off before it reaches the books. The home screen shows each month in two colours: reconciled and exception. A transaction with a missing or unclear receipt stays an exception until a person reviews it." }),
       el("ul", { className: "helper-skills" }, ...checks.map(([name, what]) =>
         el("li", {}, el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
           el("span", { className: "skill-what", textContent: what })), state(Boolean(health))))));
     const later = [["Admissions Helper", "Hospital referrals and welcome forms", "admit"],
       ["Medicaid Helper", "Papers and spend-down tracking", "papers"],
-      ["Payee & Guardian Helper", "Monthly benefits, bills and reports", "payee"]];
+      ["Payee & Guardian Helper", "Monthly benefits, payables and reports", "payee"]];
     view.replaceChildren(
       el("h1", { className: "helpers-title", textContent: "Your helpers" }),
       el("p", { className: "helpers-lead", textContent: "Turn on the helpers that read your papers and get daily tasks ready for you to approve." }),
       main,
       watcher,
+      el("article", { className: "helper-card" },
+        el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon("learn", 18)),
+          el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Learns from your feedback" }),
+            el("p", { className: "helper-sub muted", textContent: "Your thumbs up or down and notes on each answer are kept with who gave them. Next, they will improve reconciliation, expense categories and answers." })),
+          el("span", { className: "helper-state later", textContent: "Coming soon" }))),
       ...later.map(([name, sub, mark]) => el("article", { className: "helper-card" },
         el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon(mark, 18)),
           el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: name }),
@@ -1119,8 +1197,8 @@ ${row.last}` : row.title },
 
   // Attaching: a photo or statement waits in the box with what to do with it, in words the person can change, and
   // goes when they send it (as in "Add this check to Margaret Vance's account").
-  const instruction = (kind) => (kind === "photo" ? `Add this bill to ${personName()}'s account.`
-    : `Match this card statement to ${personName()}'s bills for ${monthName(app.month())}.`);
+  const instruction = (kind) => (kind === "photo" ? `Add this receipt to ${personName()}'s account.`
+    : `Reconcile these transactions with ${personName()}'s receipts for ${monthName(app.month())}.`);
 
   function attach(file, kind) {
     if (!file || !person()) return;
@@ -1270,7 +1348,7 @@ ${row.last}` : row.title },
   // "Upload receipt" on a card payment with no bill (Reconciliation): the bill is scanned here, with the payment named.
   document.addEventListener("scanfor", ({ detail: line }) => {
     const what = line.description ? ` at ${line.description}` : "";
-    $("question").value = `The bill for the card payment of ${money(Math.abs(line.amount_cents))}${what} on ${day(line.line_date)}`;
+    $("question").value = `The receipt for the transaction of ${money(Math.abs(line.amount_cents))}${what} on ${day(line.line_date)}`;
     pickPhoto();
   });
   $("quick-statement").addEventListener("click", pickStatement);
@@ -1296,7 +1374,7 @@ ${row.last}` : row.title },
     if (event.detail.from === "assist") return;
     if (pendingDraft && pendingDraft.draft.draft_id === event.detail.draft_id) {  // this chat's bill, saved on Receipts
       pendingDraft.parts?.row.replaceChildren(app.billLink({ bill_id: event.detail.id, person_id: event.detail.person_id,
-        bill_date: event.detail.bill_date }, "See bill"));
+        bill_date: event.detail.bill_date }, "See receipt"));
       pendingDraft.parts?.card.querySelector(".rc-picks")?.remove();
       pendingDraft.parts?.setTag({ tone: "positive", text: "Saved on Receipts", mark: "check" });
       pendingDraft = null;

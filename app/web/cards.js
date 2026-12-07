@@ -71,22 +71,22 @@
     const items = draft.items?.length ?? 0;
     const kinds = [...new Set((draft.items ?? []).map((i) => i.category).filter(Boolean))].map(label).join(", ");
     const fields = [
-      { name: "Resident", value: resident }, { name: "Shop", value: draft.shop || "Not read" },
+      { name: "Resident", value: resident }, { name: "Merchant", value: draft.shop || "Not read" },
       { name: "Date", value: draft.bill_date ? longDayFormat.format(utc(draft.bill_date)) : "Not read", mono: true },
       { name: "Items", value: `${items} ${items === 1 ? "item" : "items"}${kinds ? ` · ${kinds}` : ""}` },
     ];
     if (draft.tax_cents != null) fields.push({ name: "Tax", value: money(draft.tax_cents), mono: true });
-    if (match) fields.push({ name: "Card payment", value: `${day(match.line_date)} · ${money(Math.abs(match.amount_cents))}`, mono: true });
+    if (match) fields.push({ name: "Transaction", value: `${day(match.line_date)} · ${money(Math.abs(match.amount_cents))}`, mono: true });
     const toCheck = look + guessed.length;
-    // The card shows this scan only, never other saved bills: a bill that may be a copy is flagged when it is saved.
-    const tag = match ? { text: "Matched", tone: "accent", mark: "check" }
-      : toCheck ? { text: toCheck === 1 ? "1 to check" : `${toCheck} to check`, tone: "warning" } : { text: "Read", tone: "accent", mark: "check" };
+    // The card shows this scan only, never other receipts: a possible duplicate is raised when it is saved.
+    const tag = match ? { text: "Reconciled", tone: "accent", mark: "check" }
+      : toCheck ? { text: toCheck === 1 ? "1 to review" : `${toCheck} to review`, tone: "warning" } : { text: "Read", tone: "accent", mark: "check" };
     // Items whose category is a guess are confirmed on the card; a shop, date or total not read clearly needs Edit,
     // beside the photo.
     const picks = look || !categories.length ? [] : guessed.map((item) => ({
       index: draft.items.indexOf(item), name: item.description ?? "Item", amount: money(item.total_cents),
       label: `Category for ${item.description ?? "item"}`, category: item.category ? [item.category] : [] }));
-    const data = { draft_id: draft.draft_id, eyebrow: "Bill total", figure: draft.total_cents == null ? "Not read" : money(draft.total_cents),
+    const data = { draft_id: draft.draft_id, eyebrow: "Receipt total", figure: draft.total_cents == null ? "Not read" : money(draft.total_cents),
       tag, fields, picks, picks_title: picks.length === 1 ? "Confirm this item's category" : "Confirm these items' categories",
       categories: categories.map((c) => ({ label: label(c), value: c })) };
     const middle = picks.length ? { ids: ["picks"], components: [
@@ -102,24 +102,24 @@
     const context = { draft_id: { "@path": "/draft_id" }, picks: { "@path": "/picks" } };
     const buttons = look || (guessed.length && !picks.length)
       ? [button("check", "Check and save", "primary", "edit_bill", context)]
-      : [button("save", "Save bill", "primary", "save_bill", context), button("edit", "Edit", null, "edit_bill", context)];
+      : [button("save", "Save receipt", "primary", "save_bill", context), button("edit", "Edit", null, "edit_bill", context)];
     return card(`bill-${draft.draft_id}`, data, middle, buttons);
   }
 
   function statement(result, space, { resident = "", month = "" } = {}) {
     const open = space ? space.flags.length : null;
     const fields = [{ name: "Resident", value: resident }, { name: "Month", value: month ? monthFormat.format(utc(`${month}-01`)) : "" }];
-    if (space) fields.push({ name: "Paid by card", value: money(space.card_cents), mono: true },
-      { name: "Matched to a bill", value: money(space.matched_cents), mono: true });
-    const data = { eyebrow: "Card statement", figure: `${result.matched} of ${result.lines}`, fields,
-      tag: open ? { text: `${open} to check`, tone: "warning" } : { text: "All matched", tone: "accent", mark: "check" },
+    if (space) fields.push({ name: "Transactions", value: money(space.card_cents), mono: true },
+      { name: "Reconciled", value: money(space.matched_cents), mono: true });
+    const data = { eyebrow: "Reconciliation", figure: `${result.matched} of ${result.lines}`, fields,
+      tag: open ? { text: open === 1 ? "1 exception" : `${open} exceptions`, tone: "warning" } : { text: "All reconciled", tone: "accent", mark: "check" },
       month };
     // Anything to check is gone through right here in the chat (the answer lists it with its buttons); the full page
     // is one tap away.
     const buttons = open
       ? [button("ask", "Go through them here", "primary", "ask", { month: { "@path": "/month" } }),
-        button("review", "Open Card statements", null, "open_page", { page: "reconcile" })]
-      : [button("review", "Open statement", "primary", "open_page", { page: "reconcile" }),
+        button("review", "Open Reconciliation", null, "open_page", { page: "reconcile" })]
+      : [button("review", "Open Reconciliation", "primary", "open_page", { page: "reconcile" }),
         button("ask", "Ask about it", null, "ask", { month: { "@path": "/month" } })];
     return card(`statement-${result.statement_id ?? month}`, data, { ids: [], components: [] }, buttons);
   }

@@ -14,7 +14,7 @@ is left out of the amounts (never counted twice, as on the home screen) and coun
 
     GET /anomalies?person_id=p_a&month=2026-11
     {"over": "card" | "bills", "total_cents": 45584, "count": 13,
-     "groups": [{"key": "saved", "label": "Saved bill", "cents": 34912, "count": 10, "open": 0}, ...],
+     "groups": [{"key": "saved", "label": "Reconciled", "cents": 34912, "count": 10, "open": 0}, ...],
      "kinds": {"choose_match": 1, "amount_mismatch": 1, "missing_receipt": 1, "duplicate_bill": 1},
      "other_bills": 1,
      "spikes": [{"category": "medical", "label": "Medical", "cents": 17499, "usual_cents": 2500}]}
@@ -49,7 +49,7 @@ COPY_WRITE = access.require("receipts:write")
 MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 MAX_REVIEW = 20
 
-LABELS = {"saved": "Saved bill", "anomaly": "Anomaly"}
+LABELS = {"saved": "Reconciled", "anomaly": "Exception"}
 
 
 def _group(key: str, rows: list[dict]) -> dict:
@@ -150,10 +150,10 @@ def _spike_item(spike: dict, person_id: str, month_: str, writable: bool) -> dic
     """A spending spike as a review item (the same shape as summarizer/visual.py tasks)."""
     from .summarizer import visual
 
-    acts = [visual.action("Checked, it is right", "clear_spike", person_id=person_id, month=month_,
+    acts = [visual.action("Mark as reviewed", "clear_spike", person_id=person_id, month=month_,
                           description=spike["category"])] if writable else []
-    acts.append(visual.action("Open bills", "bills", month=month_))
-    return {"what": f"Spending is up: {spike['label']}",
+    acts.append(visual.action("Open receipts", "bills", month=month_))
+    return {"what": f"Spending variance: {spike['label']}",
             "detail": f"{_money(spike['cents'])} this month; a usual month is about {_money(spike['usual_cents'])}.",
             "bill_id": None, "month": month_, "actions": acts}
 
@@ -182,21 +182,21 @@ def review_for(caller: access.Caller, person_id: str, month_: str, show: str = "
     who = name["name"] if name else "this resident"
     when = date.fromisoformat(month_ + "-01").strftime("%B %Y")
     counts = {g["key"]: g for g in picture["groups"]}
-    tiles = [{"label": "Anomaly", "value": str(counts["anomaly"]["count"])}]
+    tiles = [{"label": "Exceptions", "value": str(counts["anomaly"]["count"])}]
     missing = picture["kinds"].get("missing_receipt", 0)
     if missing:
-        tiles.append({"label": "Missing bill", "value": str(missing)})
+        tiles.append({"label": "Missing receipts", "value": str(missing)})
     if picture["spikes"] and show != "no_bill":
-        tiles.append({"label": "Spending up", "value": str(len(picture["spikes"]))})
-    what = {"all": "to check", "anomaly": "that look off", "no_bill": "with no bill saved"}[show]
+        tiles.append({"label": "Spending variances", "value": str(len(picture["spikes"]))})
+    what = {"all": "to review", "anomaly": "to review", "no_bill": "with a missing receipt"}[show]
     count = len(rows) + (len(picture["spikes"]) if show != "no_bill" else 0)
     if items:
-        answer = (f"{_plural(count, 'item', 'items')} {what} for {who}, {when}. Open one to look at it, then "
-                  f"clear it or match it once it is checked.")
+        answer = (f"{_plural(count, 'exception', 'exceptions')} {what} for {who}, {when}. Open one to review it, then "
+                  f"resolve it or reconcile it.")
     else:
         answer = f"Nothing {what} for {who}, {when}."
     summary = {"title": f"{when} · {who}", "tiles": tiles, "flags": items,
-               "links": [{"label": "Card statements", "page": "reconcile", "month": month_}]}
+               "links": [{"label": "Reconciliation", "page": "reconcile", "month": month_}]}
     if more:
         summary["flags_more"] = more
     # What the list showed, in words, so a follow-up question in the same chat knows what "this one" is.

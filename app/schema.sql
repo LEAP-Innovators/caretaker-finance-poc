@@ -107,6 +107,18 @@ create table if not exists chats (               -- Summarizer: one question/ans
   created_at       text not null
 );
 
+create table if not exists feedback (            -- a thumbs up or down on an answer, with who gave it (app/feedback.py)
+  id          text primary key,
+  chat_id     text not null references chats(id),
+  caller_id   text not null,                     -- who gave it
+  person_id   text references people(id),        -- the resident the answer was about
+  rating      text not null check (rating in ('up', 'down')),
+  note        text not null default '',          -- optional: what was wrong or right
+  created_at  text not null,
+  updated_at  text not null,
+  unique (chat_id, caller_id)                    -- one rating per person per answer; a second one replaces it
+);
+
 create table if not exists pending_work (         -- work that must follow a commit (an outbox), kept until it is done
   id         text primary key,
   kind       text not null,                       -- bill_saved: match the bill to card lines, update the graph
