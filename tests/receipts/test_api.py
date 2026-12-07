@@ -61,7 +61,7 @@ def test_every_listed_bill_has_its_own_items_only(client):
             "select bill_id, count(*) as n from bill_items group by bill_id").fetchall()}
         first = conn.execute("select description from bill_items where bill_id = ? order by rowid",
                              (listed[0]["id"],)).fetchall()
-    assert len(listed) == 70 and all(len(row["items"]) == counts[row["id"]] for row in listed)
+    assert len(listed) == 70 + 15 and all(len(row["items"]) == counts[row["id"]] for row in listed)  # 70 November seed bills, 15 earlier (seed/history.json)
     assert [i["description"] for i in listed[0]["items"]] == [r["description"] for r in first]
     assert all("bill_id" not in i for row in listed for i in row["items"])
 

@@ -103,6 +103,7 @@ create table if not exists chats (               -- Summarizer: one question/ans
   steps            text not null default '[]',    -- JSON list of plain "how I worked this out" lines
   tools_used       text not null default '[]',    -- JSON list
   visual           text not null default 'null',  -- JSON: the picture beside the answer (summarizer/visual.py)
+  context          text not null default '',      -- a saved scan, statement or list: what it showed, for follow-ups
   created_at       text not null
 );
 
@@ -117,6 +118,15 @@ create table if not exists pending_work (         -- work that must follow a com
   done_at    text
 );
 create index if not exists pending_work_undone on pending_work (done_at, created_at);
+
+create table if not exists spike_reviews (        -- Anomaly Detector: a spending spike a person checked
+  person_id   text not null references people(id),
+  month       text not null,
+  category    text not null,
+  reviewer    text not null,
+  reviewed_at text not null,
+  primary key (person_id, month, category)
+);
 
 create table if not exists flag_reviews (
   flag_id text primary key references flags(id),
