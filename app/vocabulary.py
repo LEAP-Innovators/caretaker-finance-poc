@@ -12,6 +12,8 @@ person sees.
 """
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter
 
 router = APIRouter()
@@ -46,11 +48,52 @@ TERMS: dict[str, tuple[str, list[str]]] = {
 }
 
 
+# Exception text is written once, when the exception is raised, and kept. Text kept before the vocabulary used the
+# everyday words: these are those sentences (reconcile/matching.py, checks.py, steps.py and receipts/service.py as they
+# were) and what each says now. db.init() rewords what is stored, once; text that fits none of them is left alone.
+OLD_DETAILS: list[tuple[re.Pattern, str]] = [(re.compile(old), new) for old, new in [
+    (r"^The card paid (.+?)\. It could be any of these bills: (.+)\. Pick the right one\.$",
+     r"The transaction of \1 could be any of these receipts: \2. Pick the right one."),
+    (r"^The card paid (.+?), but the (.+) bill that day says (.+?)\. Often tax or a tip\. Check the bill\.$",
+     r"The transaction is \1, but the \2 receipt that day says \3. Often tax or a tip. Review the receipt."),
+    (r"^The card paid (.+?) and no bill matches it\. Upload the bill if you have it\.$",
+     r"The transaction of \1 has no receipt. Upload the receipt if you have it."),
+    (r"^Several bills fit this payment\. Pick the correct bill\.$",
+     r"Several receipts fit this transaction. Pick the correct receipt."),
+    (r"^First bill from (.+), and it is (.+?) \((.+?)\)\. Check it is right\.$",
+     r"First receipt from \1, and it is \2 (\3). Review it."),
+    (r"^(.+ is more than usual: the last \d+) bills there were (.+)$", r"\1 receipts there were \2"),
+    (r"^Looks like a copy of the same shop bill from (.+?): same shop(, total and day| and total)\. "
+     r"Check it before it is counted twice\.$",
+     r"Possible duplicate of the same merchant receipt from \1: same merchant\2. Review it before it is counted twice."),
+    (r"^Looks like a copy of the (.+) bill from (.+?): same shop(, total and day| and total)\. "
+     r"Check it before it is counted twice\.$",
+     r"Possible duplicate of the \1 receipt from \2: same merchant\3. Review it before it is counted twice."),
+    (r"^The (.+) (was|were) hard to read on this bill\. Check (it|them) against the photo, then mark it checked\.$",
+     r"The \1 \2 hard to read on this receipt. Check \3 against the photo, then mark it as reviewed."),
+]]
+
+
+def reword(detail: str) -> str:
+    """An exception's kept text in the controlled vocabulary. Text already in it (or not one of ours) comes back as is."""
+    for old, new in OLD_DETAILS:
+        if old.match(detail):
+            said = old.sub(new, detail)
+            return said.replace("shop name", "merchant name") if " hard to read on this receipt" in said else said
+    return detail
+
+
 def model_note() -> str:
     """One instruction for the model: say these terms, never the words they replace."""
     pairs = "; ".join(f'say "{term}", not ' + " or ".join(f'"{old}"' for old in olds)
                       for term, (_meaning, olds) in TERMS.items() if olds)
     return f"Use accounting words: {pairs}."
+
+
+def model_example() -> str:
+    """The same, shown once: a model copies an example more readily than a list."""
+    return ("Write \"expenses\", never \"spent\" or \"spending\": \"Agnes Ellis's expenses at Walmart were $115.19\", "
+            "not \"Agnes Ellis spent $115.19 at Walmart\". Write \"transaction\", never \"card payment\".")
 
 
 @router.get("/vocabulary")

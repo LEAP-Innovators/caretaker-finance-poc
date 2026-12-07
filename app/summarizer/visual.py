@@ -66,6 +66,7 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
     flags: list[dict] = []
     pages: dict[str, str | None] = {}
     title_month = title_person = None
+    months: dict[tuple, dict] = {}  # a total asked for more than one month (a comparison): month -> its total
 
     def tile(label: str, value: str):
         if not any(t["label"] == label for t in tiles):
@@ -79,6 +80,10 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
         month = _month_of(arguments)
         title_month = title_month or month
         title_person = title_person or names.get(arguments.get("person_id") or "")
+        if name in ("spend_total", "spend_by") and month and "total_cents" in seen:
+            months[(month, arguments.get("category") or "", arguments.get("shop") or "")] = {
+                "cents": seen["total_cents"], "receipts": seen.get("bill_count", len(seen.get("bills", []))
+                                                             + seen.get("bills_not_listed", 0))}
         if name == "spend_total":
             label = f"Expenses: {arguments['category']}" if arguments.get("category") else "Expenses"
             tile(label, _money(seen["total_cents"]) if "total_cents" in seen else "Not known yet")
@@ -103,19 +108,39 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
             tile("Receipts", str(seen.get("bill_count", len(seen["bills"]))))
             pages.setdefault("receipts", month)
         elif name == "reconciliation_status":
-            lines, matched = seen.get("lines", 0), seen.get("matched", 0)
+            lines, done = seen.get("lines", 0), seen.get("reconciled", 0)
             if lines:
-                meter = {"label": "Transactions reconciled", "value": f"{matched} of {lines}",
-                         "share": round(matched / lines, 3)}
+                meter = {"label": "Transactions reconciled", "value": f"{done} of {lines}",
+                         "share": round(done / lines, 3)}
             tile("Exceptions", str(seen.get("open_flag_count", 0)))
-            flags += [{"what": KINDS.get(f["kind"], f["kind"]), "detail": f.get("detail") or "",
+            flags += [{"what": f["kind"][:1].upper() + f["kind"][1:], "detail": f.get("detail") or "",
                        "bill_id": f.get("bill_id")} for f in seen.get("flags", [])]
             pages["reconcile"] = month
+        elif name == "spending_variances":
+            found = seen.get("variances") or []
+            if found and bars is None:
+                top = max(v["this_month_cents"] for v in found) or 1
+                bars = {"title": "Spending variances", "rows": [
+                    {"name": _group_name("category", v["category"]), "value": _money(v["this_month_cents"]),
+                     "note": f"usually {_money(v['usual_month_cents'])}",
+                     "share": round(v["this_month_cents"] / top, 3)} for v in found[:MAX_BARS]]}
+            tile("Spending variances", str(seen.get("count", 0)))
+            pages.setdefault("receipts", month)
         elif name == "open_flags":
             tile("Exceptions", str(seen.get("count", 0)))
             flags += [{"what": f["what"][:1].upper() + f["what"][1:], "detail": f.get("detail") or "",
                        "bill_id": f.get("bill_id")} for f in seen.get("open_flags", [])]
             pages.setdefault("reconcile", None)
+    if len({key[0] for key in months}) > 1 and len({key[1:] for key in months}) == 1:
+        # The same total for several months: each month side by side, never only the first one asked for.
+        ordered = sorted(months.items())[-MAX_BARS:]
+        top = max(m["cents"] for _key, m in ordered) or 1
+        tiles = [{"label": _month_name(key[0]), "value": _money(m["cents"])} for key, m in ordered[-3:]]
+        bars = {"title": "By month", "rows": [
+            {"name": _month_name(key[0]), "value": _money(m["cents"]), "note": _count(m["receipts"], "receipt", "receipts"),
+             "share": round(m["cents"] / top, 3)} for key, m in ordered]}
+        title_month = None
+        pages["receipts"] = ordered[-1][0][0]
     if not (tiles or bars or meter or flags):
         return None
     out: dict = {"title": " · ".join(p for p in (_month_name(title_month) if title_month else None, title_person) if p)

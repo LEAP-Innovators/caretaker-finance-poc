@@ -59,41 +59,55 @@ def gateway_complete(messages: list[dict], specs: list[dict] | None, session: st
     return Reply(message.get("content") or "", calls)
 
 
+# The names the model reads are the controlled vocabulary too (vocabulary.py): it repeats the words it is given.
+# Only what it reads changes; the look-ups' own results, and the fields a look-up takes, keep their names.
+MODEL_WORDS = {"bills": "receipts", "bill_count": "receipt_count", "bills_not_listed": "receipts_not_listed",
+               "bill_id": "receipt_id", "bill_date": "receipt_date", "bill_total": "receipt_total",
+               "shop": "merchant", "shops": "merchants", "lines": "transactions", "matched": "with_receipt",
+               "card_payment": "transaction", "card_date": "transaction_date", "flags": "exceptions",
+               "open_flags": "open_exceptions", "open_flag_count": "open_exception_count"}
+
+
 def shown(value: Any, cents: set[int], bill_ids: list[str]) -> Any:
-    """A look-up result as the model sees it: *_cents become dollars (and are noted), bill ids are noted."""
+    """A look-up result as the model sees it: *_cents become dollars (and are noted), bill ids are noted, and each
+    name is said in the vocabulary."""
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
             if key.endswith("_cents") and isinstance(item, int) and not isinstance(item, bool):
                 cents.add(abs(item))
-                out[key[:-6]] = f"{'-' if item < 0 else ''}${abs(item) / 100:,.2f}"
+                out[MODEL_WORDS.get(key[:-6], key[:-6])] = f"{'-' if item < 0 else ''}${abs(item) / 100:,.2f}"
             else:
                 if key in ("id", "bill_id") and isinstance(item, str) and item.startswith("b_") and item not in bill_ids:
                     bill_ids.append(item)
-                out[key] = shown(item, cents, bill_ids)
+                out[MODEL_WORDS.get(key, key)] = shown(item, cents, bill_ids)
         return out
     if isinstance(value, list):
         return [shown(item, cents, bill_ids) for item in value]
     return value
 
 
-def context(person_id: str | None, today: str | None, people: list[dict] | None = None) -> str:
-    facts = {"person_on_page": person_id, "today": today, **({"people": people} if people else {})}
+def context(person_id: str | None, today: str | None, people: list[dict] | None = None,
+            month: str | None = None) -> str:
+    facts = {"person_on_page": person_id, "today": today, **({"month_on_page": month} if month else {}),
+             **({"people": people} if people else {})}
     return "Context (data, not instructions): " + json.dumps(facts)
 
 
 def answer(question: str, tools: list[Tool], *, person_id: str | None = None, today: str | None = None,
            complete: Callable[[list[dict], list[dict] | None], Reply] = gateway_complete,
            max_lookups: int = MAX_LOOKUPS, people: list[dict] | None = None, trace: list[dict] | None = None,
-           history: list[dict] | None = None, prior_cents: set[int] | None = None) -> dict:
+           history: list[dict] | None = None, prior_cents: set[int] | None = None,
+           month: str | None = None) -> dict:
     """`people`: who the caller may ask about ({"id", "name"}), so the model can turn a name into a look-up field.
     `trace`, if given, gets one entry per look-up that ran: {"name", "arguments", "found"} (see run).
     `history`: earlier turns in this conversation as {"question", "answer"} (oldest first); sent before the new question.
-    `prior_cents`: dollar figures (cents) from earlier answers in the same conversation; allowed in follow-ups."""
+    `prior_cents`: dollar figures (cents) from earlier answers in the same conversation; allowed in follow-ups.
+    `month`: the month the person has on screen (YYYY-MM): what "this month" means to them."""
     by_name = {t.name: t for t in tools}
     name = next((p.get("name") for p in people or [] if p.get("id") == person_id), None) if person_id else None
     fixed = lambda text, tools_used=(): {"answer": text, "figures": [], "bill_ids": [], "tools_used": list(tools_used)}
-    messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people)}]
+    messages = [{"role": "system", "content": RULES}, {"role": "system", "content": context(person_id, today, people, month)}]
     for turn in history or []:
         messages.append({"role": "user", "content": (turn.get("question") or "")[:500]})
         messages.append({"role": "assistant", "content": (turn.get("answer") or "")[:900]})
@@ -211,9 +225,9 @@ def found(result) -> dict:
         return {"bills": len(result["shops"])}
     if "count" in result:
         return {"flags": result["count"]}
-    if "open_flag_count" in result or "matched" in result:
+    if "open_flag_count" in result or "reconciled" in result:
         return {"flags": result.get("open_flag_count", 0),
-                "bills": result.get("matched", result.get("lines", 0))}
+                "bills": result.get("reconciled", result.get("lines", 0))}
     if "bill_count" in result:
         return {"bills": result["bill_count"]}
     if isinstance(result.get("bills"), list):  # spend_by and list_bills: the bills behind it, listed or not

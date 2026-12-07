@@ -158,7 +158,7 @@ def _summary(summary: dict, components: list[dict]) -> list[str]:
             {"id": "flags_box", "component": "Column", "children": ["flags_title", "flags", *more], "@metadata": {"style": "bars"}},
             *([{"id": "flags_more", "component": "Text", "text": {"@path": "/summary/flags_more"}, "variant": "caption"}]
               if more else []),
-            {"id": "flags_title", "component": "Text", "text": "Waiting for a look", "variant": "caption",
+            {"id": "flags_title", "component": "Text", "text": "To review", "variant": "caption",
              "@metadata": {"style": "eyebrow"}},
             {"id": "flags", "component": "List", "children": {"path": "/summary/flags", "componentId": "flag"},
              "@metadata": {"style": "plain"}},

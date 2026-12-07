@@ -181,15 +181,14 @@ def review_for(caller: access.Caller, person_id: str, month_: str, show: str = "
         items = [_spike_item(s, person_id, month_, caller.may("receipts:write")) for s in picture["spikes"]] + items
     who = name["name"] if name else "this resident"
     when = date.fromisoformat(month_ + "-01").strftime("%B %Y")
-    counts = {g["key"]: g for g in picture["groups"]}
-    tiles = [{"label": "Exceptions", "value": str(counts["anomaly"]["count"])}]
+    count = len(rows) + (len(picture["spikes"]) if show != "no_bill" else 0)
+    tiles = [{"label": "Exceptions", "value": str(count)}]  # the number the sentence gives; the rest are parts of it
     missing = picture["kinds"].get("missing_receipt", 0)
     if missing:
         tiles.append({"label": "Missing receipts", "value": str(missing)})
     if picture["spikes"] and show != "no_bill":
         tiles.append({"label": "Spending variances", "value": str(len(picture["spikes"]))})
     what = {"all": "to review", "anomaly": "to review", "no_bill": "with a missing receipt"}[show]
-    count = len(rows) + (len(picture["spikes"]) if show != "no_bill" else 0)
     if items:
         answer = (f"{_plural(count, 'exception', 'exceptions')} {what} for {who}, {when}. Open one to review it, then "
                   f"resolve it or reconcile it.")

@@ -112,7 +112,7 @@
     try {
       const data = await api("/reconcile/workspace?"+new URLSearchParams({person_id:person(),month:month.value}));
       if (id !== version) return;
-      stats.replaceChildren(metric("Transactions",data.lines,""),metric("Reconciled",data.matched,"matched"),
+      stats.replaceChildren(metric("Transactions",data.lines,""),metric("Reconciled",data.reconciled ?? data.matched,"matched"),
         metric("Exceptions",data.flags.length,"flagged"));
       count.textContent=String(data.flags.length);
       queue.replaceChildren(...data.flags.map(item));

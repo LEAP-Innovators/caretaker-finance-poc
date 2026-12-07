@@ -151,10 +151,11 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
         counts, flags = steps.month_review(conn, person_id, month)
         # Money on the card this month, and how much of it a saved bill backs (for the home screen's money card).
         # Only money out: a refund coming back is not a payment and needs no bill.
-        money = conn.execute("""select coalesce(sum(-l.amount_cents), 0) as card_cents,
-                coalesce(sum(case when exists (select 1 from matches m where m.card_line_id = l.id)
-                             then -l.amount_cents else 0 end), 0) as matched_cents
-            from card_lines l where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
+        money = conn.execute(f"""select coalesce(sum(-l.amount_cents), 0) as card_cents,
+                coalesce(sum(case when m.id is not null then -l.amount_cents else 0 end), 0) as matched_cents,
+                coalesce(sum(case when {steps.RECONCILED} then -l.amount_cents else 0 end), 0) as reconciled_cents
+            from card_lines l left join matches m on m.card_line_id = l.id
+            where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
                              (person_id, month)).fetchone()
     links = []
     graph_state = "off"

@@ -10,7 +10,7 @@ from .workflows import TASK_QUEUE, WORKFLOWS, ChatRequest
 
 def answer_request(request: ChatRequest) -> dict:
     return service.ask(request.chat_id, request.question, request.person_id, request.caller_id, request.today,
-                       conversation_id=request.conversation_id)
+                       conversation_id=request.conversation_id, screen_month=request.month)
 
 
 @activity.defn(name="summarizer.answer")

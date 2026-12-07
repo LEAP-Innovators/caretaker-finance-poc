@@ -28,6 +28,7 @@ class ChatRequest:
     caller_id: str
     today: str | None = None
     conversation_id: str | None = None
+    month: str | None = None  # the month on the person's screen
 
 
 @workflow.defn(name="AnswerQuestion")
