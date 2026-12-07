@@ -15,6 +15,7 @@ from statistics import median
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from . import access, db
+from .reconcile.steps import RECONCILED
 
 router = APIRouter()
 READ = access.require("receipts:read")
@@ -120,14 +121,15 @@ def family(person_id: str, month: str) -> dict:
             where person_id = ? and status = 'saved' and duplicate_of is null and substr(bill_date, 1, 7) = ?
             order by bill_date, id""", (person_id, month)).fetchall()
         cats = _by_category(conn, person_id, [month])[month]
-        card = conn.execute("""select count(*) as lines, count(m.id) as matched from card_lines l
+        card = conn.execute(f"""select count(*) as lines,
+                coalesce(sum(case when {RECONCILED} then 1 else 0 end), 0) as reconciled from card_lines l
             left join matches m on m.card_line_id = l.id
             where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
                             (person_id, month)).fetchone()
     total = sum(b["total_cents"] or 0 for b in bills)
     tiles = [{"label": "Expenses", "value": _money(total)}, {"label": "Receipts", "value": str(len(bills))}]
     if card["lines"]:
-        tiles.append({"label": "Transactions reconciled", "value": f"{card['matched']} of {card['lines']}"})
+        tiles.append({"label": "Transactions reconciled", "value": f"{card['reconciled']} of {card['lines']}"})
     ordered = sorted(cats.items(), key=lambda kv: -kv[1])
     top = max([c for _, c in ordered] + [1])
     summary: dict = {"title": f"Resident expense statement · {_month_name(month)} · {who}", "tiles": tiles,
@@ -141,7 +143,7 @@ def family(person_id: str, month: str) -> dict:
         answer = (f"{who}'s expense statement for {_month_name(month)}: {_money(total)} in expenses from {len(bills)} "
                   f"{'receipt' if len(bills) == 1 else 'receipts'}" + (f", mostly {biggest.lower()}." if biggest else "."))
         if card["lines"]:
-            answer += f" {card['matched']} of {card['lines']} transactions are reconciled with receipts."
+            answer += f" {card['reconciled']} of {card['lines']} transactions are reconciled with receipts."
     else:
         answer = f"No receipts are recorded for {who} in {_month_name(month)}, so the expense statement is empty."
     return {"answer": answer, "summary": summary, "bills": bills}

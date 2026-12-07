@@ -110,8 +110,8 @@
     const open = space ? space.flags.length : null;
     const fields = [{ name: "Resident", value: resident }, { name: "Month", value: month ? monthFormat.format(utc(`${month}-01`)) : "" }];
     if (space) fields.push({ name: "Transactions", value: money(space.card_cents), mono: true },
-      { name: "Reconciled", value: money(space.matched_cents), mono: true });
-    const data = { eyebrow: "Reconciliation", figure: `${result.matched} of ${result.lines}`, fields,
+      { name: "Reconciled", value: money(space.reconciled_cents ?? space.matched_cents), mono: true });
+    const data = { eyebrow: "Reconciliation", figure: `${space?.reconciled ?? result.matched} of ${result.lines}`, fields,
       tag: open ? { text: open === 1 ? "1 exception" : `${open} exceptions`, tone: "warning" } : { text: "All reconciled", tone: "accent", mark: "check" },
       month };
     // Anything to check is gone through right here in the chat (the answer lists it with its buttons); the full page

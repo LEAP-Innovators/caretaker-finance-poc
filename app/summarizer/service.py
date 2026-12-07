@@ -29,6 +29,7 @@ from .guards import CANT_SEE, NO_CHANGE, dollars_in, off_topic, other_resident
 
 MAX_QUESTION = 500
 HISTORY = 6  # earlier Q&A pairs sent with the new question
+MONTH = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
 
 
 def money_text(cents: int) -> str:
@@ -186,6 +187,11 @@ def step_text(step: dict, names: dict[str, str]) -> str:
         count = found.get("flags", 0)
         return f"Checked the open exceptions for {who}: " + (
             "nothing open" if not count else "1 open" if count == 1 else f"{count} open")
+    elif step["name"] == "spending_variances":
+        count = found.get("flags", 0)
+        return (f"Compared {month_label(arguments.get('month'))} with a usual month for {who}: "
+                + ("nothing far above usual" if not count else "1 spending variance" if count == 1
+                   else f"{count} spending variances"))
     elif step["name"] == "fund_rules":
         pages = found.get("pages") or []
         if found.get("nothing") or not pages:
@@ -288,8 +294,9 @@ def offline_example(question, person_id, name, people, trace):
 
 
 def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, today: str | None,
-        complete=None, conversation_id: str | None = None) -> dict:
-    """Answers once per chat id (Temporal retry-safe). conversation_id ties turns together for follow-ups."""
+        complete=None, conversation_id: str | None = None, screen_month: str | None = None) -> dict:
+    """Answers once per chat id (Temporal retry-safe). conversation_id ties turns together for follow-ups.
+    screen_month: the month the person has on screen, so "this month" is theirs and not today's."""
     caller = _caller(caller_id, person_id)
     question = check_question(question)
     with db.session() as conn:
@@ -326,7 +333,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     elif month and person_id and allowed:
         summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
         name = next(p["name"] for p in people if p["id"] == person_id)
-        text = (f"{name}, {month_label(month)}: {summary['matched']} of {summary['lines']} transactions reconciled. "
+        text = (f"{name}, {month_label(month)}: {summary['reconciled']} of {summary['lines']} transactions reconciled. "
                 f"Open exceptions: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
                 else f"No transactions or open exceptions for {name} in {month_label(month)}.")
         result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
@@ -338,7 +345,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                              person_id=person_id, today=today,
                              people=[p for p in people if p["id"] == person_id] if person_id else people,
                              complete=complete or partial(turn.gateway_complete, session=conversation_id),
-                             trace=trace, history=history, prior_cents=prior_cents)
+                             trace=trace, history=history, prior_cents=prior_cents, month=screen_month)
     if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
         result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
     steps = [step_text(step, names) for step in trace]

@@ -102,8 +102,17 @@ def finish(request: StatementRequest) -> dict:
 ACTIVITIES = [read_lines, match, check_unusual, finish]
 
 
+# A transaction is reconciled when it has a receipt and nothing about either still waits for a person: no open
+# exception on the transaction or on its receipt. One rule, used by every screen and answer (vocabulary.py).
+RECONCILED = """m.id is not null and not exists (select 1 from flags f where f.status = 'open'
+    and (f.card_line_id = l.id or f.bill_id = m.bill_id))"""
+
+
 def month_review(conn, person_id, month):
-    counts = conn.execute("""select count(*) as lines, count(m.id) as matched
+    """({"lines", "matched", "reconciled"}, the month's open exceptions). matched: has a receipt; reconciled: has a
+    receipt and no open exception (what people are shown)."""
+    counts = conn.execute(f"""select count(*) as lines, count(m.id) as matched,
+            coalesce(sum(case when {RECONCILED} then 1 else 0 end), 0) as reconciled
         from card_lines l left join matches m on m.card_line_id=l.id
         where l.person_id=? and substr(l.line_date,1,7)=?""", (person_id, month)).fetchone()
     flags = [f for f in list_flags(conn, person_id)

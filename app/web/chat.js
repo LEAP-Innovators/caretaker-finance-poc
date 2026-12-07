@@ -518,7 +518,7 @@
     try {
       const reply = await api("/chat", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question, person_id: person() || null, conversation_id: conversationId || null }),
+        body: JSON.stringify({ question, person_id: person() || null, conversation_id: conversationId || null, month: app.month() }),
       });
       await settled;
       if (ticket !== asking) return;
@@ -929,7 +929,7 @@ ${row.last}` : row.title },
       if (ticket !== asking) return;
       finish(turn);
       const open = space ? space.flags.length : null;
-      const summary = `I reconciled ${result.matched} of ${result.lines} transactions with receipts.`
+      const summary = `I reconciled ${space?.reconciled ?? result.matched} of ${result.lines} transactions with receipts.`
         + (open ? ` ${open} ${open === 1 ? "exception needs" : "exceptions need"} review.` : open === 0 ? " No exceptions." : "");
       const answer = el("p", { className: "answer-text" });
       reveal(answer, summary);
@@ -1083,7 +1083,7 @@ ${row.last}` : row.title },
       api(`/anomalies?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
     ]);
     if (ticket !== homeTicket || who !== person()) return;
-    $("money-label").textContent = `Resident funds · ${monthName(month)}`;
+    $("money-label").textContent = `${space?.lines ? "Card transactions" : "Expenses"} · ${monthName(month)}`;
     const chip = $("money-chip");
     if (!bills && !space) {
       $("money-figure").textContent = "–";
@@ -1098,15 +1098,15 @@ ${row.last}` : row.title },
     const flagged = (bills ?? []).filter((b) => b.open_flags.length).length;  // as Receipts counts "To check"
     if (space?.lines) {
       $("money-figure").textContent = money(space.card_cents);
-      $("money-caption").textContent = `Card transactions, ${monthName(month)}`;
-      chip.textContent = `${space.matched}/${space.lines} reconciled`;
+      $("money-caption").textContent = "Paid from resident funds";
+      chip.textContent = `${space.reconciled ?? space.matched}/${space.lines} reconciled`;
       chip.hidden = false;
       $("money-rows").replaceChildren(...(found?.over === "card" ? [detector(found)] : [
-        moneyRow("Reconciled", space.matched_cents, space.card_cents, "good"),
-        moneyRow("Missing receipt", space.card_cents - space.matched_cents, space.card_cents, "warn")]));
+        moneyRow("Reconciled", space.reconciled_cents ?? space.matched_cents, space.card_cents, "good"),
+        moneyRow("Exception", space.card_cents - (space.reconciled_cents ?? space.matched_cents), space.card_cents, "warn")]));
     } else {
       $("money-figure").textContent = money(billsTotal);
-      $("money-caption").textContent = `Expenses from ${counted.length} ${counted.length === 1 ? "receipt" : "receipts"}`;
+      $("money-caption").textContent = `From ${counted.length} ${counted.length === 1 ? "receipt" : "receipts"}`;
       chip.hidden = true;
       $("money-rows").replaceChildren(...(found?.over === "bills" && found.count ? [detector(found)]
         : [moneyRow("Expenses", billsTotal, billsTotal, "bad")]),

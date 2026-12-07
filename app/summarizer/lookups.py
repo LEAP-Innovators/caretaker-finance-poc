@@ -232,9 +232,27 @@ class Ledger:
         with db.session() as conn:
             counts, flags = reconcile.month_review(conn, person_id, month)
         return {**counts, "month": month, "open_flag_count": len(flags),
+                "note": "reconciled = has a receipt and no open exception. Give the reconciled count.",
                 "flags": [{"kind": KINDS.get(f["kind"], f["kind"]), "detail": f["detail"],
                            "bill_id": f["bill_id"], "card_payment_cents": abs(f["amount_cents"] or 0)
                            if f["amount_cents"] is not None else None} for f in flags[:20]]}
+
+    def spending_variances(self, person_id, month):
+        """Expense categories far above a usual month (anomalies.spikes): why a month is high."""
+        person_id = self._person(person_id)
+        if not person_id:
+            raise Refusal("Choose one resident for spending variances.")
+        if not isinstance(month, str) or len(month) != 7:
+            raise Refusal("Choose a month in YYYY-MM format.")
+        _day(month + "-01", "month")
+        from .. import anomalies  # it draws with this package's cards, so it is loaded when asked for
+        with db.session() as conn:
+            found = anomalies.spikes(conn, person_id, month)
+        return {"month": month, "count": len(found),
+                "variances": [{"category": s["category"], "this_month_cents": s["cents"],
+                               "usual_month_cents": s["usual_cents"]} for s in found],
+                "note": ("usual month = the middle value of the three months before"
+                         if found else "No expense category is far above a usual month.")}
 
     def _who(self, person_id: str | None) -> str:
         person_id = person_id or self.picked
@@ -349,7 +367,7 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
     WITH p, collect(DISTINCT f) + collect(DISTINCT g) AS flags
     UNWIND flags AS flag
     WITH p, flag WHERE flag IS NOT NULL AND flag.status = 'open'
-    RETURN p.name AS person, flag.kind AS kind, flag.detail AS detail
+    RETURN p.name AS person, flag.id AS id, flag.kind AS kind, flag.detail AS detail
     ORDER BY person, kind
     LIMIT 40
     """
@@ -359,8 +377,10 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
         return {"count": 0, "flags": [], "note": "No open exceptions on the graph for this resident."}  # an answer, not "nothing"
-    return {"count": len(rows), "flags": [{"person": r["person"], "kind": r["kind"], "detail": r["detail"]}
-                                         for r in rows],
+    # An exception on both a receipt and its transaction (an amount mismatch) is reached twice: counted once.
+    once = list({r.get("id") or (r["person"], r["kind"], r["detail"]): r for r in rows}.values())
+    return {"count": len(once), "flags": [{"person": r["person"], "kind": KINDS.get(r["kind"], r["kind"]),
+                                          "detail": r["detail"]} for r in once],
             "note": "Exception details from the graph; amounts still come from ledger look-ups if needed."}
 
 
@@ -389,7 +409,8 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
         Tool("graph_shops", "Which merchants a resident uses, from the Neo4j graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_shops(people, person_id, picked))),
-        Tool("graph_flags", "Open exceptions for a resident from the Neo4j graph (relationships / review items).",
+        Tool("graph_flags", "How open exceptions connect to receipts and transactions in the Neo4j graph. No amounts: "
+                            "for which exceptions are open and their amounts, use open_flags.",
              _schema(only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_flags(people, person_id, picked))),
     ]
@@ -400,7 +421,13 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
                  _schema({"month": {"type": "string", "description": "YYYY-MM"}},
                          required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
             Tool("open_flags",
-                 "Open exceptions to review: possible duplicates, missing receipts, amount mismatches, unusual amounts, unclear receipts.",
+                 "Open exceptions to review, with their amounts: possible duplicates, missing receipts, amount mismatches, "
+                 "unusual amounts, unclear receipts, multiple possible receipts. A kind that is not listed has none open.",
                  _schema(only=("person_id",)), _safe(ledger.open_flags)),
+            Tool("spending_variances",
+                 "Why a month is high: the expense categories far above a usual month for one resident, with this "
+                 "month's amount and the usual amount.",
+                 _schema({"month": {"type": "string", "description": "YYYY-MM"}},
+                         required=["person_id", "month"], only=("person_id",)), _safe(ledger.spending_variances)),
         ])
     return out

@@ -113,3 +113,63 @@ def test_the_model_is_told_the_terms_and_agents_can_read_them(client):
     terms = {t["term"]: t for t in client.get("/vocabulary").json()}
     assert {"receipt", "transaction", "reconciliation", "exception", "missing receipt"} <= set(terms)
     assert "card payment" in terms["transaction"]["replaces"]
+
+
+# Exception text kept before the vocabulary, as it was written, and what it says now.
+KEPT = [
+    ("The card paid $18.00 on Nov 12. It could be any of these bills: Great Clips Nov 10, Great Clips Nov 12. Pick the "
+     "right one.",
+     "The transaction of $18.00 on Nov 12 could be any of these receipts: Great Clips Nov 10, Great Clips Nov 12. Pick "
+     "the right one."),
+    ("The card paid $47.62 on Nov 21, but the Kroger bill that day says $45.62. Often tax or a tip. Check the bill.",
+     "The transaction is $47.62 on Nov 21, but the Kroger receipt that day says $45.62. Often tax or a tip. Review the "
+     "receipt."),
+    ("The card paid $23.10 on Nov 20 and no bill matches it. Upload the bill if you have it.",
+     "The transaction of $23.10 on Nov 20 has no receipt. Upload the receipt if you have it."),
+    ("Several bills fit this payment. Pick the correct bill.",
+     "Several receipts fit this transaction. Pick the correct receipt."),
+    ("First bill from Millbrook Medical Supply, and it is $149.99 (Nov 18). Check it is right.",
+     "First receipt from Millbrook Medical Supply, and it is $149.99 (Nov 18). Review it."),
+    ("$149.99 at Kroger on Nov 18 is more than usual: the last 4 bills there were $5.49 to $47.62.",
+     "$149.99 at Kroger on Nov 18 is more than usual: the last 4 receipts there were $5.49 to $47.62."),
+    ("Looks like a copy of the Walmart bill from Nov 14: same shop, total and day. Check it before it is counted twice.",
+     "Possible duplicate of the Walmart receipt from Nov 14: same merchant, total and day. Review it before it is "
+     "counted twice."),
+    ("Looks like a copy of the same shop bill from Nov 3: same shop and total. Check it before it is counted twice.",
+     "Possible duplicate of the same merchant receipt from Nov 3: same merchant and total. Review it before it is "
+     "counted twice."),
+    ("The shop name, date and total were hard to read on this bill. Check them against the photo, then mark it checked.",
+     "The merchant name, date and total were hard to read on this receipt. Check them against the photo, then mark it "
+     "as reviewed."),
+    ("The total was hard to read on this bill. Check it against the photo, then mark it checked.",
+     "The total was hard to read on this receipt. Check it against the photo, then mark it as reviewed."),
+]
+
+
+def test_exception_text_kept_before_the_vocabulary_is_said_again_in_it():
+    for old, new in KEPT:
+        assert bad(old), old  # the scan would catch the old sentence
+        assert vocabulary.reword(old) == new
+        assert vocabulary.reword(new) == new and bad(new) is None  # already right: left alone
+    assert vocabulary.reword("Kept.") == "Kept." and vocabulary.reword("") == ""
+
+
+def test_a_database_with_old_exception_text_is_reworded_once_at_start_and_every_exception_reads_right(client):
+    from app import db
+    from .test_anomalies import statement
+    statement(client)  # raises November's exceptions
+    with db.session() as conn:
+        seeded = conn.execute("select id, detail from flags").fetchall()
+        assert len(seeded) >= 4 and [f["detail"] for f in seeded if bad(f["detail"])] == []  # as written today
+        for index, (old, _new) in enumerate(KEPT):
+            conn.execute("update flags set detail = ? where id = ?", (old, seeded[index % len(seeded)]["id"]))
+        changed = {seeded[index % len(seeded)]["id"]: new for index, (_old, new) in enumerate(KEPT)}
+    db.init()
+    db.init()  # again: nothing more changes
+    with db.session() as conn:
+        after = {f["id"]: f["detail"] for f in conn.execute("select id, detail from flags").fetchall()}
+    assert {key: after[key] for key in changed} == changed
+    assert {f["id"]: f["detail"] for f in seeded if f["id"] not in changed} == {
+        key: text for key, text in after.items() if key not in changed}
+    review = client.get("/anomalies/review?person_id=p_a&month=2026-11").json()
+    assert [i["detail"] for i in review["summary"]["flags"] if bad(i["detail"])] == []

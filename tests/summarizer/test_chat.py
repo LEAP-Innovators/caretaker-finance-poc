@@ -225,9 +225,9 @@ def test_reconciliation_chat_uses_selected_person_and_month(client, scripted):
     assert client.post("/chat", json={**question, "person_id": "p_b"},
                        headers={"X-Caller": "c_1"}).status_code == 403
     scripted["model"] = model(("reconciliation_status", {"person_id": "p_a", "month": "2026-11"}),
-                              answer="Open flags: {figure}.", read="open_flag_count")
+                              answer="Open exceptions: {figure}.", read="open_exception_count")
     result = client.post("/chat", json={**question, "question": "What needs review in November?"}).json()
-    assert result["answer"] == "Open flags: 1."
+    assert result["answer"] == "Open exceptions: 1."
     assert "reconciliation_status" in result["tools_used"]
 
 # Conversations ------------------------------------------------------------------------------------------------------

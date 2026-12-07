@@ -132,8 +132,20 @@ def _widen_flag_kinds() -> None:
         conn.close()
 
 
+def _reword_flags(conn: sqlite3.Connection) -> None:
+    """Exceptions raised before the controlled vocabulary keep their text in the old everyday words ("The card paid ...
+    no bill matches it"). Each is said again in the vocabulary (vocabulary.reword); the rest is untouched. Harmless to
+    run again: text already in the vocabulary does not change."""
+    from . import vocabulary
+    for row in conn.execute("select id, detail from flags").fetchall():
+        said = vocabulary.reword(row["detail"] or "")
+        if said != row["detail"]:
+            conn.execute("update flags set detail = ? where id = ?", (said, row["id"]))
+
+
 def init() -> None:
     _widen_flag_kinds()  # before the schema runs, so its indexes are made again on the new table
     with session() as conn:
         conn.executescript(SCHEMA.read_text(encoding="utf-8"))
         _ensure_summarizer(conn)
+        _reword_flags(conn)

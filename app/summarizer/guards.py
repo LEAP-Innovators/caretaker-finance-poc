@@ -38,7 +38,13 @@ Rules:
 7. Follow-ups like "and in October?" or "what about groceries?" keep the same resident and filters from earlier in
    this conversation unless the user changes them.
 8. Base every answer on a look-up made in this turn, follow-ups included: call the look-up again rather than answer
-   from memory.""".replace("VOCABULARY_NOTE", vocabulary.model_note())
+   from memory.
+9. "This month", or a question about what is on the screen that names no month, means month_on_page in the
+   context when it is given, not today's month.
+10. Name only what the look-ups returned, in the words they use. Never mention a kind of exception that was not
+   returned. If the kind asked about is not among them, say there is none open.
+11. VOCABULARY_EXAMPLE""".replace("VOCABULARY_NOTE", vocabulary.model_note()).replace(
+    "VOCABULARY_EXAMPLE", vocabulary.model_example())
 
 CANT_SEE = "I can't see that yet. Try asking about one resident, one month or one merchant."
 NO_CHANGE = "I can't change anything from here. Use the Receipts or Reconciliation tab to make the change."

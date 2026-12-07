@@ -1,6 +1,6 @@
 """Summarizer endpoints (spec 4 and 5.3). Questions run as the AnswerQuestion workflow on Temporal (workflows.py).
 
-    POST /chat              {"question", "person_id"?, "conversation_id"?} in;
+    POST /chat              {"question", "person_id"?, "conversation_id"?, "month"? (the one on screen)} in;
                             {"conversation_id", "chat_id", "answer", "figures", "bill_ids", "tools_used",
                              "bills", "steps"} out (service.py)
     GET  /chats?person_id=  that resident's conversations for the caller (title = first question), newest first
@@ -50,8 +50,10 @@ async def chat(body: dict = Body(...), caller: access.Caller = Depends(ASK)):
         if conversation_id is not None and not isinstance(conversation_id, str):
             raise service.Refused("invalid_conversation", 422)
         caller.check_person(person_id)
+        month = body.get("month")  # the month on the person's screen; anything else is ignored
+        month = month if isinstance(month, str) and service.MONTH.fullmatch(month) else None
         request = ChatRequest(db.new_id("ch"), question, person_id, caller.id, date.today().isoformat(),
-                              conversation_id)
+                              conversation_id, month)
         if not temporal.on():  # tests and offline evals only
             return await run_in_threadpool(answer_request, request)
         return await temporal.run(AnswerQuestion.run, request, workflow_id=f"chat-{request.chat_id}",

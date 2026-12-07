@@ -34,6 +34,13 @@ def test_every_card_payment_is_in_exactly_one_group_and_they_add_up_to_the_card_
     assert data["over"] == "card" and [g["key"] for g in data["groups"]] == ["saved", "anomaly"]
     assert data["total_cents"] == space["card_cents"] == sum(g["cents"] for g in data["groups"])
     assert data["count"] == space["lines"] == sum(g["count"] for g in data["groups"])
+    # One meaning of reconciled everywhere: the Detector's green group, Reconciliation's tile and the statement.
+    assert (by_key["saved"]["count"], by_key["saved"]["cents"]) == (space["reconciled"], space["reconciled_cents"])
+    assert space["reconciled"] < space["matched"]  # a transaction with a receipt and an open exception is not
+    family = client.get("/reports/family-statement?person_id=p_a&month=2026-11").json()
+    tiles = {t["label"]: t["value"] for t in family["summary"]["tiles"]}
+    assert tiles["Transactions reconciled"] == f"{space['reconciled']} of {space['lines']}"
+    assert f"{space['reconciled']} of {space['lines']} transactions are reconciled" in family["answer"]
     assert by_key["saved"]["cents"] <= space["matched_cents"]  # a backed payment that looks off is an anomaly
     kinds = {f["kind"] for f in space["flags"]}
     # Nothing goes into the books without a bill: every payment with no bill is in the anomaly colour.
