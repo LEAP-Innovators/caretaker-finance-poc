@@ -11,7 +11,8 @@ What is traced:
     a question in the chat      one trace (session = the conversation, user = the caller); inside it a span per
                                 look-up (what was asked and how much came back, never the figures) and a generation
                                 per model call (messages, answer, model, tokens)
-    a receipt scan step         one trace per step (session = the draft), with the model calls for item categories
+    a receipt scan step         one trace per step (session = the photo), with the model calls that pick the bill's
+                                fields and suggest item categories
     a card statement step       one trace per step (session = the statement)
     any model call on its own   a generation in a trace of its own
 

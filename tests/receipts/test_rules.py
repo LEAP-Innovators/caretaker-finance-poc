@@ -1,4 +1,4 @@
-"""Shop keys, duplicate checks and item categories: plain functions, no Azure, no database."""
+"""Shop keys, duplicate checks and item categories: plain functions, no reader, no database."""
 import pytest
 
 from app.receipts import categories, duplicates

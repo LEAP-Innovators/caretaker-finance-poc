@@ -9,7 +9,7 @@ DB_POOL_SIZE  the most connections the app keeps open (default 10)
 PHOTO_DIR     private bill photos (data/photos)
 DRAFT_CACHE   the seed's saved reader answers by photo hash (seed/drafts): read only, part of the repo
 READ_CACHE    new reader answers by photo hash (data/drafts, git-ignored): a real bill's full text never lands in
-              the repo, and a bill read once is never sent to Azure again
+              the repo, and a bill read once is never read (or sent to the model) again
 
 Queries are written with ? for each value, as everywhere in the app; session() turns them into the driver's own
 marks. Rows come back as dicts.

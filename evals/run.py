@@ -1,9 +1,9 @@
 """All PoC evals in one run (spec section 12). Prints each case, then the section 1.1 numbers, and exits 1 if a Must fails.
 
-    .venv/Scripts/python -m evals.run          offline: the reader's saved answers, no Azure, no model
-    .venv/Scripts/python -m evals.run --live   E1 reads the 30 labelled photos with Azure (AZURE_DI_ENDPOINT, AZURE_DI_KEY),
-                                               and E9-E12 and E14 ask the real model behind the gateway (evals/summarizer_eval.py),
-                                               and E15 lets it read and answer the policies (evals/safe_eval.py)
+    .venv/Scripts/python -m evals.run          offline: no key, no model; E1 reads the labelled photos on this machine
+    .venv/Scripts/python -m evals.run --live   E1 also has the real model pick the photos' fields, E9-E12 and E14
+                                               ask the real model (evals/summarizer_eval.py), and E15 lets it read and
+                                               answer the policies (evals/safe_eval.py)
 
 Each part adds its cases to CHECKS: Receipts E1-E4 and E13 (Pushkar), Reconciliation E5-E8 (Tanuj), Summarizer E9-E12
 (Pranathi), SAFE E15 (Pushkar). A check returns (passed, detail). Expected answers come from seed/labelled.json and seed/statements/planted.json,
@@ -25,22 +25,25 @@ LABELLED = json.loads((ROOT / "seed" / "labelled.json").read_text(encoding="utf-
 
 
 def e1_reading(live: bool) -> tuple[bool, str]:
-    """Shop, date and total read right on the 30 labelled bills: 95% or more (M1)."""
-    from app.receipts import reading, service
+    """Shop, date and total read right on the 30 labelled bills: 95% or more (M1). Every run reads the photos on this
+    machine (never the saved answers); offline the words pick the fields, --live the model does (the words fill in
+    what it leaves out)."""
+    from app import llm
+    from app.receipts import reading
     from app.receipts.names import shop_key
-    reader = reading.reader_from_env() if live else None
-    if live and reader is None:
-        return False, "set AZURE_DI_ENDPOINT and AZURE_DI_KEY for --live"
-    right = count = unread = 0
+    reader = reading.reader_from_env()
+    if reader is None:
+        return False, "the reader is not installed: pip install -r requirements.txt"
+    if live and not llm.on():
+        return False, "set the model in .env for --live"
+    right = count = unread = by_model = 0
     for label in LABELLED:
         photo = (ROOT / "seed" / "photos" / label["photo"]).read_bytes()
         try:
-            if live:
-                result = read_live(reader, reading, photo)
-            else:
-                result = json.loads((ROOT / "seed" / "drafts" / f"{label['sha256']}.json").read_text(encoding="utf-8"))
-            fields = reading.draft_fields(result)["fields"]
-        except (reading.ScanFailure, service.Refused):
+            draft = reading.draft_fields(reader.analyze(reading.normalized_image(photo), pick=live))
+            fields = draft["fields"]
+            by_model += draft["by"] == "model"
+        except reading.ScanFailure:
             fields = {}
             unread += 1
         got = (shop_key(fields.get("merchant")), fields.get("date"), fields.get("total_cents"))
@@ -48,23 +51,9 @@ def e1_reading(live: bool) -> tuple[bool, str]:
         right += sum(g == w for g, w in zip(got, want))
         count += 3
     share = right / count
-    return share >= 0.95, (f"{right}/{count} fields ({share:.0%}), {'read live by Azure' if live else 'saved reader answers'}"
+    picked = f"the model picked {by_model}/{len(LABELLED)}" if live else "the words picked them"
+    return share >= 0.95, (f"{right}/{count} fields ({share:.0%}), read on this machine, {picked}"
                            + (f"; {unread} photos not read" if unread else ""))
-
-
-LIVE_TRIES, LIVE_WAIT = 4, 20  # Azure's free tier takes about 20 requests a minute; a busy answer is tried again
-
-
-def read_live(reader, reading, photo: bytes) -> dict:
-    """One photo read by Azure. "Busy" means slow down, not a wrong reading: wait and try again."""
-    import time
-    for attempt in range(LIVE_TRIES):
-        try:
-            return reader.analyze(reading.normalized_image(photo))
-        except reading.ScanFailure as failure:
-            if failure.reason != "receipt_reader_unavailable" or attempt == LIVE_TRIES - 1:
-                raise
-            time.sleep(LIVE_WAIT)
 
 
 def e2_categories() -> tuple[bool, str]:
@@ -104,7 +93,7 @@ def e4_reader_regressions() -> tuple[bool, str]:
     return ok, lines[-1]
 
 
-SECRET = re.compile(r"\b(AZURE_DI_KEY|LITELLM_KEY|[A-Z_]*(?:API_KEY|SECRET_KEY|PASSWORD|_SECRET|_SALT|ENCRYPTION_KEY))"
+SECRET = re.compile(r"\b(LITELLM_KEY|[A-Z_]*(?:API_KEY|SECRET_KEY|PASSWORD|_SECRET|_SALT|ENCRYPTION_KEY))"
                     r"[\"']?[ \t]*[=:][ \t]*(?![$\"'{])\S{8,}"
                     r"|sk-[A-Za-z0-9]{20,}|(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])")
 SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts", ".worktrees"}  # .worktrees: local copies of the repo
@@ -130,7 +119,7 @@ def e13_repo_scan() -> tuple[bool, str]:
 
 # (id, owner, rubric, is a Must, check). Tanuj and Pranathi add their cases here.
 CHECKS = [
-    ("E1", "Pushkar", "M1", True, None),  # filled in main(): needs --live
+    ("E1", "Pushkar", "M1", True, None),  # in LIVE: --live has the model pick the fields
     ("E2", "Pushkar", "S1", False, e2_categories),
     ("E3", "Pushkar", "M2", True, e3_duplicates),
     ("E4", "Pushkar", "S1", True, e4_reader_regressions),
@@ -152,7 +141,7 @@ LIVE = {"E1": e1_reading, "E9": summarizer_eval.e9, "E10": summarizer_eval.e10, 
 
 def main(argv: list[str] | None = None, out=print) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--live", action="store_true", help="E1 reads the labelled photos with Azure")
+    parser.add_argument("--live", action="store_true", help="the real model picks E1's fields and answers E9-E12 and E14")
     args = parser.parse_args(argv)
     database.ensure()  # every eval reads a fresh ledger in a schema of its own
     if args.live:

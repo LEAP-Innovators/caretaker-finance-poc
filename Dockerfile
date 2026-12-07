@@ -17,9 +17,9 @@ COPY app app
 COPY seed seed
 COPY scripts scripts
 
-# Tests and offline evals (no model, no Azure: the live tests skip themselves), on a PostgreSQL with Apache AGE that
-# runs inside this stage only (the PostgreSQL project's own packages), set up the way the hosted database is: AGE
-# preloaded. Only local connections, which need no password.
+# Tests and offline evals (no model, no keys: the live tests skip themselves; bills are read on the CPU), on a
+# PostgreSQL with Apache AGE that runs inside this stage only (the PostgreSQL project's own packages), set up the way
+# the hosted database is: AGE preloaded. Only local connections, which need no password.
 FROM base AS test
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && install -d /usr/share/postgresql-common/pgdg \

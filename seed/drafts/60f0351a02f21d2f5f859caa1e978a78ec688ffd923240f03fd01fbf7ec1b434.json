@@ -1,151 +1,118 @@
 {
- "content": "TARGET\nMillbrook\n11/12/2026  10:42\n\nYogurt 4pk   2.89\nRice 5 lb   5.49\nT-Shirt  2 x 7.99   15.98\nCotton Socks 6pk   10.99\n\nSUBTOTAL   35.35\nTAX   1.62\nTOTAL   36.97\nVISA ending in 4417",
- "pages": [
+ "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+ "width": 900,
+ "height": 652,
+ "lines": [
   {
-   "pageNumber": 1,
-   "width": 900,
-   "height": 652,
-   "lines": []
+   "text": "TARGET",
+   "box": [
+    54,
+    43,
+    178,
+    76
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "Millbrook",
+   "box": [
+    56,
+    88,
+    192,
+    120
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "11/12/202610:42",
+   "box": [
+    58,
+    132,
+    305,
+    164
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "Yogurt 4pk2.89",
+   "box": [
+    57,
+    221,
+    287,
+    253
+   ],
+   "confidence": 0.999
+  },
+  {
+   "text": "Rice 5 lb5.49",
+   "box": [
+    58,
+    265,
+    251,
+    295
+   ],
+   "confidence": 0.996
+  },
+  {
+   "text": "T-Shirt 2x 7.99 15.98",
+   "box": [
+    56,
+    306,
+    358,
+    340
+   ],
+   "confidence": 0.933
+  },
+  {
+   "text": "Cotton Socks 6pk 10.99",
+   "box": [
+    56,
+    353,
+    395,
+    385
+   ],
+   "confidence": 0.979
+  },
+  {
+   "text": "SUBTOTAL 35.35",
+   "box": [
+    57,
+    440,
+    309,
+    472
+   ],
+   "confidence": 0.978
+  },
+  {
+   "text": "TAX 1.62",
+   "box": [
+    56,
+    485,
+    197,
+    516
+   ],
+   "confidence": 0.995
+  },
+  {
+   "text": "TOTAL 36.97",
+   "box": [
+    58,
+    529,
+    250,
+    559
+   ],
+   "confidence": 0.989
+  },
+  {
+   "text": "VISA ending in 4417",
+   "box": [
+    56,
+    573,
+    334,
+    606
+   ],
+   "confidence": 0.988
   }
  ],
- "documents": [
-  {
-   "docType": "receipt.retailMeal",
-   "fields": {
-    "MerchantName": {
-     "type": "string",
-     "valueString": "Target",
-     "confidence": 0.97
-    },
-    "TransactionDate": {
-     "type": "date",
-     "valueDate": "2026-11-12",
-     "confidence": 0.96
-    },
-    "Total": {
-     "type": "currency",
-     "valueCurrency": {
-      "amount": 36.97,
-      "currencyCode": "USD"
-     },
-     "confidence": 0.97
-    },
-    "TotalTax": {
-     "type": "currency",
-     "valueCurrency": {
-      "amount": 1.62,
-      "currencyCode": "USD"
-     },
-     "confidence": 0.97
-    },
-    "Payments": {
-     "type": "array",
-     "valueArray": [
-      {
-       "type": "object",
-       "valueObject": {
-        "Method": {
-         "type": "string",
-         "valueString": "Visa"
-        }
-       }
-      }
-     ]
-    },
-    "Items": {
-     "type": "array",
-     "valueArray": [
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Yogurt 4pk",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 2.89
-         },
-         "confidence": 0.95
-        }
-       }
-      },
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Rice 5 lb",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 5.49
-         },
-         "confidence": 0.95
-        }
-       }
-      },
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "T-Shirt",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 2,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 15.98
-         },
-         "confidence": 0.95
-        }
-       }
-      },
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Cotton Socks 6pk",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 10.99
-         },
-         "confidence": 0.95
-        }
-       }
-      }
-     ]
-    }
-   }
-  }
- ]
+ "picked": null
 }

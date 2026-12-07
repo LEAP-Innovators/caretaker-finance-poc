@@ -7,7 +7,7 @@ Writes:
     seed/statements/<person>.csv   one card statement per person for November 2026 (date, description, amount)
     seed/statements/planted.json   the cases planted in Agnes Ellis's statement, for the Reconciliation evals
     seed/photos/*.jpg              the demo bill and 30 labelled bills, drawn as photos
-    seed/drafts/<sha256>.json      the reader's answer for each photo, so the demo and evals run without Azure
+    seed/drafts/<sha256>.json      the reader's answer for each photo (read here, no model), so the demo is quick
     seed/labelled.json             what a person reads on each labelled photo (E1, E2)
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ import shutil
 from datetime import date, timedelta
 from pathlib import Path
 
+from app.receipts import reading
 from app.receipts.printed import lines as printed_lines, photo
 
 HERE = Path(__file__).resolve().parent
@@ -97,32 +98,17 @@ def printed(bill: dict, card_last_four: str = "4417") -> list[str]:
     return printed_lines(bill, card_last_four)
 
 
-def reader_answer(bill: dict, lines: list[str]) -> dict:
-    """The answer the Azure receipt model gives for this photo, in its own shape (fields the app reads)."""
-    def amount(cents):
-        return {"type": "currency", "valueCurrency": {"amount": cents / 100, "currencyCode": "USD"}, "confidence": 0.97}
-    items = [{"type": "object", "valueObject": {
-        "Description": {"type": "string", "valueString": item["description"], "confidence": 0.95},
-        "Quantity": {"type": "number", "valueNumber": int(item["quantity"]), "confidence": 0.93},
-        "TotalPrice": {"type": "currency", "valueCurrency": {"amount": item["total_cents"] / 100}, "confidence": 0.95}}}
-        for item in bill["items"]]
-    return {"content": "\n".join(lines), "pages": [{"pageNumber": 1, "width": 900, "height": 80 + 44 * len(lines),
-                                                     "lines": []}],
-            "documents": [{"docType": "receipt.retailMeal", "fields": {
-                "MerchantName": {"type": "string", "valueString": bill["shop"], "confidence": 0.97},
-                "TransactionDate": {"type": "date", "valueDate": bill["bill_date"], "confidence": 0.96},
-                "Total": amount(bill["total_cents"]), "TotalTax": amount(bill["tax_cents"]),
-                "Payments": {"type": "array", "valueArray": [
-                    {"type": "object", "valueObject": {"Method": {"type": "string", "valueString": "Visa"}}}]},
-                "Items": {"type": "array", "valueArray": items}}}]}
+def reader_answer(image: bytes) -> dict:
+    """The reader's answer for this photo, read here as the app reads a scan (the cleaned photo), with no model: the
+    words pick the fields when a draft is made, so the seed is the same on every machine and needs no key."""
+    return reading.LocalReader().analyze(reading.normalized_image(image), pick=False)
 
 
 def write_photo(bill: dict, name: str) -> str:
-    lines = printed(bill)
-    image = photo(lines)
+    image = photo(printed(bill))
     (HERE / "photos" / f"{name}.jpg").write_bytes(image)
     key = hashlib.sha256(image).hexdigest()
-    (HERE / "drafts" / f"{key}.json").write_text(json.dumps(reader_answer(bill, lines), indent=1), encoding="utf-8")
+    (HERE / "drafts" / f"{key}.json").write_text(json.dumps(reader_answer(image), indent=1), encoding="utf-8")
     return key
 
 

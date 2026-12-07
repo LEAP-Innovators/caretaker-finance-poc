@@ -15,6 +15,7 @@ from datetime import date
 from .. import db
 from . import categories, duplicates, reading
 from .model import model_categorizer
+from .names import shop_key
 
 MAX_ITEMS = reading.MAX_ITEMS
 MAX_CENTS = 10**9
@@ -45,8 +46,8 @@ def saved_bills(conn, person_id: str) -> list[dict]:
 
 
 def read_photo(photo: bytes, reader=None) -> tuple[bytes, dict]:
-    """The cleaned photo and the reader's answer. A photo read before is answered from the cache, so it is never sent
-    to Azure twice; a new photo needs the reader."""
+    """The cleaned photo and the reader's answer. A photo read before is answered from the cache, so it is never read
+    (or sent to the model) twice; a new photo needs the reader."""
     image = reading.normalized_image(photo)
     name = f"{hashlib.sha256(photo).hexdigest()}.json"
     for cache in (db.draft_cache(), db.read_cache()):  # the seed's answers, then bills read on this machine
@@ -107,6 +108,16 @@ NAMES = {"merchant": "shop", "date": "bill_date", "total_cents": "total_cents", 
          "currency": "currency"}
 
 
+def known_shop(read: str | None, bills: list[dict]) -> str | None:
+    """The shop as this person's saved bills spell it, when the name read is the same shop ("WALMART #5521" is their
+    "Walmart"), so one shop keeps one name; otherwise the name as printed."""
+    key = shop_key(read)
+    if not key:
+        return read
+    same = [bill for bill in bills if shop_key(bill["shop"]) == key]
+    return max(same, key=lambda bill: bill["bill_date"] or "")["shop"] if same else read
+
+
 def scan(photo: bytes, person_id: str, reader=None, draft_id: str | None = None) -> dict:
     with db.session() as conn:
         person(conn, person_id)
@@ -117,14 +128,15 @@ def scan(photo: bytes, person_id: str, reader=None, draft_id: str | None = None)
     photo_key = draft_id
     images().put(photo_key, reading.private_image(image, result))
     with db.session() as conn:
-        items = categories.categorize(fields["items"], fields["merchant"], saved_items(conn), model_categorizer())
-        bill = {"person_id": person_id, "shop": fields["merchant"], "bill_date": fields["date"],
-                "total_cents": fields["total_cents"]}
-        copies = duplicates.possible_copies(bill, saved_bills(conn, person_id)) if all(bill.values()) else []
+        bills = saved_bills(conn, person_id)
+        shop = known_shop(fields["merchant"], bills)
+        items = categories.categorize(fields["items"], shop, saved_items(conn), model_categorizer())
+        bill = {"person_id": person_id, "shop": shop, "bill_date": fields["date"], "total_cents": fields["total_cents"]}
+        copies = duplicates.possible_copies(bill, bills) if all(bill.values()) else []
         needs_check = [NAMES[key] for key in read["needs_review"] if key in NAMES]
         needs_check += [key for key in ("shop", "bill_date", "total_cents") if bill[key] is None and key not in needs_check]
         needs_check += [f"items[{n}].category" for n, item in enumerate(items) if item["needs_check"]]
-        draft = {"draft_id": draft_id, "person_id": person_id, "shop": fields["merchant"], "bill_date": fields["date"],
+        draft = {"draft_id": draft_id, "person_id": person_id, "shop": shop, "bill_date": fields["date"],
                  "total_cents": fields["total_cents"], "tax_cents": fields["tax_cents"],
                  "items": [{key: item.get(key) for key in ("description", "quantity", "total_cents", "category",
                                                            "method", "needs_check")} for item in items],

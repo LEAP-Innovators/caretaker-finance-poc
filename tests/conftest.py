@@ -1,4 +1,4 @@
-"""A fresh database schema, photo folder and reader cache per test, filled with the seed data. No Azure, no model.
+"""A fresh database schema, photo folder and reader cache per test, filled with the seed data. No keys, no model.
 
 The tests need PostgreSQL with Apache AGE: TEST_DATABASE_URL, else DATABASE_URL, else DATABASE_URL from this
 machine's .env (docker compose starts one; scripts.local_env writes its address). Each test works in a schema (and a
@@ -16,7 +16,7 @@ DEMO_PHOTO = ROOT / "seed" / "photos" / "demo_walmart_person_a.jpg"
 # The straight-to-Azure model settings (app/llm.py): cleared too, or a test meant to run with no model would call Azure
 MODEL_DIRECT = ("UPSTREAM_MODEL", "UPSTREAM_EMBED_MODEL", "UPSTREAM_API_BASE", "UPSTREAM_API_KEY", "EMBED_MODEL")
 # Settings no test may pick up from the machine it runs on.
-CLEARED = ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY", *MODEL_DIRECT,
+CLEARED = ("MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY", *MODEL_DIRECT,
            "TEMPORAL_ADDRESS", "GRAPH_NAME", "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA",
            "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY", "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS",
            "TEMPORAL_QUEUE_PREFIX", "SAFE_CONTAINER_URL", "SAFE_STORAGE_CONNECTION_STRING")

@@ -1,7 +1,7 @@
 [
  {
   "name": "cash, known vendor",
-  "why": "Every field read well; the merchant matches the caller's vendor despite case and punctuation. Each value's box on the photo comes from the reader's own regions; the second line has none, so it gets none.",
+  "why": "Every field read well; the shop matches the caller's vendor despite case. Each value's box on the photo is its line's box; the second item's line has none, so it gets none. A quantity is kept only when printed.",
   "printed": [
    "SUNRISE GROCERY MART",
    "12 Elm St, Millbrook",
@@ -19,199 +19,117 @@
   "vendors": [
    {
     "id": "shop-sunrise-grocery",
-    "name": "SUNRISE GROCERY MART"
+    "name": "Sunrise Grocery Mart"
    }
   ],
-  "provider": {
-   "content": "SUNRISE GROCERY MART\n10/03/2026\nTOTAL 45.66\nCASH 50.00\nCHANGE 4.34",
-   "documents": [
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 608,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Sunrise Grocery Mart",
-       "confidence": 0.97,
-       "boundingRegions": [
-        {
-         "pageNumber": 1,
-         "polygon": [
-          60,
-          40,
-          540,
-          40,
-          540,
-          70,
-          60,
-          70
-         ]
-        }
-       ]
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-03",
-       "confidence": 0.95,
-       "boundingRegions": [
-        {
-         "pageNumber": 1,
-         "polygon": [
-          60,
-          128,
-          300,
-          128,
-          300,
-          158,
-          60,
-          158
-         ]
-        }
-       ]
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 45.66,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.98,
-       "boundingRegions": [
-        {
-         "pageNumber": 1,
-         "polygon": [
-          60,
-          480,
-          840,
-          480,
-          840,
-          510,
-          60,
-          510
-         ]
-        }
-       ]
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 3.48,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.96,
-       "boundingRegions": [
-        {
-         "pageNumber": 1,
-         "polygon": [
-          60,
-          436,
-          840,
-          436,
-          840,
-          466,
-          60,
-          466
-         ]
-        }
-       ]
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Cash",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Whole milk 1 gal",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 2,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 38.0
-           },
-           "confidence": 0.9
-          }
-         },
-         "boundingRegions": [
-          {
-           "pageNumber": 1,
-           "polygon": [
-            60,
-            216,
-            840,
-            216,
-            840,
-            246,
-            60,
-            246
-           ]
-          }
-         ]
-        },
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Wheat bread",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 1,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 4.18
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "SUNRISE GROCERY MART",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      400,
+      70
+     ]
+    },
+    {
+     "text": "12 Elm St, Millbrook",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      400,
+      114
+     ]
+    },
+    {
+     "text": "10/03/2026  09:14",
+     "confidence": 0.98,
+     "box": [
+      60,
+      128,
+      349,
+      158
+     ]
+    },
+    {
+     "text": "Whole milk 1 gal  2 x 19.00   38.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      216,
+      655,
+      246
+     ]
+    },
+    {
+     "text": "Wheat bread              4.18",
+     "confidence": 0.98
+    },
+    {
+     "text": "SUBTOTAL   42.18",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      332,
+      378
+     ]
+    },
+    {
+     "text": "TAX         3.48",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      332,
+      422
+     ]
+    },
+    {
+     "text": "TOTAL      45.66",
+     "confidence": 0.98,
+     "box": [
+      60,
+      436,
+      332,
+      466
+     ]
+    },
+    {
+     "text": "CASH       50.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      480,
+      332,
+      510
+     ]
+    },
+    {
+     "text": "CHANGE      4.34",
+     "confidence": 0.98,
+     "box": [
+      60,
+      524,
+      332,
+      554
+     ]
     }
    ],
-   "pages": [
-    {
-     "pageNumber": 1,
-     "width": 900,
-     "height": 600,
-     "unit": "pixel"
-    }
-   ]
+   "picked": null
   },
   "expect": {
-   "merchant": "Sunrise Grocery Mart",
+   "merchant": "SUNRISE GROCERY MART",
    "date": "2026-10-03",
    "total_cents": 4566,
    "tax_cents": 348,
-   "currency": "USD",
+   "currency": null,
    "payment_method": "cash",
    "card_last_four": null,
    "items": [
@@ -223,44 +141,45 @@
     {
      "description": "Wheat bread",
      "total_cents": 418,
-     "quantity": "1"
+     "quantity": null
     }
    ],
    "vendor_id": "shop-sunrise-grocery",
    "needs_review": [
     "payment_method"
    ],
+   "by": "words",
    "places": {
     "merchant": [
      0.0667,
-     0.0667,
-     0.5333,
-     0.05
+     0.0658,
+     0.3778,
+     0.0493
     ],
     "date": [
      0.0667,
-     0.2133,
-     0.2667,
-     0.05
+     0.2105,
+     0.3211,
+     0.0493
     ],
     "total_cents": [
      0.0667,
-     0.8,
-     0.8667,
-     0.05
+     0.7171,
+     0.3022,
+     0.0493
     ],
     "tax_cents": [
      0.0667,
-     0.7267,
-     0.8667,
-     0.05
+     0.6447,
+     0.3022,
+     0.0493
     ],
     "items": [
      [
       0.0667,
-      0.36,
-      0.8667,
-      0.05
+      0.3553,
+      0.6611,
+      0.0493
      ],
      null
     ]
@@ -269,7 +188,7 @@
  },
  {
   "name": "card ending, vendor not matched",
-  "why": "Last four comes from 'ending in'; a near-miss vendor name is flagged, not guessed.",
+  "why": "Last four comes from 'ending in'; a near-miss vendor name is flagged, not guessed; a number in an item's name is not its price.",
   "printed": [
    "MAIN STREET PHARMACY",
    "10/11/2026  16:02",
@@ -288,125 +207,112 @@
     "name": "Main Street Pharmacy Inc."
    }
   ],
-  "provider": {
-   "content": "MAIN STREET PHARMACY\nTOTAL 129.99\nVISA ending in 4417",
-   "documents": [
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 520,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Main Street Pharmacy",
-       "confidence": 0.96
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-11",
-       "confidence": 0.94
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 129.99,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.97
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 10.73,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.95
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Visa",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "BP monitor",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 1,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 64.99
-           },
-           "confidence": 0.9
-          }
-         }
-        },
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Vitamin D 1000",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 1,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 54.27
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "MAIN STREET PHARMACY",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      400,
+      70
+     ]
+    },
+    {
+     "text": "10/11/2026  16:02",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      349,
+      114
+     ]
+    },
+    {
+     "text": "BP monitor     64.99",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      400,
+      202
+     ]
+    },
+    {
+     "text": "Vitamin D 1000           54.27",
+     "confidence": 0.98,
+     "box": [
+      60,
+      216,
+      570,
+      246
+     ]
+    },
+    {
+     "text": "SUBTOTAL  119.26",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      332,
+      334
+     ]
+    },
+    {
+     "text": "TAX        10.73",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      332,
+      378
+     ]
+    },
+    {
+     "text": "TOTAL     129.99",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      332,
+      422
+     ]
+    },
+    {
+     "text": "VISA ending in 4417",
+     "confidence": 0.98,
+     "box": [
+      60,
+      436,
+      383,
+      466
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Main Street Pharmacy",
+   "merchant": "MAIN STREET PHARMACY",
    "date": "2026-10-11",
    "total_cents": 12999,
    "tax_cents": 1073,
-   "currency": "USD",
+   "currency": null,
    "payment_method": "card",
    "card_last_four": "4417",
    "items": [
     {
      "description": "BP monitor",
      "total_cents": 6499,
-     "quantity": "1"
+     "quantity": null
     },
     {
      "description": "Vitamin D 1000",
      "total_cents": 5427,
-     "quantity": "1"
+     "quantity": null
     }
    ],
    "vendor_id": null,
@@ -414,12 +320,13 @@
     "card_last_four",
     "payment_method",
     "vendor_id"
-   ]
+   ],
+   "by": "words"
   }
  },
  {
   "name": "full card number never survives",
-  "why": "A full card number (a published test number) is redacted from lines and never becomes a last four.",
+  "why": "A full card number (a published test number) is never a field, an item or a last four.",
   "printed": [
    "RIVERSIDE MARKET",
    "10/14/2026",
@@ -430,93 +337,81 @@
    "TOTAL   18.40",
    "CREDIT"
   ],
-  "provider": {
-   "content": "RIVERSIDE MARKET\nRef 4111-1111-1111-1111\nTOTAL 18.40\nCREDIT 4111 1111 1111 1111",
-   "documents": [
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 432,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Riverside Market",
-       "confidence": 0.95
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-14",
-       "confidence": 0.93
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 18.4,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.97
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Credit",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Apples 3 lb",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 4,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 18.4
-           },
-           "confidence": 0.9
-          }
-         }
-        },
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Ref 4111-1111-1111-1111",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "RIVERSIDE MARKET",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      332,
+      70
+     ]
+    },
+    {
+     "text": "10/14/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Apples 3 lb  4 x 4.60   18.40",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      553,
+      202
+     ]
+    },
+    {
+     "text": "Ref 4111-1111-1111-1111",
+     "confidence": 0.98,
+     "box": [
+      60,
+      216,
+      451,
+      246
+     ]
+    },
+    {
+     "text": "TOTAL   18.40",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      281,
+      334
+     ]
+    },
+    {
+     "text": "CREDIT",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      162,
+      378
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Riverside Market",
+   "merchant": "RIVERSIDE MARKET",
    "date": "2026-10-14",
    "total_cents": 1840,
    "tax_cents": null,
-   "currency": "USD",
+   "currency": null,
    "payment_method": "card",
    "card_last_four": null,
    "items": [
@@ -524,21 +419,17 @@
      "description": "Apples 3 lb",
      "total_cents": 1840,
      "quantity": "4"
-    },
-    {
-     "description": "Ref [redacted]",
-     "total_cents": null,
-     "quantity": null
     }
    ],
    "needs_review": [
     "payment_method"
-   ]
+   ],
+   "by": "words"
   }
  },
  {
   "name": "faded print is flagged",
-  "why": "Fields read with low confidence are flagged for a look; no payment line means no method.",
+  "why": "Values on lines read with low confidence are flagged for a look; no payment line means no method.",
   "printed": [
    "MAPLE LEAF BARBERS",
    "09/28/2026",
@@ -548,76 +439,71 @@
    "TAX      5.67",
    "TOTAL   76.50"
   ],
-  "provider": {
-   "content": "MAPLE LEAF BARBERS\nTOTAL 76.50",
-   "documents": [
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 388,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Maple Leaf Barbers",
-       "confidence": 0.62
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-09-28",
-       "confidence": 0.91
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 76.5,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.71
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 5.67,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.88
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Haircut",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 3,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 70.83
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "MAPLE LEAF BARBERS",
+     "confidence": 0.62,
+     "box": [
+      60,
+      40,
+      366,
+      70
+     ]
+    },
+    {
+     "text": "09/28/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Haircut  3 x 23.61   70.83",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      502,
+      202
+     ]
+    },
+    {
+     "text": "TAX      5.67",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      281,
+      290
+     ]
+    },
+    {
+     "text": "TOTAL   76.50",
+     "confidence": 0.71,
+     "box": [
+      60,
+      304,
+      281,
+      334
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Maple Leaf Barbers",
+   "merchant": "MAPLE LEAF BARBERS",
    "date": "2026-09-28",
    "total_cents": 7650,
    "tax_cents": 567,
-   "currency": "USD",
+   "currency": null,
    "payment_method": null,
    "card_last_four": null,
    "items": [
@@ -630,7 +516,8 @@
    "needs_review": [
     "merchant",
     "total_cents"
-   ]
+   ],
+   "by": "words"
   }
  },
  {
@@ -646,87 +533,77 @@
    "TOTAL CAD  58.20",
    "DEBIT ****8830"
   ],
-  "provider": {
-   "content": "NORTHGATE PHARMACY\nTOTAL CAD 58.20\nDEBIT ****8830",
-   "documents": [
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 432,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Northgate Pharmacy",
-       "confidence": 0.95
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-02",
-       "confidence": 0.94
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 58.2,
-        "currencyCode": "CAD"
-       },
-       "confidence": 0.96
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 6.7,
-        "currencyCode": "CAD"
-       },
-       "confidence": 0.94
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Debit",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Bandages",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 2,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 51.5
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "NORTHGATE PHARMACY",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      366,
+      70
+     ]
+    },
+    {
+     "text": "10/02/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Bandages  2 x 25.75   51.50",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      519,
+      202
+     ]
+    },
+    {
+     "text": "GST        6.70",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      315,
+      290
+     ]
+    },
+    {
+     "text": "TOTAL CAD  58.20",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      332,
+      334
+     ]
+    },
+    {
+     "text": "DEBIT ****8830",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      298,
+      378
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Northgate Pharmacy",
+   "merchant": "NORTHGATE PHARMACY",
    "date": "2026-10-02",
    "total_cents": 5820,
    "tax_cents": 670,
@@ -744,7 +621,8 @@
     "card_last_four",
     "currency",
     "payment_method"
-   ]
+   ],
+   "by": "words"
   }
  },
  {
@@ -760,85 +638,77 @@
    "TOTAL  23.75",
    "CASH"
   ],
-  "provider": {
-   "content": "SUNNY DAY MARKET\nTOTAL 23.75\nCASH",
-   "documents": [
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 432,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Sunny Day Market",
-       "confidence": 0.93
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-20",
-       "confidence": 0.9
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 23.75
-       },
-       "confidence": 0.95
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 0
-       },
-       "confidence": 0.9
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Cash",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Eggs dozen",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 5,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 23.75
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "SUNNY DAY MARKET",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      332,
+      70
+     ]
+    },
+    {
+     "text": "10/20/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Eggs dozen  5 x 4.75   23.75",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      536,
+      202
+     ]
+    },
+    {
+     "text": "TAX     0.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      264,
+      290
+     ]
+    },
+    {
+     "text": "TOTAL  23.75",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      264,
+      334
+     ]
+    },
+    {
+     "text": "CASH",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      128,
+      378
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Sunny Day Market",
+   "merchant": "SUNNY DAY MARKET",
    "date": "2026-10-20",
    "total_cents": 2375,
    "tax_cents": 0,
@@ -854,7 +724,8 @@
    ],
    "needs_review": [
     "payment_method"
-   ]
+   ],
+   "by": "words"
   }
  },
  {
@@ -871,182 +742,203 @@
    "CASH     100.00",
    "MASTERCARD ending 9921   110.00"
   ],
-  "provider": {
-   "content": "CEDAR CREEK SHOES\nTOTAL 210.00\nCASH 100.00\nMASTERCARD ending 9921 110.00",
-   "documents": [
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 476,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Cedar Creek Shoes",
-       "confidence": 0.97
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-06",
-       "confidence": 0.95
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 210.0,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.98
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 15.55,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.96
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Cash",
-           "confidence": 0.9
-          }
-         }
-        },
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Mastercard",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Walking shoes",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 1,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 194.45
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "CEDAR CREEK SHOES",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      349,
+      70
+     ]
+    },
+    {
+     "text": "10/06/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Walking shoes          194.45",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      553,
+      202
+     ]
+    },
+    {
+     "text": "TAX       15.55",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      315,
+      290
+     ]
+    },
+    {
+     "text": "TOTAL    210.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      315,
+      334
+     ]
+    },
+    {
+     "text": "CASH     100.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      315,
+      378
+     ]
+    },
+    {
+     "text": "MASTERCARD ending 9921   110.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      587,
+      422
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Cedar Creek Shoes",
+   "merchant": "CEDAR CREEK SHOES",
    "date": "2026-10-06",
    "total_cents": 21000,
    "tax_cents": 1555,
-   "currency": "USD",
+   "currency": null,
    "payment_method": null,
    "card_last_four": null,
    "items": [
     {
      "description": "Walking shoes",
      "total_cents": 19445,
-     "quantity": "1"
+     "quantity": null
     }
    ],
-   "needs_review": []
+   "needs_review": [],
+   "by": "words"
   }
  },
  {
   "name": "impossible values are dropped",
-  "why": "A date that does not exist, part cents, a negative tax and a zero quantity become empty, never guessed.",
-  "provider": {
-   "content": "BROOKSIDE CLINIC\nTOTAL 12.345",
-   "documents": [
+  "why": "A date that does not exist, part cents, a negative amount and a zero quantity become empty, never guessed; the model's picks of them are checked the same way and dropped too.",
+  "printed": [
+   "BROOKSIDE CLINIC",
+   "Visit 02/30/2026",
+   "",
+   "Clinic copay  0 x 25.00   -25.00",
+   "",
+   "TAX   -1.00",
+   "TOTAL USD  12.345"
+  ],
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 388,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Brookside Clinic",
-       "confidence": 0.9
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-02-30",
-       "confidence": 0.9
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 12.345,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.9
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": -1.0,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.9
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Clinic copay",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 0,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 12.345
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "BROOKSIDE CLINIC",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      332,
+      70
+     ]
+    },
+    {
+     "text": "Visit 02/30/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      332,
+      114
+     ]
+    },
+    {
+     "text": "Clinic copay  0 x 25.00   -25.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      604,
+      202
+     ]
+    },
+    {
+     "text": "TAX   -1.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      247,
+      290
+     ]
+    },
+    {
+     "text": "TOTAL USD  12.345",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      349,
+      334
+     ]
     }
-   ]
+   ],
+   "picked": {
+    "receipts": 1,
+    "merchant": {
+     "line": 0,
+     "text": "Brookside Clinic"
+    },
+    "date": {
+     "line": 1,
+     "text": "02/30/2026"
+    },
+    "total": {
+     "line": 4,
+     "amount": "12.35"
+    },
+    "tax": {
+     "line": 3,
+     "amount": "-1.00"
+    },
+    "items": [
+     {
+      "line": 2,
+      "description": "Clinic copay",
+      "quantity": "0",
+      "amount": "-25.00"
+     }
+    ]
+   }
   },
   "expect": {
-   "merchant": "Brookside Clinic",
+   "merchant": "BROOKSIDE CLINIC",
    "date": null,
    "total_cents": null,
    "tax_cents": null,
@@ -1060,36 +952,112 @@
      "quantity": null
     }
    ],
-   "needs_review": []
+   "needs_review": [],
+   "by": "model"
   }
  },
  {
   "name": "two receipts in one photo",
-  "why": "Two receipts in one photo are refused, so one bill never gets another's lines.",
-  "provider": {
-   "content": "A\nB",
-   "documents": [
+  "why": "Two receipts in one photo (two totals, two days) are refused, so one bill never gets another's lines.",
+  "printed": [
+   "FIRST STOP DELI",
+   "10/05/2026",
+   "Turkey sandwich   8.50",
+   "TOTAL   8.50",
+   "",
+   "PINE ROAD BAKERY",
+   "10/07/2026",
+   "Rye loaf   5.25",
+   "TOTAL   5.25"
+  ],
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 476,
+   "lines": [
     {
-     "docType": "receipt",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Pine Ridge Grocers",
-       "confidence": 0.9
-      }
-     }
+     "text": "FIRST STOP DELI",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      315,
+      70
+     ]
     },
     {
-     "docType": "receipt",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Willow Bend Pharmacy",
-       "confidence": 0.9
-      }
-     }
+     "text": "10/05/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Turkey sandwich   8.50",
+     "confidence": 0.98,
+     "box": [
+      60,
+      128,
+      434,
+      158
+     ]
+    },
+    {
+     "text": "TOTAL   8.50",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      264,
+      202
+     ]
+    },
+    {
+     "text": "PINE ROAD BAKERY",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      332,
+      290
+     ]
+    },
+    {
+     "text": "10/07/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      230,
+      334
+     ]
+    },
+    {
+     "text": "Rye loaf   5.25",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      315,
+      378
+     ]
+    },
+    {
+     "text": "TOTAL   5.25",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      264,
+      422
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
    "refused": "receipt_one_at_a_time"
@@ -1111,130 +1079,100 @@
    "CASH   40.00"
   ],
   "vendors": [],
-  "provider": {
-   "content": "OAK HOLLOW GROCERY\nTOTAL 33.62\nCASH 40.00",
-   "documents": [
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 520,
+   "lines": [
     {
-     "docType": "receipt.retailMeal",
-     "fields": {
-      "MerchantName": {
-       "type": "string",
-       "valueString": "Oak Hollow Grocery",
-       "confidence": 0.95
-      },
-      "TransactionDate": {
-       "type": "date",
-       "valueDate": "2026-10-25",
-       "confidence": 0.97
-      },
-      "Total": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 33.62,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.97
-      },
-      "TotalTax": {
-       "type": "currency",
-       "valueCurrency": {
-        "amount": 2.12,
-        "currencyCode": "USD"
-       },
-       "confidence": 0.95
-      },
-      "Payments": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Method": {
-           "type": "string",
-           "valueString": "Cash",
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      },
-      "Items": {
-       "type": "array",
-       "valueArray": [
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Rolled oats",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 2.5,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 8.75
-           },
-           "confidence": 0.9
-          }
-         }
-        },
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Table salt",
-           "confidence": 0.9
-          },
-          "Quantity": {
-           "type": "number",
-           "valueNumber": 1,
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 6.5
-           },
-           "confidence": 0.9
-          }
-         }
-        },
-        {
-         "type": "object",
-         "valueObject": {
-          "Description": {
-           "type": "string",
-           "valueString": "Paper towels",
-           "confidence": 0.9
-          },
-          "TotalPrice": {
-           "type": "currency",
-           "valueCurrency": {
-            "amount": 16.25
-           },
-           "confidence": 0.9
-          }
-         }
-        }
-       ]
-      }
-     },
-     "confidence": 0.95
+     "text": "OAK HOLLOW GROCERY",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      366,
+      70
+     ]
+    },
+    {
+     "text": "10/25/2026",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      230,
+      114
+     ]
+    },
+    {
+     "text": "Rolled oats  2.5 lb @ 3.50   8.75",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      621,
+      202
+     ]
+    },
+    {
+     "text": "Table salt                  6.50",
+     "confidence": 0.98,
+     "box": [
+      60,
+      216,
+      604,
+      246
+     ]
+    },
+    {
+     "text": "Paper towels                 16.25",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      638,
+      290
+     ]
+    },
+    {
+     "text": "TAX     2.12",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      264,
+      378
+     ]
+    },
+    {
+     "text": "TOTAL  33.62",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      264,
+      422
+     ]
+    },
+    {
+     "text": "CASH   40.00",
+     "confidence": 0.98,
+     "box": [
+      60,
+      436,
+      264,
+      466
+     ]
     }
-   ]
+   ],
+   "picked": null
   },
   "expect": {
-   "merchant": "Oak Hollow Grocery",
+   "merchant": "OAK HOLLOW GROCERY",
    "date": "2026-10-25",
    "total_cents": 3362,
    "tax_cents": 212,
-   "currency": "USD",
+   "currency": null,
    "payment_method": "cash",
    "card_last_four": null,
    "items": [
@@ -1246,7 +1184,7 @@
     {
      "description": "Table salt",
      "total_cents": 650,
-     "quantity": "1"
+     "quantity": null
     },
     {
      "description": "Paper towels",
@@ -1258,7 +1196,351 @@
    "needs_review": [
     "payment_method",
     "vendor_id"
-   ]
+   ],
+   "by": "words"
+  }
+ },
+ {
+  "name": "the model's picks are checked against the paper",
+  "why": "The model finds the shop under a slogan and keeps its printed form; a total it misread and an item not on the paper are dropped, and the words fill the total in. Needs the model when read live.",
+  "printed": [
+   "Hardware & Lumber",
+   "GREEN VALLEY HARDWARE",
+   "Nov 02, 2026  11:20 AM",
+   "",
+   "Deck screws 1 lb  2 @ 8.99  17.98",
+   "Wood glue  6.49",
+   "",
+   "SUBTOTAL  24.47",
+   "SALES TAX  2.02",
+   "TOTAL  26.49",
+   "VISA  ****1234"
+  ],
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 564,
+   "lines": [
+    {
+     "text": "Hardware & Lumber",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      349,
+      70
+     ]
+    },
+    {
+     "text": "GREEN VALLEY HARDWARE",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      417,
+      114
+     ]
+    },
+    {
+     "text": "Nov 02, 2026  11:20 AM",
+     "confidence": 0.98,
+     "box": [
+      60,
+      128,
+      434,
+      158
+     ]
+    },
+    {
+     "text": "Deck screws 1 lb  2 @ 8.99  17.98",
+     "confidence": 0.98,
+     "box": [
+      60,
+      216,
+      621,
+      246
+     ]
+    },
+    {
+     "text": "Wood glue  6.49",
+     "confidence": 0.98,
+     "box": [
+      60,
+      260,
+      315,
+      290
+     ]
+    },
+    {
+     "text": "SUBTOTAL  24.47",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      315,
+      378
+     ]
+    },
+    {
+     "text": "SALES TAX  2.02",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      315,
+      422
+     ]
+    },
+    {
+     "text": "TOTAL  26.49",
+     "confidence": 0.98,
+     "box": [
+      60,
+      436,
+      264,
+      466
+     ]
+    },
+    {
+     "text": "VISA  ****1234",
+     "confidence": 0.98,
+     "box": [
+      60,
+      480,
+      298,
+      510
+     ]
+    }
+   ],
+   "picked": {
+    "receipts": 1,
+    "merchant": {
+     "line": 1,
+     "text": "Green Valley Hardware"
+    },
+    "date": {
+     "line": 2,
+     "text": "Nov 02, 2026"
+    },
+    "total": {
+     "line": 7,
+     "amount": "26.94"
+    },
+    "tax": {
+     "line": 6,
+     "amount": "2.02"
+    },
+    "items": [
+     {
+      "line": 3,
+      "description": "Deck screws 1 lb",
+      "quantity": "2",
+      "amount": "17.98"
+     },
+     {
+      "line": 4,
+      "description": "Wood glue",
+      "quantity": null,
+      "amount": "6.49"
+     },
+     {
+      "line": 4,
+      "description": "Sandpaper",
+      "quantity": "1",
+      "amount": "3.99"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "merchant": "GREEN VALLEY HARDWARE",
+   "date": "2026-11-02",
+   "total_cents": 2649,
+   "tax_cents": 202,
+   "currency": null,
+   "payment_method": "card",
+   "card_last_four": "1234",
+   "items": [
+    {
+     "description": "Deck screws 1 lb",
+     "total_cents": 1798,
+     "quantity": "2"
+    },
+    {
+     "description": "Wood glue",
+     "total_cents": 649,
+     "quantity": null
+    }
+   ],
+   "needs_review": [
+    "card_last_four",
+    "payment_method"
+   ],
+   "by": "model"
+  }
+ },
+ {
+  "name": "a model reply that does not hold up is not used",
+  "why": "Picks on the wrong line, on no line, misread, or a unit price taken for the line's amount are all dropped: the words give the draft.",
+  "printed": [
+   "BIRCH LANE HARDWARE",
+   "11/02/2026  11:20",
+   "",
+   "Deck screws 1 lb  2 @ 8.99  17.98",
+   "Wood glue  6.49",
+   "",
+   "SUBTOTAL  24.47",
+   "SALES TAX  2.02",
+   "TOTAL  26.49",
+   "VISA  ****1234"
+  ],
+  "vendors": null,
+  "answer": {
+   "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+   "width": 900,
+   "height": 520,
+   "lines": [
+    {
+     "text": "BIRCH LANE HARDWARE",
+     "confidence": 0.98,
+     "box": [
+      60,
+      40,
+      383,
+      70
+     ]
+    },
+    {
+     "text": "11/02/2026  11:20",
+     "confidence": 0.98,
+     "box": [
+      60,
+      84,
+      349,
+      114
+     ]
+    },
+    {
+     "text": "Deck screws 1 lb  2 @ 8.99  17.98",
+     "confidence": 0.98,
+     "box": [
+      60,
+      172,
+      621,
+      202
+     ]
+    },
+    {
+     "text": "Wood glue  6.49",
+     "confidence": 0.98,
+     "box": [
+      60,
+      216,
+      315,
+      246
+     ]
+    },
+    {
+     "text": "SUBTOTAL  24.47",
+     "confidence": 0.98,
+     "box": [
+      60,
+      304,
+      315,
+      334
+     ]
+    },
+    {
+     "text": "SALES TAX  2.02",
+     "confidence": 0.98,
+     "box": [
+      60,
+      348,
+      315,
+      378
+     ]
+    },
+    {
+     "text": "TOTAL  26.49",
+     "confidence": 0.98,
+     "box": [
+      60,
+      392,
+      264,
+      422
+     ]
+    },
+    {
+     "text": "VISA  ****1234",
+     "confidence": 0.98,
+     "box": [
+      60,
+      436,
+      298,
+      466
+     ]
+    }
+   ],
+   "picked": {
+    "receipts": 1,
+    "merchant": {
+     "line": 6,
+     "text": "BIRCH LANE HARDWARE"
+    },
+    "date": {
+     "line": true,
+     "text": "11/02/2026"
+    },
+    "total": {
+     "line": 99,
+     "amount": "26.49"
+    },
+    "tax": {
+     "line": 5,
+     "amount": "2.20"
+    },
+    "items": [
+     {
+      "line": 2,
+      "description": "Deck screws 1 lb",
+      "quantity": "2",
+      "amount": "8.99"
+     },
+     {
+      "line": 3,
+      "description": "Wood glue",
+      "quantity": null,
+      "amount": "17.98"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "merchant": "BIRCH LANE HARDWARE",
+   "date": "2026-11-02",
+   "total_cents": 2649,
+   "tax_cents": 202,
+   "currency": null,
+   "payment_method": "card",
+   "card_last_four": "1234",
+   "items": [
+    {
+     "description": "Deck screws 1 lb",
+     "total_cents": 1798,
+     "quantity": "2"
+    },
+    {
+     "description": "Wood glue",
+     "total_cents": 649,
+     "quantity": null
+    }
+   ],
+   "needs_review": [
+    "card_last_four",
+    "payment_method"
+   ],
+   "by": "words"
   }
  }
 ]

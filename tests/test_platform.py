@@ -249,10 +249,10 @@ def test_the_workflow_file_imports_nothing_from_the_app():
 
 def test_local_env_adds_only_what_is_missing(tmp_path):
     path = tmp_path / ".env"
-    path.write_text("\n".join(["AZURE_DI_KEY=mine", "POSTGRES_PASSWORD=x1"]), encoding="utf-8")
+    path.write_text("\n".join(["SAMPLE_KEY=mine", "POSTGRES_PASSWORD=x1"]), encoding="utf-8")
     added = local_env.fill(path)
     text = path.read_text(encoding="utf-8")
-    assert "POSTGRES_PASSWORD" not in added and "POSTGRES_PASSWORD=x1" in text and "AZURE_DI_KEY=mine" in text
+    assert "POSTGRES_PASSWORD" not in added and "POSTGRES_PASSWORD=x1" in text and "SAMPLE_KEY=mine" in text
     assert "LANGFUSE_SECRET_KEY" in added and "APP_DB_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
     assert "GRAPH_NAME=caretaker_graph" in text and "EMBED_MODEL=poc-embed" in text
     # The address has no password: it is kept once, in APP_DB_PASSWORD, and added when the app connects.
