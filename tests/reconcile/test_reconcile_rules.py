@@ -29,7 +29,7 @@ def test_reads_the_seeded_statement():
     lines = statements.read(STATEMENT, "2026-11")
     assert len(lines) == 13
     assert lines[0] == {"position": 1, "line_date": "2026-11-03", "description": "BROOKSIDE CLINIC", "amount_cents": -2500}
-    assert lines[2]["description"] == "SHELL OIL [covered]"
+    assert lines[2]["description"] == "SHELL OIL ••••"
 
 
 @pytest.mark.parametrize("text, reason", [
@@ -61,7 +61,7 @@ def test_header_case_and_money_signs_are_fine():
 @pytest.mark.parametrize("text", ["CARD 4111 1111 1111 1111", "ACCT 12345", "REF 98-76-54-32"])
 def test_card_and_account_numbers_are_covered(text):
     shown = statements.covered(text)
-    assert "[covered]" in shown and not any(run in shown for run in ("1111", "12345", "98-76"))
+    assert statements.COVER in shown and not any(run in shown for run in ("1111", "12345", "98-76"))
 
 
 def test_short_numbers_stay():

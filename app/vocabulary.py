@@ -43,6 +43,10 @@ TERMS: dict[str, tuple[str, list[str]]] = {
     "expenses": ("Money spent for the resident, from recorded receipts (possible duplicates left out).", ["spent",
                                                                                                           "spend"]),
     "expense category": ("What a line item was for: groceries, medical, pharmacy and so on.", []),
+    "balance": ("Resident funds left: the opening balance from the facility's ledger, plus money in, minus the "
+                "transactions since.", []),
+    "anomaly detector": ("The automatic checks over every transaction and receipt. Anomaly detection is the "
+                         "checking; what it finds is raised as an exception for a person to review.", []),
     "resident expense statement": ("One resident's expenses for a month by category, with the receipts behind them.",
                                    ["family statement"]),
 }

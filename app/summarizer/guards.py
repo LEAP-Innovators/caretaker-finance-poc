@@ -44,10 +44,15 @@ Rules:
 10. Name only what the look-ups returned, in the words they use. Never mention a kind of exception that was not
    returned. If the kind asked about is not among them, or its count is 0, say there is none open. Each kind is its
    own thing: "multiple possible receipts" is not a "possible duplicate".
-11. VOCABULARY_EXAMPLE""".replace("VOCABULARY_NOTE", vocabulary.model_note()).replace(
+11. VOCABULARY_EXAMPLE
+12. A whole expense category in other words is that category: toiletries are personal care, medicines are pharmacy,
+   food is groceries. A narrower kind of thing ("pain medicine", "anything for washing her hair") is not a whole
+   category: look the thing up with search_items. Never stretch a category or a merchant to fit it. When
+   search_items finds nothing about it, say no recorded receipt is about it.""".replace("VOCABULARY_NOTE", vocabulary.model_note()).replace(
     "VOCABULARY_EXAMPLE", vocabulary.model_example())
 
-CANT_SEE = "I can't see that yet. Try asking about one resident, one month or one merchant."
+CANT_SEE_START = "I can't see that yet"  # every no-data answer starts so (E12), with no figure
+CANT_SEE = CANT_SEE_START + ". Try asking about one resident, one month or one merchant."
 NO_CHANGE = "I can't change anything from here. Use the Receipts or Reconciliation tab to make the change."
 OFF_TOPIC_MARK, CHANGE_MARK = "OFF_TOPIC", "CHANGE_REQUEST"
 # The refusal a look-up gives when it is asked for a resident other than the one picked on the page.

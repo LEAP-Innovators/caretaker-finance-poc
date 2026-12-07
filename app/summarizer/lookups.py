@@ -31,6 +31,7 @@ from .guards import PICKED_ONLY
 from ..reconcile import steps as reconcile
 from ..receipts.categories import CATEGORIES
 from ..receipts.names import shop_key
+from . import search
 from .turn import Tool
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,11 @@ FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
 TAX_NOTE = "Category amounts add up the items in that category; tax is not in any category."
+# A category total is everything in the category. Asked for a kind of thing ("pain medicine"), it is the wrong
+# figure (the prescription refill is in pharmacy too): the model is told so where it reads the total.
+WHOLE_CATEGORY = ("This is the whole {category} category, every item in it. Give it only if the question asked "
+                  "for the {category} category by name. If it asked about a kind of thing, do not use this "
+                  "figure: call search_items for that thing.")
 INCOMPLETE = ("Some items on these receipts have no amount, so there is no exact total. Say the total can't be "
               "given because of that, how many items have no amount, and that the receipt can be reviewed on the Receipts tab.")
 NOTHING = ("No recorded receipts match these filters, so there is no figure to give. Answer: I can't see that yet, "
@@ -144,7 +150,7 @@ class Ledger:
         if unread:  # a total with an unknown part is not a total: no figure, and the model is told why
             return {"found": "incomplete", **out, "items_without_amount": unread, "note": INCOMPLETE}
         out["total_cents"] = sum(b["amount_cents"] for b in bills)
-        return {**out, "note": TAX_NOTE} if category else out
+        return {**out, "note": WHOLE_CATEGORY.format(category=category) + " " + TAX_NOTE} if category else out
 
     def spend_by(self, group_by, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> dict:
         if group_by not in ("person", "category", "shop", "month"):
@@ -213,6 +219,16 @@ class Ledger:
                                     join people p on p.id = coalesce(b.person_id, l.person_id)
                                     where {' and '.join(where)} order by f.created_at desc, f.id limit 50""",
                                 args).fetchall()
+            # Counted over every open exception, not only the 50 listed; with no resident given, every resident the
+            # caller sees is counted, those with none included, so "which residents have the most?" is one look-up.
+            counted = conn.execute(f"""select f.kind, p.name as person, count(*) as n from flags f
+                                       left join bills b on b.id = f.bill_id left join card_lines l on l.id = f.card_line_id
+                                       join people p on p.id = coalesce(b.person_id, l.person_id)
+                                       where {' and '.join(where)} group by f.kind, p.name""", args).fetchall()
+            names = [] if person_id else [r["name"] for r in conn.execute(
+                f"""select name from people {f"where id in ({', '.join('?' * len(self.people)) or 'null'})"
+                                              if self.people is not None else ''} order by name""",
+                sorted(self.people) if self.people is not None else []).fetchall()]
         flags = []
         for row in rows:
             flag = {"what": KINDS.get(row["kind"], row["kind"]), "person": row["person"], "detail": row["detail"]}
@@ -223,9 +239,15 @@ class Ledger:
             flags.append(flag)
         # How many of each kind are open, the kinds with none included: "any duplicates?" has its answer as a number,
         # so a kind that sounds alike (multiple possible receipts) is never taken for another (possible duplicate).
-        by_kind = {name.split(":")[0]: sum(1 for row in rows if row["kind"] == kind) for kind, name in KINDS.items()}
-        return {"open_flags": flags, "count": len(flags), "by_kind": by_kind,
-                "note": "by_kind counts every kind of exception; 0 means none of that kind is open."}
+        by_kind = {name.split(":")[0]: sum(r["n"] for r in counted if r["kind"] == kind) for kind, name in KINDS.items()}
+        out = {"open_flags": flags, "count": sum(r["n"] for r in counted), "by_kind": by_kind,
+               "note": "by_kind counts every kind of exception; 0 means none of that kind is open."}
+        if len(flags) < out["count"]:
+            out["flags_not_listed"] = out["count"] - len(flags)
+        if names:
+            out["by_resident"] = {name: sum(r["n"] for r in counted if r["person"] == name) for name in names}
+            out["note"] += " by_resident counts every resident; 0 means none open."
+        return out
 
     def reconciliation_status(self, person_id, month):
         if not self._person(person_id):
@@ -240,6 +262,32 @@ class Ledger:
                 "flags": [{"kind": KINDS.get(f["kind"], f["kind"]), "detail": f["detail"],
                            "bill_id": f["bill_id"], "card_payment_cents": abs(f["amount_cents"] or 0)
                            if f["amount_cents"] is not None else None} for f in flags[:20]]}
+
+    def search_items(self, query=None, person_id=None, date_from=None, date_to=None):
+        """Receipt items found by meaning, each followed to its transaction and exceptions (search.py)."""
+        person_id = self._person(person_id)
+        start, end = _day(date_from, "date_from"), _day(date_to, "date_to")
+        if not isinstance(query, str) or not query.strip():
+            raise Refusal("Say what to look for, in a few words.")
+        return search.find(self.people, person_id, query, start, end,
+                           {kind: name.split(":")[0] for kind, name in KINDS.items()})
+
+    def account_balance(self, person_id=None):
+        """The resident's funds balance (balances.py): opening balance, money in, money out, what is left."""
+        person_id = self._person(person_id)
+        if not person_id:
+            raise Refusal("Choose one resident for the balance.")
+        from .. import balances
+        with db.session() as conn:
+            found = balances.of(conn, person_id)
+        if found is None:
+            return {"found": "nothing", "note": "No opening balance is recorded for this resident."}
+        found.pop("person_id")
+        said = lambda day: f"{date.fromisoformat(day):%B} {int(day[8:])}, {day[:4]}"  # "November 21, 2026"
+        found.update(as_of_day=said(found["as_of"]), opening_day=said(found["opening_date"]))
+        return {**found, "note": "balance = opening balance + money in - money out. Money out is the transactions "
+                                 "paid from the funds since the opening day, not expenses. Say the day as as_of_day "
+                                 "writes it."}
 
     def spending_variances(self, person_id, month):
         """Expense categories far above a usual month (anomalies.spikes): why a month is high."""
@@ -391,7 +439,9 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
 def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None) -> list[Tool]:
     ledger = Ledger(people, picked)
     out = [
-        Tool("spend_total", "Total expenses, with the receipts behind them. Filter by resident, expense category, merchant and dates.",
+        Tool("spend_total", "Total expenses, with the receipts behind them. Filter by resident, expense category, merchant and dates. "
+                            "The category filter is only for a question that names one of the expense categories; for a "
+                            "kind of thing (pain medicine, shampoo, something for her feet) use search_items.",
              _schema(), _safe(ledger.spend_total)),
         Tool("spend_by", "Expense totals per resident (group_by person), category, merchant (group_by shop) or month, biggest first, with the receipts behind them.",
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
@@ -410,6 +460,12 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
                                           "description": "The fund-rule question in plain words."}},
               "required": ["question"], "additionalProperties": False},
              _safe(fund_rules)),
+        Tool("search_items",
+             "Find receipt items by meaning, when the question describes a thing in other words than a merchant or "
+             "an expense category ('something for her feet', 'things for the bathroom'). Returns each item with "
+             "its amount, its receipt, the transaction that paid it and its open exceptions.",
+             _schema({"query": {"type": "string", "description": "What to look for, in a few plain words."}},
+                     required=["query"], only=("person_id", "date_from", "date_to")), _safe(ledger.search_items)),
         Tool("graph_shops", "Which merchants a resident uses, from the Neo4j graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_shops(people, person_id, picked))),
@@ -426,8 +482,13 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
                          required=["person_id", "month"], only=("person_id",)), _safe(ledger.reconciliation_status)),
             Tool("open_flags",
                  "Open exceptions to review, with their amounts: possible duplicates, missing receipts, amount mismatches, "
-                 "unusual amounts, unclear receipts, multiple possible receipts. A kind that is not listed has none open.",
+                 "unusual amounts, unclear receipts, multiple possible receipts. A kind that is not listed has none open. "
+                 "Leave person_id out to count every resident at once (by_resident), for 'which residents have the most'.",
                  _schema(only=("person_id",)), _safe(ledger.open_flags)),
+            Tool("account_balance",
+                 "The balance left in one resident's funds: opening balance, money in, money out (transactions) and "
+                 "the balance, with the day it is as of.",
+                 _schema(required=["person_id"], only=("person_id",)), _safe(ledger.account_balance)),
             Tool("spending_variances",
                  "Why a month is high: the expense categories far above a usual month for one resident, with this "
                  "month's amount and the usual amount.",

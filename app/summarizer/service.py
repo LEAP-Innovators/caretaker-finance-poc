@@ -25,7 +25,7 @@ from fastapi import HTTPException
 
 from .. import access, db, feedback
 from . import a2ui, lookups, turn, visual
-from .guards import CANT_SEE, NO_CHANGE, dollars_in, off_topic, other_resident
+from .guards import CANT_SEE, CANT_SEE_START, NO_CHANGE, dollars_in, off_topic, other_resident
 
 MAX_QUESTION = 500
 HISTORY = 6  # earlier Q&A pairs sent with the new question
@@ -113,7 +113,7 @@ def _picture(result: dict, trace: list[dict], names: dict[str, str], person_id: 
     """The picture beside an answer (visual.py), only for a real answer: a fixed line (can't see, not on, another
     resident, off topic, no change) gets none, so a picture never stands beside a refusal."""
     text = result["answer"]
-    if not result["tools_used"] or text in FIXED or text.startswith((CANT_SEE, "I can only answer about",
+    if not result["tools_used"] or text in FIXED or text.startswith((CANT_SEE_START, "I can only answer about",
                                                                      "I can only help with")):
         return None
     summary = visual.build(trace, names)
@@ -187,6 +187,21 @@ def step_text(step: dict, names: dict[str, str]) -> str:
         count = found.get("flags", 0)
         return f"Checked the open exceptions for {who}: " + (
             "nothing open" if not count else "1 open" if count == 1 else f"{count} open")
+    elif step["name"] == "search_items":
+        count = found.get("items", 0)
+        query = " ".join(str(arguments.get("query") or "").split())[:60]  # which search, when there are several
+        searched = f"Searched receipt items by meaning{f' ({chr(8220)}{query}{chr(8221)})' if query else ''} for {who}"
+        if found.get("nothing") or not count:
+            return f"{searched}: nothing about that"
+        return (f"{searched}: {count} {'item' if count == 1 else 'items'}"
+                + (", then followed the graph to their transactions and exceptions" if found.get("graph") else ""))
+    elif step["name"] == "account_balance":
+        if found.get("nothing"):
+            return f"Looked for an opening balance for {who}: none recorded"
+        count = found.get("lines", 0)
+        return (f"Took the opening balance for {who} and "
+                + ("no transactions since" if not count else "1 transaction since" if count == 1
+                   else f"the {count} transactions since"))
     elif step["name"] == "spending_variances":
         count = found.get("flags", 0)
         return (f"Compared {month_label(arguments.get('month'))} with a usual month for {who}: "
@@ -209,6 +224,24 @@ def step_text(step: dict, names: dict[str, str]) -> str:
         return text + ": no recorded receipts match"
     count = found.get("bills", 0)
     return text + (": 1 receipt" if count == 1 else f": {count} receipts")
+
+
+def no_match(trace: list[dict], names: dict[str, str]) -> str | None:
+    """A no-data answer that says what was looked for, made by code from the look-up's own filters ("I can't see that
+    yet: there are no recorded receipts from Walgreens for Agnes Ellis."): never a figure, never the model's words.
+    None when no receipt look-up came back empty (the fixed line stays)."""
+    for step in reversed(trace):
+        if step["name"] not in ("spend_total", "spend_by", "list_bills") or not (step.get("found") or {}).get("nothing"):
+            continue
+        arguments = step.get("arguments") or {}
+        person = arguments.get("person_id")
+        if person and person not in names:
+            return None
+        category = str(arguments.get("category") or "").strip()[:40]
+        shop = " ".join(str(arguments.get("shop") or "").split())[:60]
+        return (f"{CANT_SEE_START}: there are no recorded {category + ' ' if category else ''}receipts"
+                f"{' from ' + shop if shop else ''}{' for ' + names[person] if person else ''}{_when(arguments)}.")
+    return None
 
 
 def _load_history(conn, conversation_id: str) -> tuple[list[dict], set[int]]:
@@ -348,6 +381,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                              trace=trace, history=history, prior_cents=prior_cents, month=screen_month)
     if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
         result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
+    if result["answer"] == CANT_SEE:
+        result["answer"] = no_match(trace, names) or CANT_SEE
     steps = [step_text(step, names) for step in trace]
     summary = _picture(result, trace, names, person_id, caller)
     with db.session() as conn:

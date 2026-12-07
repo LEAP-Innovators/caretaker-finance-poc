@@ -187,17 +187,32 @@ def _follow_up(conn, bill_id: str, person_id: str) -> None:
 UNCLEAR = {"shop": "merchant name", "bill_date": "date", "total_cents": "total", "tax_cents": "tax"}
 
 
+def _listed(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def _unclear(draft: dict, values: dict) -> str | None:
     """The unclear_bill flag's words, or None when every doubtful value was corrected (or nothing was doubtful)."""
-    doubtful = [key for key in UNCLEAR if key in (draft.get("needs_check") or [])
-                and draft.get(key) is not None and values.get(key) == draft.get(key)]
-    if not doubtful:
+    needs = draft.get("needs_check") or []
+    doubtful = [key for key in UNCLEAR if key in needs and draft.get(key) is not None and values.get(key) == draft.get(key)]
+    if doubtful:
+        names = [UNCLEAR[key] for key in doubtful]
+        verb = "was" if len(names) == 1 else "were"
+        return (f"The {_listed(names)} {verb} hard to read on this receipt. Check {'it' if len(names) == 1 else 'them'} "
+                "against the photo, then mark it as reviewed.")
+    # A receipt so faded that part of it could not be read at all (no date, no items, a currency in doubt) is not to
+    # be trusted where the reader was sure, either: one read "$116.00" for $12.16 and a garbled merchant, both with
+    # full confidence. What was kept as read is checked against the photo.
+    unread = [UNCLEAR[key] for key in ("shop", "bill_date", "total_cents") if draft.get(key) is None]
+    unread += [] if draft.get("items") else ["items"]
+    kept = [UNCLEAR[key] for key in ("shop", "total_cents")
+            if draft.get(key) is not None and values.get(key) == draft.get(key)]
+    if not kept or not (unread or "currency" in needs):
         return None
-    names = [UNCLEAR[key] for key in doubtful]
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    verb = "was" if len(names) == 1 else "were"
-    return (f"The {said} {verb} hard to read on this receipt. Check {'it' if len(names) == 1 else 'them'} against the "
-            "photo, then mark it as reviewed.")
+    what = f"Part of this receipt could not be read (the {_listed(unread)})" if unread else \
+        "This receipt was hard to read"
+    return (f"{what}. Check the {_listed(kept)} against the photo, then mark {'it' if len(kept) == 1 else 'them'} "
+            "as reviewed.")
 
 
 def save(draft_id: str, body: dict) -> dict:

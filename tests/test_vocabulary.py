@@ -173,3 +173,21 @@ def test_a_database_with_old_exception_text_is_reworded_once_at_start_and_every_
         key: text for key, text in after.items() if key not in changed}
     review = client.get("/anomalies/review?person_id=p_a&month=2026-11").json()
     assert [i["detail"] for i in review["summary"]["flags"] if bad(i["detail"])] == []
+
+
+def test_numbers_covered_with_the_old_word_are_shown_with_dots_after_a_restart(client):
+    from app import db
+    from app.reconcile import statements
+    from .test_anomalies import statement
+    statement(client)
+    with db.session() as conn:
+        line = conn.execute("select id, description from card_lines where description like ?",
+                            (f"%{statements.COVER}%",)).fetchone()
+        old = line["description"].replace(statements.COVER, "[covered]")
+        conn.execute("update card_lines set description = ? where id = ?", (old, line["id"]))
+        conn.execute("update flags set detail = ? where id = (select min(id) from flags)", (f"The transaction {old}",))
+    db.init()
+    with db.session() as conn:
+        assert conn.execute("select description from card_lines where id = ?", (line["id"],)).fetchone()["description"] == \
+            line["description"]
+        assert conn.execute("select count(*) as n from flags where detail like '%[covered]%'").fetchone()["n"] == 0

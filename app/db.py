@@ -148,4 +148,10 @@ def init() -> None:
     with session() as conn:
         conn.executescript(SCHEMA.read_text(encoding="utf-8"))
         _ensure_summarizer(conn)
+        if "reasons" not in _column_names(conn, "feedback"):  # a database made before feedback had reasons
+            conn.execute("alter table feedback add column reasons text not null default '[]'")
         _reword_flags(conn)
+        # Card and account numbers were once covered with the word "[covered]"; now with dots, as banks show them.
+        for table, column in (("card_lines", "description"), ("flags", "detail")):
+            conn.execute(f"update {table} set {column} = replace({column}, '[covered]', '••••') "
+                         f"where {column} like '%[covered]%'")

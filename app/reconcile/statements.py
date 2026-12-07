@@ -34,9 +34,12 @@ def insist(condition: bool, reason: str) -> None:
         raise Refused(reason)
 
 
+COVER = "••••"  # every digit hidden, the last four too, as banks show a covered number
+
+
 def covered(text: str) -> str:
     """The description with card and account numbers covered."""
-    return LONG_DIGITS.sub("[covered]", " ".join(text.split()))[:200]
+    return LONG_DIGITS.sub(COVER, " ".join(text.split()))[:200]
 
 
 def read(csv_text: str, month: str) -> list[dict]:

@@ -57,3 +57,25 @@ def load_history() -> int:
                 _insert(conn, bill)
                 added += 1
     return added
+
+
+def balances_file():
+    return db.path("BALANCES_FILE", "seed/balances.json")
+
+
+def load_balances() -> int:
+    """Gives each resident the demo's opening balance (seed/balances.json) where the database has none yet, also in
+    a database seeded before balances existed. A balance already recorded is never changed. The number added."""
+    if os.environ.get("SKIP_SEED") == "1" or not balances_file().exists():
+        return 0
+    data = json.loads(balances_file().read_text(encoding="utf-8"))
+    added = 0
+    with db.session() as conn:
+        people = {r["id"] for r in conn.execute("select id from people").fetchall()}
+        have = {r["person_id"] for r in conn.execute("select person_id from balances").fetchall()}
+        for person_id, cents in data["people"].items():
+            if person_id in people and person_id not in have:
+                conn.execute("insert into balances (person_id, opening_cents, opening_date) values (?, ?, ?)",
+                             (person_id, cents, data["opening_date"]))
+                added += 1
+    return added

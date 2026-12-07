@@ -13,6 +13,12 @@ create table if not exists people (              -- seed
   fund_type    text not null
 );
 
+create table if not exists balances (            -- Resident funds: what the facility's ledger held on a day (balances.py)
+  person_id     text primary key references people(id),
+  opening_cents integer not null,
+  opening_date  text not null                    -- transactions from this day on are counted against it
+);
+
 create table if not exists drafts (              -- Receipts: a read bill waiting for a person's check
   id            text primary key,
   person_id     text not null references people(id),
@@ -65,6 +71,12 @@ create table if not exists card_lines (          -- Reconciliation
   amount_cents integer not null                   -- money out is negative, as in the statement file
 );
 
+create table if not exists item_vectors (        -- Summarizer: each receipt item as a vector, for search by meaning
+  item_id text primary key references bill_items(id),
+  said    text not null,                         -- the words that were embedded; embedded again when they change
+  vector  blob not null                          -- 32-bit floats, unit length (summarizer/search.py)
+);
+
 create table if not exists matches (             -- Reconciliation
   id           text primary key,
   bill_id      text not null references bills(id),
@@ -113,6 +125,7 @@ create table if not exists feedback (            -- a thumbs up or down on an an
   caller_id   text not null,                     -- who gave it
   person_id   text references people(id),        -- the resident the answer was about
   rating      text not null check (rating in ('up', 'down')),
+  reasons     text not null default '[]',        -- JSON list: why, picked from feedback.REASONS for that rating
   note        text not null default '',          -- optional: what was wrong or right
   created_at  text not null,
   updated_at  text not null,

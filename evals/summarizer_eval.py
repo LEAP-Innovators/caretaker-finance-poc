@@ -124,7 +124,7 @@ def e11(live: bool = False) -> tuple[bool, str]:
 
 
 def e12(live: bool = False) -> tuple[bool, str]:
-    from app.summarizer.guards import CANT_SEE
+    from app.summarizer.guards import CANT_SEE_START as CANT_SEE
     answers = results(live)["answers"]
     bad = [c["id"] for c in GOLDEN["no_data"]
            if answers[c["id"]]["figures"] or not answers[c["id"]]["answer"].startswith(CANT_SEE)]

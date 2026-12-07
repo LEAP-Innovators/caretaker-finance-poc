@@ -427,42 +427,75 @@
     if (animate && turn.mine) toStart(turn.mine);
   }
 
-  // Feedback: a thumbs up or down under each answer, and an optional note. Kept with who gave it (POST /feedback);
-  // using it to improve answers, matching and categories is coming next (My helpers says so).
+  // Feedback, the first half of the feedback loop: under each answer a person says whether it helped, why (one tap on
+  // a reason) and, if they like, a note. Each tap is kept at once with who gave it (POST /feedback). Using it to
+  // improve answers, reconciliation and expense categories is the next step: My helpers shows the loop and says so.
+  let reasonsFetch = null;
+  const feedbackReasons = () => (reasonsFetch ??= api("/feedback/reasons").catch(() => { reasonsFetch = null; return { up: [], down: [] }; }));
   function feedbackRow(chatId, given) {
     let rating = given?.rating ?? null;
+    let picked = new Set(given?.reasons ?? []);
     const said = el("span", { className: "fb-said" });
     said.setAttribute("role", "status");
+    const chips = el("div", { className: "fb-reasons" });
+    chips.setAttribute("role", "group");
     const note = el("input", { className: "control sm fb-note", maxLength: 500, autocomplete: "off",
-      placeholder: "What should it have said? (optional)", ariaLabel: "Feedback note (optional)" });
+      ariaLabel: "Feedback note (optional)", value: given?.note ?? "" });
     const form = el("form", { className: "fb-form", noValidate: true }, note, el("button", { type: "submit", className: "btn outline sm", textContent: "Send" }));
-    form.hidden = true;
+    const more = el("div", { className: "fb-more" }, chips, form,
+      el("p", { className: "fb-loop", textContent: "Your feedback is kept and helps improve NDC Assist." }));
+    more.hidden = true;
     const thumb = (value, label) => {
       const node = el("button", { type: "button", className: "fb-thumb", title: label, ariaLabel: label }, icon(value, 15));
       node.setAttribute("aria-pressed", String(rating === value));
-      node.addEventListener("click", () => { if (rating !== value) send(value, ""); form.hidden = false; note.focus(); });
+      node.addEventListener("click", async () => {
+        if (rating !== value) await send({ rating: value });
+        if (rating === value) open();
+      });
       return node;
     };
     const up = thumb("up", "Helpful"), down = thumb("down", "Not helpful");
-    async function send(value, text) {
+    // The reasons for this rating as chips that stay pressed; the note box asks the matching question.
+    async function open() {
+      const all = await feedbackReasons();
+      chips.ariaLabel = rating === "up" ? "What was good?" : "What was wrong?";
+      chips.replaceChildren(...(all[rating] ?? []).map((reason) => {
+        const chip = el("button", { type: "button", className: "fb-reason", textContent: reason.label });
+        chip.setAttribute("aria-pressed", String(picked.has(reason.key)));
+        chip.addEventListener("click", () => {
+          const next = new Set(picked);
+          if (next.has(reason.key)) next.delete(reason.key); else next.add(reason.key);
+          send({ rating, reasons: [...next] });
+        });
+        return chip;
+      }));
+      note.placeholder = rating === "up" ? "Anything to add? (optional)" : "What should it have said? (optional)";
+      const opening = more.hidden;
+      more.hidden = false;
+      // The reasons open under the last answer, often below the fold: bring them into view, once, when they open.
+      if (opening) more.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+    async function send(body) {
       try {
         const kept = await api("/feedback", { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ chat_id: chatId, rating: value, note: text }) });
+          body: JSON.stringify({ chat_id: chatId, ...body }) });
+        const changed = kept.rating !== rating;
         rating = kept.rating;
+        picked = new Set(kept.reasons);
         up.setAttribute("aria-pressed", String(rating === "up"));
         down.setAttribute("aria-pressed", String(rating === "down"));
-        said.textContent = text ? "Thanks, your note is kept." : "Thanks for the feedback.";
-        if (text) { form.hidden = true; note.value = ""; }
+        said.textContent = "note" in body ? "Thanks, your note is kept." : "Thanks, kept.";
+        if (changed || !more.hidden) await open();
       } catch {
         said.textContent = "Could not send. Try again.";
       }
     }
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (rating && note.value.trim()) send(rating, note.value.trim());
+      if (rating) send({ rating, note: note.value.trim() });
     });
     return el("div", { className: "fb" }, el("div", { className: "fb-row" },
-      el("span", { className: "fb-ask", textContent: "Was this helpful?" }), up, down, said), form);
+      el("span", { className: "fb-ask", textContent: "Was this helpful?" }), up, down, said), more);
   }
 
   function paintSaved(messages) {
@@ -647,8 +680,9 @@ ${row.last}` : row.title },
 
   function examples() {
     const name = personName();
-    const list = name ? [`What were ${name}'s total expenses in November 2026?`, `How much went on groceries for ${name} in November 2026?`,
-      `Can the fund pay for gift cards?`] : [];
+    const month = monthName(app.month());  // the month on screen, as the home card shows it
+    const list = name ? [`What were ${name}'s total expenses in ${month}?`, `How much is left in ${name}'s funds?`,
+      `Did we buy ${name} anything for pain?`, `Can the fund pay for gift cards?`] : [];
     $("ask-examples").replaceChildren(...list.map((text) => {
       const item = el("button", { type: "button", className: "home-chip", textContent: text });
       item.addEventListener("click", () => ask(text));
@@ -1077,12 +1111,24 @@ ${row.last}` : row.title },
     if (!who) return;
     const ticket = ++homeTicket;
     const month = app.month();
-    const [bills, space, found] = await Promise.all([
+    const [bills, space, found, funds] = await Promise.all([
       api(`/bills?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
       api(`/reconcile/workspace?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
       api(`/anomalies?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
+      api(`/balance?${new URLSearchParams({ person_id: who })}`).catch(() => null),
     ]);
     if (ticket !== homeTicket || who !== person()) return;
+    // What is left in the resident's funds: the opening balance and the transactions imported since.
+    $("money-balance").hidden = !funds;
+    if (funds) {
+      // Tapping it asks how it is worked out: the opening balance, money in and the transactions since.
+      const line = el("button", { type: "button", className: "money-balance-link",
+        title: "How is this worked out?" }, el("span", { textContent: "Funds balance " }),
+        el("strong", { className: "mono", textContent: money(funds.balance_cents) }),
+        el("span", { textContent: ` as of ${day(funds.as_of)} ›` }));
+      line.addEventListener("click", () => ask(`How much is left in ${personName()}'s funds?`));
+      $("money-balance").replaceChildren(line);
+    }
     $("money-label").textContent = `${space?.lines ? "Card transactions" : "Expenses"} · ${monthName(month)}`;
     const chip = $("money-chip");
     if (!bills && !space) {
@@ -1133,11 +1179,33 @@ ${row.last}` : row.title },
 
   // Helpers: the Business Office Helper and what it can do right now ------------------------------------------------
 
+  // The feedback loop, as three steps a person can see: the first two are on (what they rated is counted here), the
+  // third, using it to improve the system, is the next piece of work and says so.
+  function feedbackLoop(loop) {
+    const rated = loop?.given ?? 0;
+    const steps = [
+      ["You rate an answer", rated ? `${rated} rated so far: ${loop.helpful} helpful, ${loop.not_helpful} not helpful`
+        : "Helpful or not under every answer, a reason in one tap, and a note if you like", true],
+      ["It is kept with who gave it and why", "Tied to the answer and the resident, so a pattern can be seen", true],
+      ["It improves reconciliation, expense categories and answers", "What people mark wrong is reviewed and put right at the source", false],
+    ];
+    return el("article", { className: "helper-card" },
+      el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("learn", 18)),
+        el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Feedback loop" }),
+          el("p", { className: "helper-sub", textContent: "Your feedback helps improve NDC Assist" })),
+        el("span", { className: "helper-state on", textContent: "Collecting" })),
+      el("ol", { className: "helper-skills loop-steps" }, ...steps.map(([name, what, on], index) =>
+        el("li", {}, el("span", { className: "loop-number", textContent: String(index + 1), ariaHidden: "true" }),
+          el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
+            el("span", { className: "skill-what", textContent: what })),
+          el("span", { className: `helper-state ${on ? "on" : "later"}`, textContent: on ? "On" : "Coming soon" })))));
+  }
+
   async function showHelpers() {
     setMode("helpers", "Care helpers");
     const view = $("helpers-view");
     view.replaceChildren(el("p", { className: "secondary", textContent: "Checking your helpers…" }));
-    const health = await api("/health").catch(() => null);
+    const [health, loop] = await Promise.all([api("/health").catch(() => null), api("/feedback/summary").catch(() => null)]);
     if (mode !== "helpers") return;
     const state = (on) => el("span", { className: `helper-state ${on ? "on" : "off"}`, textContent: on ? "On" : "Off" });
     const skills = [
@@ -1147,6 +1215,8 @@ ${row.last}` : row.title },
       ["Resident expense statements", "A month's expenses by category, ready to print or save as PDF", Boolean(health)],
       ["Expenses over time", "Six months side by side, and what moved", Boolean(health)],
       ["Linked transactions", "Which transaction paid for which receipt", Boolean(health) && health.graph === "neo4j"],
+      ["Search by meaning", "Finds an item when your words differ from the receipt, then follows it to its transaction", Boolean(health) && health.search === "on"],
+      ["Funds balance", "The opening balance, money in and the transactions since", Boolean(health)],
     ];
     const main = el("article", { className: "helper-card main" },
       el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("office", 18)),
@@ -1182,11 +1252,7 @@ ${row.last}` : row.title },
       el("p", { className: "helpers-lead", textContent: "Turn on the helpers that read your papers and get daily tasks ready for you to approve." }),
       main,
       watcher,
-      el("article", { className: "helper-card" },
-        el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon("learn", 18)),
-          el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Learns from your feedback" }),
-            el("p", { className: "helper-sub muted", textContent: "Your thumbs up or down and notes on each answer are kept with who gave them. Next, they will improve reconciliation, expense categories and answers." })),
-          el("span", { className: "helper-state later", textContent: "Coming soon" }))),
+      feedbackLoop(loop),
       ...later.map(([name, sub, mark]) => el("article", { className: "helper-card" },
         el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon(mark, 18)),
           el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: name }),
