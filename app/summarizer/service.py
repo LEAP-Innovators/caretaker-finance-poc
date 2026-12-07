@@ -23,7 +23,7 @@ from functools import partial
 
 from fastapi import HTTPException
 
-from .. import access, db, feedback
+from .. import access, db, feedback, tracing
 from . import a2ui, lookups, turn, visual
 from .guards import CANT_SEE, CANT_SEE_START, NO_CHANGE, dollars_in, off_topic, other_resident
 
@@ -387,57 +387,61 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         history, prior_cents = _load_history(conn, conversation_id)
         elsewhere = bool(person_id) and names_other_resident(conn, question, person_id)
 
-    trace: list[dict] = []
-    prompt = re.fullmatch(r"Summarize reconciliation for (\d{4}-(?:0[1-9]|1[0-2]))\.", question)
-    month = prompt.group(1) if prompt else None
-    if not month:
-        named = re.fullmatch(r"Summarize reconciliation for ([A-Za-z]+) ([0-9]{4})\.", question)
-        if named and named[1] in calendar.month_name[1:] and int(named[2]) > 0:
-            month = f"{named[2]}-{list(calendar.month_name).index(named[1]):02}"
-    allowed = caller.may("reconcile:read")
-    names = {p["id"]: p["name"] for p in people}
-    if elsewhere:  # another resident by name: one fixed line, and the model is never asked
-        result = {"answer": other_resident(names[person_id]), "figures": [], "tools_used": [], "bill_ids": []}
-    elif month and person_id and allowed:
-        summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
-        name = next(p["name"] for p in people if p["id"] == person_id)
-        text = (f"{name}, {month_label(month)}: {summary['reconciled']} of {summary['lines']} transactions reconciled. "
-                f"Open exceptions: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
-                else f"No transactions or open exceptions for {name} in {month_label(month)}.")
-        result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
-                  "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
-        trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month},
-                      "seen": summary})
-    else:
-        result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id),
-                             person_id=person_id, today=today,
-                             people=[p for p in people if p["id"] == person_id] if person_id else people,
-                             complete=complete or partial(turn.gateway_complete, session=conversation_id),
-                             trace=trace, history=history, prior_cents=prior_cents, month=screen_month)
-    if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
-        result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
-    if result["answer"] == CANT_SEE:
-        result["answer"] = no_match(trace, names, person_id) or CANT_SEE
-    steps = [step_text(step, names, person_id) for step in trace]
-    summary = _picture(result, trace, names, person_id, caller)
-    with db.session() as conn:
-        bills = _bills(conn, result["bill_ids"], caller)
-        bill_ids = [b["bill_id"] for b in bills]
-        now = db.now()
-        if new:
-            conn.execute("""insert into conversations (id, caller_id, person_id, title, created_at, updated_at)
-                            values (?, ?, ?, ?, ?, ?)""", (conversation_id, caller_id, person_id, question[:200], now, now))
-        elif not conn.execute("select 1 from conversations where id = ?", (conversation_id,)).fetchone():
-            raise Refused("conversation_not_found", 404)  # deleted while the answer was being worked out
-        conn.execute(
-            """insert into chats
-               (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used, visual, created_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (chat_id, conversation_id, question, result["answer"], json.dumps(bill_ids),
-             json.dumps(result["figures"]), json.dumps(steps), json.dumps(result["tools_used"]),
-             json.dumps(summary), now))
-        conn.execute("update conversations set updated_at = ? where id = ?", (now, conversation_id))
-    return payload(conversation_id, chat_id, result, bills, steps, summary)
+    # One trace per question in Langfuse (app/tracing.py): the conversation is its session, the caller its user.
+    with tracing.trace("summarizer.ask", session=conversation_id, user=caller_id, input=question,
+                       metadata={"resident_picked": bool(person_id), "follow_up": not new}) as asked:
+        trace: list[dict] = []
+        prompt = re.fullmatch(r"Summarize reconciliation for (\d{4}-(?:0[1-9]|1[0-2]))\.", question)
+        month = prompt.group(1) if prompt else None
+        if not month:
+            named = re.fullmatch(r"Summarize reconciliation for ([A-Za-z]+) ([0-9]{4})\.", question)
+            if named and named[1] in calendar.month_name[1:] and int(named[2]) > 0:
+                month = f"{named[2]}-{list(calendar.month_name).index(named[1]):02}"
+        allowed = caller.may("reconcile:read")
+        names = {p["id"]: p["name"] for p in people}
+        if elsewhere:  # another resident by name: one fixed line, and the model is never asked
+            result = {"answer": other_resident(names[person_id]), "figures": [], "tools_used": [], "bill_ids": []}
+        elif month and person_id and allowed:
+            summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
+            name = next(p["name"] for p in people if p["id"] == person_id)
+            text = (f"{name}, {month_label(month)}: {summary['reconciled']} of {summary['lines']} transactions reconciled. "
+                    f"Open exceptions: {summary['open_flag_count']}." if summary["lines"] or summary["open_flag_count"]
+                    else f"No transactions or open exceptions for {name} in {month_label(month)}.")
+            result = {"answer": text, "figures": [], "tools_used": ["reconciliation_status"],
+                      "bill_ids": list(dict.fromkeys(f["bill_id"] for f in summary["flags"] if f["bill_id"]))}
+            trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month},
+                          "seen": summary})
+        else:
+            result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id),
+                                 person_id=person_id, today=today,
+                                 people=[p for p in people if p["id"] == person_id] if person_id else people,
+                                 complete=complete or partial(turn.gateway_complete, session=conversation_id),
+                                 trace=trace, history=history, prior_cents=prior_cents, month=screen_month)
+        if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
+            result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
+        if result["answer"] == CANT_SEE:
+            result["answer"] = no_match(trace, names, person_id) or CANT_SEE
+        steps = [step_text(step, names, person_id) for step in trace]
+        summary = _picture(result, trace, names, person_id, caller)
+        with db.session() as conn:
+            bills = _bills(conn, result["bill_ids"], caller)
+            bill_ids = [b["bill_id"] for b in bills]
+            now = db.now()
+            if new:
+                conn.execute("""insert into conversations (id, caller_id, person_id, title, created_at, updated_at)
+                                values (?, ?, ?, ?, ?, ?)""", (conversation_id, caller_id, person_id, question[:200], now, now))
+            elif not conn.execute("select 1 from conversations where id = ?", (conversation_id,)).fetchone():
+                raise Refused("conversation_not_found", 404)  # deleted while the answer was being worked out
+            conn.execute(
+                """insert into chats
+                   (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used, visual, created_at)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (chat_id, conversation_id, question, result["answer"], json.dumps(bill_ids),
+                 json.dumps(result["figures"]), json.dumps(steps), json.dumps(result["tools_used"]),
+                 json.dumps(summary), now))
+            conn.execute("update conversations set updated_at = ? where id = ?", (now, conversation_id))
+        asked.update(output=result["answer"], metadata={"looked_up": result["tools_used"], "steps": len(steps)})
+        return payload(conversation_id, chat_id, result, bills, steps, summary)
 
 
 # Saved chats that are not a question to the model: a scanned bill, a matched card statement, a list of what waits

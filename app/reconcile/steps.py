@@ -1,6 +1,6 @@
 from temporalio import activity
 
-from .. import db, graph
+from .. import db, graph, tracing
 from . import checks, matching
 from .workflows import TASK_QUEUE, WORKFLOWS, StatementRequest
 
@@ -20,50 +20,55 @@ def write_flag(conn, kind, detail, bill_id=None, line_id=None):
 
 @activity.defn(name="reconcile.read_lines")
 def read_lines(request: StatementRequest) -> None:
-    with db.session() as conn:
-        conn.execute("begin immediate")
-        if conn.execute("select 1 from statements where id=?", (request.statement_id,)).fetchone():
-            return
-        conn.execute("insert into statements values (?,?,?,?,?)",
-                     (request.statement_id, request.person_id, request.month, request.file_name, db.now()))
-        conn.executemany("insert into card_lines values (?,?,?,?,?,?)", [
-            (f"{request.statement_id}-{row['position']:05}", request.statement_id, request.person_id,
-             row["line_date"], row["description"], row["amount_cents"]) for row in request.rows
-        ])
+    # One trace per step in Langfuse (app/tracing.py), the statement as the session: timings and errors, no amounts.
+    with tracing.trace("reconcile.read_lines", session=request.statement_id,
+                       metadata={"month": request.month, "lines": len(request.rows)}):
+        with db.session() as conn:
+            conn.execute("begin immediate")
+            if conn.execute("select 1 from statements where id=?", (request.statement_id,)).fetchone():
+                return
+            conn.execute("insert into statements values (?,?,?,?,?)",
+                         (request.statement_id, request.person_id, request.month, request.file_name, db.now()))
+            conn.executemany("insert into card_lines values (?,?,?,?,?,?)", [
+                (f"{request.statement_id}-{row['position']:05}", request.statement_id, request.person_id,
+                 row["line_date"], row["description"], row["amount_cents"]) for row in request.rows
+            ])
 
 
 @activity.defn(name="reconcile.match")
 def match(request: StatementRequest) -> None:
-    with db.session() as conn:
-        conn.execute("begin immediate")
-        lines = conn.execute("""select * from card_lines l where statement_id=?
-            and not exists(select 1 from matches m where m.card_line_id=l.id)
-            and not exists(select 1 from flags f where f.card_line_id=l.id)
-            order by line_date,id""", (request.statement_id,)).fetchall()
-        for decision in matching.run(lines, free_bills(conn, request.person_id)):
-            line_id = decision.line["id"]
-            if decision.outcome == "match":
-                conn.execute("insert into matches values (?,?,?,?,?)",
-                             (db.new_id("m"), decision.bills[0]["id"], line_id, "auto", db.now()))
-            elif decision.flag:
-                bill_id = decision.bills[0]["id"] if decision.flag == "amount_mismatch" else None
-                write_flag(conn, decision.flag, matching.detail(decision), bill_id, line_id)
-            elif decision.outcome == "leave":
-                write_flag(conn, "choose_match", "Several receipts fit this transaction. Pick the correct receipt.",
-                           line_id=line_id)
+    with tracing.trace("reconcile.match", session=request.statement_id, metadata={"month": request.month}):
+        with db.session() as conn:
+            conn.execute("begin immediate")
+            lines = conn.execute("""select * from card_lines l where statement_id=?
+                and not exists(select 1 from matches m where m.card_line_id=l.id)
+                and not exists(select 1 from flags f where f.card_line_id=l.id)
+                order by line_date,id""", (request.statement_id,)).fetchall()
+            for decision in matching.run(lines, free_bills(conn, request.person_id)):
+                line_id = decision.line["id"]
+                if decision.outcome == "match":
+                    conn.execute("insert into matches values (?,?,?,?,?)",
+                                 (db.new_id("m"), decision.bills[0]["id"], line_id, "auto", db.now()))
+                elif decision.flag:
+                    bill_id = decision.bills[0]["id"] if decision.flag == "amount_mismatch" else None
+                    write_flag(conn, decision.flag, matching.detail(decision), bill_id, line_id)
+                elif decision.outcome == "leave":
+                    write_flag(conn, "choose_match", "Several receipts fit this transaction. Pick the correct receipt.",
+                               line_id=line_id)
 
 
 @activity.defn(name="reconcile.check_unusual")
 def check_unusual(request: StatementRequest) -> None:
-    with db.session() as conn:
-        conn.execute("begin immediate")
-        saved = conn.execute("""select * from bills where person_id=? and status='saved'
-            and duplicate_of is null""", (request.person_id,)).fetchall()
-        for bill in saved:
-            if bill["bill_date"].startswith(request.month):
-                unusual = checks.unusual(bill, saved)
-                if unusual:
-                    write_flag(conn, "unusual_amount", unusual["detail"], bill_id=bill["id"])
+    with tracing.trace("reconcile.check_unusual", session=request.statement_id, metadata={"month": request.month}):
+        with db.session() as conn:
+            conn.execute("begin immediate")
+            saved = conn.execute("""select * from bills where person_id=? and status='saved'
+                and duplicate_of is null""", (request.person_id,)).fetchall()
+            for bill in saved:
+                if bill["bill_date"].startswith(request.month):
+                    unusual = checks.unusual(bill, saved)
+                    if unusual:
+                        write_flag(conn, "unusual_amount", unusual["detail"], bill_id=bill["id"])
 
 
 def list_flags(conn, person_id):
@@ -91,12 +96,15 @@ def sync_person(person_id):
 
 @activity.defn(name="reconcile.finish")
 def finish(request: StatementRequest) -> dict:
-    with db.session() as conn:
-        counts = conn.execute("""select count(*) as lines,count(m.id) as matched from card_lines l
-            left join matches m on m.card_line_id=l.id where l.statement_id=?""",
-                              (request.statement_id,)).fetchone()
-        flags = list_flags(conn, request.person_id)
-    return {"statement_id": request.statement_id, **counts, "flags": flags, "graph": sync_person(request.person_id)}
+    with tracing.trace("reconcile.finish", session=request.statement_id, metadata={"month": request.month}) as step:
+        with db.session() as conn:
+            counts = conn.execute("""select count(*) as lines,count(m.id) as matched from card_lines l
+                left join matches m on m.card_line_id=l.id where l.statement_id=?""",
+                                  (request.statement_id,)).fetchone()
+            flags = list_flags(conn, request.person_id)
+        graph_state = sync_person(request.person_id)
+        step.update(metadata={**counts, "open_exceptions": len(flags), "graph": graph_state})
+        return {"statement_id": request.statement_id, **counts, "flags": flags, "graph": graph_state}
 
 
 ACTIVITIES = [read_lines, match, check_unusual, finish]

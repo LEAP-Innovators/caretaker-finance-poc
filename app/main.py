@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, env, graph, llm, mcp_server, seed_loader, temporal, vocabulary, worker
+from . import db, env, graph, llm, mcp_server, seed_loader, temporal, tracing, vocabulary, worker
 from .anomalies import router as anomalies_router
 from .balances import router as balances_router
 from .feedback import router as feedback_router
@@ -76,7 +76,7 @@ def people():
 def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
             "model": llm.route(), "graph": "neo4j" if graph.on() else "off",
-            "search": "on" if llm.embeds() else "off"}
+            "search": "on" if llm.embeds() else "off", "tracing": "langfuse" if tracing.on() else "off"}
 
 
 @app.get("/health/live")

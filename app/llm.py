@@ -13,16 +13,21 @@ settings the gateway uses for the real model, so nothing new to keep secret:
     UPSTREAM_API_BASE     https://<resource>.openai.azure.com
     UPSTREAM_API_KEY      the Azure OpenAI key (a secret)
     UPSTREAM_API_VERSION  optional; AZURE_API_VERSION below when empty
-Calls made this way are not traced (there is no Langfuse beside the hosted app).
 
-`purpose` names the part and step ("receipts.category", "summarizer.answer"); on the gateway it becomes the trace name
-and tags in Langfuse, so every call can be found by who made it.
+Either way, when Langfuse is set up for the app (app/tracing.py), every call is a generation in the trace of what it
+was for (a question, a scan step): messages, answer, model and tokens. Through the gateway the call also carries that
+trace's ids, so a gateway that logs to Langfuse too adds its entry to the same trace.
+
+`purpose` names the part and step ("receipts.category", "summarizer.answer"): the generation's name in Langfuse, and on
+the gateway its trace name and tags, so every call can be found by who made it.
 """
 from __future__ import annotations
 
 import os
 
 import httpx
+
+from . import tracing
 
 AZURE_API_VERSION = "2024-10-21"  # Azure OpenAI's stable version with tools
 
@@ -68,7 +73,13 @@ def route() -> str:
 def _metadata(purpose: str, session: str | None) -> dict:
     part = purpose.split(".", 1)[0]
     return {"trace_name": purpose, "generation_name": purpose, "tags": ["caretaker-poc", part],
-            "trace_metadata": {"part": part}, **({"session_id": session} if session else {})}
+            "trace_metadata": {"part": part}, **({"session_id": session} if session else {}),
+            **tracing.gateway_ids()}
+
+
+def _model_name(setting: str, gateway_model: str | None) -> str:
+    """The model a call asks for, as Langfuse shows it: the gateway's name, or the Azure deployment."""
+    return (gateway_model or "") if gateway() else _deployment(setting)
 
 
 def _post(path: str, body: dict, timeout: float, transport: httpx.BaseTransport | None, *,
@@ -101,20 +112,27 @@ def chat(messages: list[dict], *, purpose: str, tools: list[dict] | None = None,
     answer, for checking the gateway and its traces without a provider."""
     if not on() or (model == "poc-check" and not gateway()):  # the fixed answer lives on the gateway only
         raise ModelOff()
-    body = {"model": model or _env("MODEL"), "messages": messages, "temperature": 0,
-            "metadata": _metadata(purpose, session)}
-    if tools:
-        body["tools"] = tools
-    if max_tokens:
-        body["max_tokens"] = max_tokens
-    try:
-        return _post("/chat/completions", body, timeout, transport)["choices"][0]["message"]
-    except httpx.HTTPStatusError as failed:
-        if failed.response.status_code == 400 and "content_filter" in failed.response.text:
-            raise Blocked() from None
-        raise ModelOff() from None
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
-        raise ModelOff() from None
+    asked = model or _env("MODEL")
+    with tracing.observe(purpose, kind="generation", input=messages, model=_model_name("UPSTREAM_MODEL", asked),
+                         metadata={"route": route(), "tools": [t.get("function", {}).get("name") for t in tools or []],
+                                   "session": session}) as generation:
+        body = {"model": asked, "messages": messages, "temperature": 0, "metadata": _metadata(purpose, session)}
+        if tools:
+            body["tools"] = tools
+        if max_tokens:
+            body["max_tokens"] = max_tokens
+        try:
+            reply = _post("/chat/completions", body, timeout, transport)
+            message = reply["choices"][0]["message"]
+        except httpx.HTTPStatusError as failed:
+            if failed.response.status_code == 400 and "content_filter" in failed.response.text:
+                raise Blocked() from None
+            raise ModelOff() from None
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            raise ModelOff() from None
+        generation.update(output=message, model=reply.get("model") if isinstance(reply, dict) else None,
+                          usage=tracing.usage(reply))
+        return message
 
 
 MAX_EMBED_TEXTS = 256
@@ -133,13 +151,17 @@ def embed(texts: list[str], *, purpose: str, timeout: float = 60, session: str |
         raise ModelOff()
     if not texts or len(texts) > MAX_EMBED_TEXTS or not all(isinstance(t, str) and t.strip() for t in texts):
         raise ValueError(f"1 to {MAX_EMBED_TEXTS} texts, none empty")
-    body = {"model": _env("EMBED_MODEL"), "input": texts, "metadata": _metadata(purpose, session)}
-    try:
-        reply = _post("/embeddings", body, timeout, transport, deployment_setting="UPSTREAM_EMBED_MODEL")
-        data = sorted(reply["data"], key=lambda d: d["index"])
-        vectors = [list(map(float, d["embedding"])) for d in data]
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
-        raise ModelOff() from None
-    if len(vectors) != len(texts):
-        raise ModelOff()
-    return vectors
+    # The texts are item names and questions; only how many is traced, so a big index run stays small in Langfuse.
+    with tracing.observe(purpose, kind="embedding", model=_model_name("UPSTREAM_EMBED_MODEL", _env("EMBED_MODEL")),
+                         metadata={"route": route(), "texts": len(texts), "session": session}) as step:
+        body = {"model": _env("EMBED_MODEL"), "input": texts, "metadata": _metadata(purpose, session)}
+        try:
+            reply = _post("/embeddings", body, timeout, transport, deployment_setting="UPSTREAM_EMBED_MODEL")
+            data = sorted(reply["data"], key=lambda d: d["index"])
+            vectors = [list(map(float, d["embedding"])) for d in data]
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            raise ModelOff() from None
+        if len(vectors) != len(texts):
+            raise ModelOff()
+        step.update(usage=tracing.usage(reply), model=reply.get("model"))
+        return vectors

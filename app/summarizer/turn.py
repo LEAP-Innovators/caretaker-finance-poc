@@ -17,7 +17,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .. import llm
+from .. import llm, tracing
 from .guards import (CANT_SEE, CHANGE_MARK, NO_CHANGE, OFF_TOPIC_MARK, PICKED_ONLY, RULES, dollars_in, guard,
                      off_topic, other_resident, plain)
 
@@ -200,12 +200,16 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
             raise ValueError
     except ValueError:
         return "The look-up could not read its inputs. Try again with the listed fields.", False
-    try:
-        result = tool.run(**arguments)
-    except TypeError:
-        return "The look-up could not read its inputs. Try again with the listed fields.", False
-    except Exception:
-        return "That look-up failed.", False
+    with tracing.observe(tool.name, kind="tool", input=arguments) as step:
+        try:
+            result = tool.run(**arguments)
+        except TypeError:
+            step.update(level="WARNING", status="inputs not read")
+            return "The look-up could not read its inputs. Try again with the listed fields.", False
+        except Exception as error:
+            step.update(level="ERROR", status=type(error).__name__)
+            return "That look-up failed.", False
+        step.update(output=found(result))  # how much came back, never the figures
     found_cents, found_ids = set(), []
     if limits is not None:  # the amounts it filtered by, as the person asked ("over $50")
         for key in ("min_total", "max_total"):
