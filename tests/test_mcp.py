@@ -2,7 +2,6 @@
 import asyncio
 import base64
 import re
-import shutil
 import socket
 import threading
 import time
@@ -16,7 +15,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from app import db
 
-from .conftest import DEMO_PHOTO, MODEL_DIRECT, ROOT
+from .conftest import DEMO_PHOTO
 from .test_flows import waiting_line
 
 
@@ -27,18 +26,8 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def served(tmp_path, monkeypatch):
+def served(fresh):
     """The app on a real port, on its own fresh data."""
-    cache = tmp_path / "drafts"
-    shutil.copytree(ROOT / "seed" / "drafts", cache)
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "poc.db"))
-    monkeypatch.setenv("PHOTO_DIR", str(tmp_path / "photos"))
-    monkeypatch.setenv("DRAFT_CACHE", str(cache))
-    monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
-    monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
-    for name in ("MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
-                 *MODEL_DIRECT, "TEMPORAL_ADDRESS", "NEO4J_URI"):
-        monkeypatch.delenv(name, raising=False)
     with running_app() as url:
         yield url
 

@@ -1,13 +1,16 @@
-"""The graph: who looks after whom, their bills, shops, categories, card lines, matches and flags, in Neo4j.
+"""The graph: who looks after whom, their bills, shops, categories, card lines, matches and flags, in PostgreSQL with
+Apache AGE, in the same database as the record (app/db.py).
 
-The SQLite database stays the record, and every amount an answer gives comes from it. The graph is a copy shaped for
+The tables stay the record, and every amount an answer gives comes from them. The graph is a copy shaped for
 questions that follow links ("which shops does Agnes Ellis use for medicine?", "which bills explain this flag?") and for
 GraphRAG. It is filled by the graph.sync step (app/flows): the whole graph when the app starts, and one person's part
 after each saved bill. A sync writes with MERGE, so running it again changes nothing.
 
-    NEO4J_URI        bolt://localhost:7687 (docker compose starts Neo4j). Not set: no graph; nothing else changes.
-    NEO4J_USER       neo4j
-    NEO4J_PASSWORD   in .env (scripts.local_env makes it)
+    GRAPH_NAME   the graph's name in the database (the image sets caretaker_graph). Not set: no graph; nothing else
+                 changes. A scratch schema (tests, evals) gets a graph of its own, <schema>_graph.
+
+The database needs the age extension (Azure Database for PostgreSQL: allow AGE in azure.extensions and
+shared_preload_libraries; the local database in docker compose has it). The first sync makes the graph.
 
 Nodes and links (amounts in whole cents, dates YYYY-MM-DD, as in the database):
     (Caretaker {id, name})   -[:LOOKS_AFTER]->  (Person {id, name, fund_type})
@@ -17,13 +20,16 @@ Nodes and links (amounts in whole cents, dates YYYY-MM-DD, as in the database):
     (CardLine) -[:MATCHES {method}]-> (Bill)
     (Flag {id, kind, status, detail, created_at})  -[:ON]->  (Bill) and/or (CardLine)
 
-Reading it (for the Summarizer): `graph.query(cypher, people=caller.people, ...)` runs a read-only query. Every query
-must keep to the caller's people: start from `(p:Person) WHERE $people IS NULL OR p.id IN $people`.
+Reading it (for the Summarizer): `graph.query(cypher, columns, people=caller.people, ...)` runs a read-only query and
+returns one dict per row, keyed by `columns` (the names after RETURN, in order). Every query must keep to the caller's
+people: start from `(p:Person) WHERE $people IS NULL OR p.id IN $people`. To sort, name the values in a WITH first
+(AGE sorts only by names a WITH gave): `WITH s.name AS shop, count(b) AS n RETURN shop, n ORDER BY n DESC`.
 """
 from __future__ import annotations
 
+import json
 import os
-import threading
+import re
 import time
 from typing import Any
 
@@ -39,54 +45,73 @@ class GraphOff(Exception):
         super().__init__(reason)
 
 
-_driver = None
-_one_sync = threading.Lock()  # a sync reads and writes as one: an older read never lands after a newer one
+NAME = re.compile(r"[a-z_][a-z0-9_]{2,62}")
+COLUMN = re.compile(r"[a-z_][a-z0-9_]*")
+_made: set[str] = set()  # graphs known to exist, so each is checked once per process
 
 
 def on() -> bool:
-    return bool(os.environ.get("NEO4J_URI", "").strip())
+    return bool(os.environ.get("GRAPH_NAME", "").strip())
 
 
-def driver():
-    global _driver
-    if not on():
+def name() -> str:
+    """The graph's name: GRAPH_NAME, or <schema>_graph in a scratch schema."""
+    base = os.environ.get("GRAPH_NAME", "").strip().lower()
+    if not base:
         raise GraphOff("graph_off")
-    if _driver is None:
-        from neo4j import GraphDatabase
-        _driver = GraphDatabase.driver(os.environ["NEO4J_URI"].strip(),
-                                       auth=(os.environ.get("NEO4J_USER", "neo4j").strip() or "neo4j",
-                                             os.environ.get("NEO4J_PASSWORD", "")),
-                                       connection_timeout=5, max_transaction_retry_time=10,
-                                       liveness_check_timeout=0,
-                                       notifications_min_severity="OFF")
-    return _driver
+    schema = db.schema()
+    chosen = base if schema == "public" else f"{schema}_graph"
+    if not NAME.fullmatch(chosen):
+        raise GraphOff("graph_off")
+    return chosen
 
 
 def forget() -> None:
-    global _driver, _keys_made
-    if _driver is not None:
-        _driver.close()
-    _driver = None
-    _keys_made = False
-
-
-_keys_made = False
-
-
-def _make_keys(session) -> None:
-    """One node per id (per key for shops, per name for categories). Made once per connection."""
-    global _keys_made
-    if not _keys_made:
-        for label, key in KEYS:
-            session.run(f"CREATE CONSTRAINT {label.lower()}_{key} IF NOT EXISTS "
-                        f"FOR (n:{label}) REQUIRE n.{key} IS UNIQUE").consume()
-        _keys_made = True
+    """Nothing to close: the graph uses the database's own connections. Kept so a stop can say so."""
+    _made.clear()
 
 
 def _key(shop: str | None) -> str | None:
     if not shop or not shop.strip():
         return None
     return shop_key(shop) or shop.strip().lower()
+
+
+def _agtype(text: Any) -> Any:
+    """A value AGE returned (agtype text) as plain Python: strings, numbers, lists, maps, None."""
+    if text is None:
+        return None
+    return json.loads(re.sub(r"::(vertex|edge|path)\b", "", str(text)))
+
+
+def _cypher(conn, statement: str, params: dict | None = None, columns: tuple[str, ...] = ("done",),
+            graph: str | None = None) -> list[dict]:
+    """One Cypher statement on the graph (or on `graph`, another graph in the database, such as SAFE's), in the
+    connection's transaction. The graph's name and the column names are checked plain names; values only ever travel
+    as the parameter map."""
+    graph = graph or name()
+    if not NAME.fullmatch(graph):
+        raise ValueError("a graph's name is a plain lower-case name")
+    if not all(COLUMN.fullmatch(c) for c in columns):
+        raise ValueError("graph columns are plain lower-case names")
+    if "$$" in statement:
+        raise ValueError("a graph statement never holds $$")
+    shape = ", ".join(f"{c} ag_catalog.agtype" for c in columns)
+    sql = f"select * from ag_catalog.cypher('{graph}', $${statement}$$, %s) as ({shape})"
+    rows = conn.raw.execute(sql, (json.dumps(params or {}),)).fetchall()
+    return [{c: _agtype(row[c]) for c in columns} for row in rows]
+
+
+def _ensure(conn, graph: str | None = None) -> None:
+    """The graph (or `graph`) exists (made the first time; the age extension too, where this user may make it)."""
+    graph = graph or name()
+    if graph in _made:
+        return
+    if not conn.execute("select 1 from pg_extension where extname = 'age'").fetchone():
+        conn.script("create extension if not exists age")
+    if not conn.execute("select 1 from ag_catalog.ag_graph where name = ?", (graph,)).fetchone():
+        conn.execute("select ag_catalog.create_graph(cast(? as name))", (graph,))
+    _made.add(graph)
 
 
 def rows(conn, person_id: str | None = None) -> dict[str, list[dict]]:
@@ -112,49 +137,58 @@ def rows(conn, person_id: str | None = None) -> dict[str, list[dict]]:
                              join people p on p.id = coalesce(b.person_id, l.person_id) where 1 = 1 {person}""",
                          args).fetchall()
     caretakers = {(p["caretaker_id"], p["caretaker"]) for p in people}
+    bills = [{**b, "month": b["bill_date"][:7], "shop_key": _key(b["shop"])} for b in bills]
+    lines = [{**l, "shop_key": _key(l["description"])} for l in lines]
+    shops: dict[str, str] = {}  # each shop once, named as first seen (a bill's name before a card line's)
+    for row, said in [(b, b["shop"]) for b in bills] + [(l, l["description"]) for l in lines]:
+        if row["shop_key"]:
+            shops.setdefault(row["shop_key"], said)
     return {
-        "caretakers": [{"id": cid, "name": name} for cid, name in sorted(caretakers)],
+        "caretakers": [{"id": cid, "name": name_} for cid, name_ in sorted(caretakers)],
         "people": people,
-        "bills": [{**b, "month": b["bill_date"][:7], "shop_key": _key(b["shop"])} for b in bills],
+        "bills": bills,
         "items": items,
-        "lines": [{**l, "shop_key": _key(l["description"])} for l in lines],
+        "lines": lines,
         "matches": matches,
         "flags": flags,
+        "shops": [{"key": key, "name": said} for key, said in sorted(shops.items())],
+        "bill_shops": [{"id": b["id"], "key": b["shop_key"]} for b in bills if b["shop_key"]],
+        "line_shops": [{"id": l["id"], "key": l["shop_key"]} for l in lines if l["shop_key"]],
+        "flag_bills": [{"id": f["id"], "to": f["bill_id"]} for f in flags if f["bill_id"]],
+        "flag_lines": [{"id": f["id"], "to": f["card_line_id"]} for f in flags if f["card_line_id"]],
     }
 
 
-# One MERGE statement per kind of row, run in this order inside one transaction.
+# One MERGE statement per kind of row, run in this order inside one transaction. (AGE has no ON CREATE SET or
+# FOREACH: shops are written once each before the links to them, and a flag's links are their own rows.)
 WRITES: list[tuple[str, str]] = [
     ("caretakers", "UNWIND $rows AS r MERGE (c:Caretaker {id: r.id}) SET c.name = r.name"),
     ("people", """UNWIND $rows AS r MERGE (p:Person {id: r.id}) SET p.name = r.name, p.fund_type = r.fund_type
                   WITH p, r MERGE (c:Caretaker {id: r.caretaker_id}) MERGE (c)-[:LOOKS_AFTER]->(p)"""),
+    ("shops", "UNWIND $rows AS r MERGE (s:Shop {key: r.key}) SET s.name = coalesce(s.name, r.name)"),
     ("bills", """UNWIND $rows AS r MERGE (b:Bill {id: r.id})
                  SET b.date = r.bill_date, b.month = r.month, b.shop = r.shop, b.total_cents = r.total_cents,
                      b.tax_cents = r.tax_cents
-                 WITH b, r MATCH (p:Person {id: r.person_id}) MERGE (p)-[:HAS_BILL]->(b)
-                 WITH b, r WHERE r.shop_key IS NOT NULL
-                 MERGE (s:Shop {key: r.shop_key}) ON CREATE SET s.name = r.shop MERGE (b)-[:AT]->(s)"""),
+                 WITH b, r MATCH (p:Person {id: r.person_id}) MERGE (p)-[:HAS_BILL]->(b)"""),
+    ("bill_shops", "UNWIND $rows AS r MATCH (b:Bill {id: r.id}), (s:Shop {key: r.key}) MERGE (b)-[:AT]->(s)"),
     ("items", """UNWIND $rows AS r MERGE (i:Item {id: r.id})
                  SET i.description = r.description, i.quantity = r.quantity, i.total_cents = r.total_cents
                  WITH i, r MATCH (b:Bill {id: r.bill_id}) MERGE (b)-[:HAS_ITEM]->(i)
                  WITH i, r MERGE (c:Category {name: r.category}) MERGE (i)-[:IN]->(c)"""),
     ("lines", """UNWIND $rows AS r MERGE (l:CardLine {id: r.id})
                  SET l.date = r.line_date, l.description = r.description, l.amount_cents = r.amount_cents
-                 WITH l, r MATCH (p:Person {id: r.person_id}) MERGE (p)-[:PAID]->(l)
-                 WITH l, r WHERE r.shop_key IS NOT NULL
-                 MERGE (s:Shop {key: r.shop_key}) ON CREATE SET s.name = r.description MERGE (l)-[:AT]->(s)"""),
+                 WITH l, r MATCH (p:Person {id: r.person_id}) MERGE (p)-[:PAID]->(l)"""),
+    ("line_shops", "UNWIND $rows AS r MATCH (l:CardLine {id: r.id}), (s:Shop {key: r.key}) MERGE (l)-[:AT]->(s)"),
     ("matches", """UNWIND $rows AS r MATCH (l:CardLine {id: r.card_line_id}), (b:Bill {id: r.bill_id})
                    MERGE (l)-[m:MATCHES]->(b) SET m.method = r.method"""),
     ("flags", """UNWIND $rows AS r MERGE (f:Flag {id: r.id})
-                 SET f.kind = r.kind, f.status = r.status, f.detail = r.detail, f.created_at = r.created_at
-                 WITH f, r OPTIONAL MATCH (b:Bill {id: r.bill_id})
-                 FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | MERGE (f)-[:ON]->(b))
-                 WITH f, r OPTIONAL MATCH (l:CardLine {id: r.card_line_id})
-                 FOREACH (_ IN CASE WHEN l IS NULL THEN [] ELSE [1] END | MERGE (f)-[:ON]->(l))"""),
+                 SET f.kind = r.kind, f.status = r.status, f.detail = r.detail, f.created_at = r.created_at"""),
+    ("flag_bills", "UNWIND $rows AS r MATCH (f:Flag {id: r.id}), (b:Bill {id: r.to}) MERGE (f)-[:ON]->(b)"),
+    ("flag_lines", "UNWIND $rows AS r MATCH (f:Flag {id: r.id}), (l:CardLine {id: r.to}) MERGE (f)-[:ON]->(l)"),
 ]
 
-# A full sync also takes out what the database no longer has (after data/ is reset, say), so the chat never reads
-# an old flag or bill. Flags first, then what they point at. Shops and categories are shared names and stay.
+# A full sync also takes out what the database no longer has, so the chat never reads an old flag or bill. Flags
+# first, then what they point at. Shops and categories are shared names and stay.
 PRUNES: list[tuple[str, str]] = [
     ("flags", "MATCH (n:Flag) WHERE NOT n.id IN $ids DETACH DELETE n"),
     ("items", "MATCH (n:Item) WHERE NOT n.id IN $ids DETACH DELETE n"),
@@ -164,67 +198,65 @@ PRUNES: list[tuple[str, str]] = [
     ("caretakers", "MATCH (n:Caretaker) WHERE NOT n.id IN $ids DETACH DELETE n"),
 ]
 UNMATCH = """MATCH (l:CardLine)-[m:MATCHES]->(b:Bill) WHERE NOT (l.id + ' ' + b.id) IN $pairs DELETE m"""
-
-
-KEYS = [("Caretaker", "id"), ("Person", "id"), ("Bill", "id"), ("Item", "id"), ("Shop", "key"), ("Category", "name"),  # vocabulary-ok: graph labels
-        ("CardLine", "id"), ("Flag", "id")]  # vocabulary-ok: graph labels
+SHOWN = ("caretakers", "people", "bills", "items", "lines", "matches", "flags")  # what a sync reports
 
 
 def sync(person_id: str | None = None) -> dict[str, int]:
     """Writes everyone (or one person's part) into the graph. Returns how many rows of each kind were written.
     A full sync (no person) also removes what the database no longer has; one person's sync only adds and updates.
 
-    One sync at a time in this process, each reading the database only once it may write, so a sync that read the
-    database earlier can never write over a later one (the worker is the only writer)."""
-    from neo4j.exceptions import Neo4jError, DriverError
+    One sync at a time across every process (a lock in the database), each reading the tables only once it holds the
+    lock and in the same transaction as its writes, so an older read never lands after a newer one."""
+    import psycopg
 
     if not on():
         raise GraphOff("graph_off")
-    with _one_sync:
+    try:
         with db.session() as conn:
+            conn.execute("select pg_advisory_xact_lock(hashtext(cast(? as text)))", (f"graph:{name()}",))
+            _ensure(conn)
             found = rows(conn, person_id)
-
-        def write(tx):
             if person_id is None:
                 for kind, statement in PRUNES:
-                    tx.run(statement, ids=[row["id"] for row in found[kind]]).consume()
-                tx.run(UNMATCH, pairs=[f"{m['card_line_id']} {m['bill_id']}" for m in found["matches"]]).consume()
+                    _cypher(conn, statement, {"ids": [row["id"] for row in found[kind]]})
+                _cypher(conn, UNMATCH, {"pairs": [f"{m['card_line_id']} {m['bill_id']}" for m in found["matches"]]})
             for kind, statement in WRITES:
                 if found[kind]:
-                    tx.run(statement, rows=found[kind]).consume()
-
-        try:
-            with driver().session() as session:
-                _make_keys(session)
-                session.execute_write(write)
-        except (Neo4jError, DriverError, OSError):
-            forget()
-            raise GraphOff("graph_unavailable") from None
-    return {kind: len(found[kind]) for kind, _ in WRITES}
+                    _cypher(conn, statement, {"rows": found[kind]})
+    except psycopg.Error:
+        _made.clear()
+        raise GraphOff("graph_unavailable") from None
+    return {kind: len(found[kind]) for kind in SHOWN}
 
 
 RESTING_SECONDS = 30
 _resting_until = 0.0  # after the graph fails to answer, reads skip it for a while instead of each waiting for it
 
 
-def query(cypher: str, *, people: frozenset[str] | None, **params: Any) -> list[dict]:
-    """A read-only query. `people` is the caller's people (None: everyone) and is passed as $people.
+def query(cypher: str, columns: tuple[str, ...], *, people: frozenset[str] | None, **params: Any) -> list[dict]:
+    """A read-only query. `columns`: the names it returns, in order. `people` is the caller's people (None: everyone)
+    and is passed as $people.
 
     A graph that did not answer is left alone for RESTING_SECONDS: the page's figures never wait on it again and again
-    (one wait of up to 15 s, not one per request)."""
+    (one wait, not one per request)."""
     global _resting_until
-    from neo4j import READ_ACCESS
-    from neo4j.exceptions import Neo4jError, DriverError
+    import psycopg
+
     if "$people" not in cypher:
         raise ValueError("every graph query keeps to the caller's people: use $people")
+    if not on():
+        raise GraphOff("graph_off")
     if time.monotonic() < _resting_until:
         raise GraphOff("graph_unavailable")
     try:
-        with driver().session(default_access_mode=READ_ACCESS) as session:
-            result = session.execute_read(lambda tx: tx.run(cypher, people=None if people is None else sorted(people),
-                                                            **params).data())
-    except (Neo4jError, DriverError, OSError):
-        forget()
+        with db.session() as conn:
+            conn.execute("set transaction read only")
+            conn.execute("set local statement_timeout = 15000")
+            if name() not in _made and not conn.execute("select 1 from ag_catalog.ag_graph where name = ?",
+                                                        (name(),)).fetchone():
+                return []  # not synced yet: nothing on it
+            return _cypher(conn, cypher, {**params, "people": None if people is None else sorted(people)},
+                           tuple(columns))
+    except psycopg.Error:
         _resting_until = time.monotonic() + RESTING_SECONDS
         raise GraphOff("graph_unavailable") from None
-    return result

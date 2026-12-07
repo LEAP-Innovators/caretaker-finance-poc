@@ -1,7 +1,6 @@
 """Unclear bills (receipts/service.py): a bill read with low confidence and saved unchanged is an anomaly until a person
-checks it against the photo. And the flags table of a database made before unclear_bill exists is widened (db.py)."""
+checks it against the photo."""
 import io
-import sqlite3
 
 from PIL import Image
 
@@ -72,35 +71,6 @@ def test_an_unclear_bill_is_an_anomaly_until_a_person_checks_it(client):
     with db.session() as conn:
         assert conn.execute("select reviewer from flag_reviews where flag_id = ?", (flag_id,)).fetchone()[
             "reviewer"] == "s_1"
-
-
-def test_a_database_made_before_unclear_bill_gets_its_flags_widened(tmp_path, monkeypatch):
-    file = tmp_path / "old.db"
-    monkeypatch.setenv("DB_PATH", str(file))
-    old = db.SCHEMA.read_text(encoding="utf-8").replace(", 'unclear_bill')", ")", 1)
-    assert "'unclear_bill'" not in old.split("create table if not exists flags (")[1].split(");")[0]
-    conn = sqlite3.connect(file)
-    conn.executescript(old)
-    conn.execute("insert into caretakers (id, name) values ('c_9', 'Test')")
-    conn.execute("insert into people (id, name, caretaker_id, fund_type) values ('p_9', 'Test', 'c_9', 'family')")
-    conn.execute("""insert into bills (id, person_id, caretaker_id, shop, bill_date, total_cents, status, created_at)
-                    values ('b_9', 'p_9', 'c_9', 'Shop', '2026-11-01', 100, 'saved', 'now')""")
-    conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
-                    values ('f_9', 'duplicate_bill', 'b_9', 'Kept.', 'closed', 'now')""")
-    conn.execute("insert into flag_reviews values ('f_9', 's_1', 'now')")
-    conn.commit()
-    conn.close()
-    db.init()
-    db.init()  # twice is harmless
-    with db.session() as conn:
-        assert conn.execute("select kind, status, detail from flags where id = 'f_9'").fetchone() == {
-            "kind": "duplicate_bill", "status": "closed", "detail": "Kept."}
-        conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
-                        values ('f_10', 'unclear_bill', 'b_9', 'Check it.', 'open', 'now')""")
-        assert {r["name"] for r in conn.execute("pragma index_list(flags)").fetchall()} >= {"flags_bill",
-                                                                                             "flags_card_line"}
-        assert conn.execute("pragma foreign_key_check").fetchall() == []
-        assert conn.execute("select reviewer from flag_reviews where flag_id = 'f_9'").fetchone()["reviewer"] == "s_1"
 
 
 class Faded:

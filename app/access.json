@@ -8,7 +8,8 @@
         "receipts:write",
         "reconcile:read",
         "reconcile:write",
-        "summarizer:ask"
+        "summarizer:ask",
+        "safe:read"
       ]
     },
     "fund_officer": {
@@ -17,7 +18,8 @@
       "permissions": [
         "receipts:read",
         "reconcile:read",
-        "summarizer:ask"
+        "summarizer:ask",
+        "safe:read"
       ]
     },
     "admin": {
@@ -28,7 +30,9 @@
         "receipts:write",
         "reconcile:read",
         "reconcile:write",
-        "summarizer:ask"
+        "summarizer:ask",
+        "safe:read",
+        "safe:manage"
       ]
     }
   },

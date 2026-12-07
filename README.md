@@ -18,8 +18,15 @@ The spec (what each part builds, the shared contract, rubrics and evals) is the 
 
 Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
 unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
-workflow, the NDC Assist chat (the first screen) with the bills behind each answer, the fund rules with PageIndex
-(`seed/fund_rules.index.json`), the graph look-ups, and evals E9 to E12 and E14.
+workflow, the NDC Assist chat (the first screen) with the bills behind each answer, the policy look-up (SAFE, below),
+the graph look-ups, and evals E9 to E12 and E14.
+
+SAFE (`app/safe/`, the Policies page) keeps the company's policies. It is an internal admin tool: who manages SAFE
+uploads or removes a policy (PDF, Markdown or text); it is kept in Azure Blob storage, read into sections and rules in
+PostgreSQL and a knowledge graph (`<GRAPH_NAME>_safe`), and asked with answers that cite the section. Policies are the
+company's and apply to everyone; no user owns one. The policies at the start are the published rules, not made up:
+42 CFR 483.10(f)(10)-(11) (resident funds) and the SSA Guide for Organizational Representative Payees
+(`seed/policies/`). The chat asks SAFE; other clients reach it at `/safe/mcp`. Eval E15.
 
 The Anomaly Detector (`app/anomalies.py`) sorts each month into saved bill, anomaly and no bill saved, and names a
 category that cost far more than in a usual month (a spending spike, judged on the three months before). Each item can
@@ -49,9 +56,11 @@ docker compose up -d
 .venv\Scripts\python -m uvicorn app.main:app --port 8080
 ```
 
-`scripts.local_env` writes this machine's platform passwords and settings into `.env` (only what is missing).
-Open http://127.0.0.1:8080. The first start fills the database from `seed/`, so every run starts the same.
-Delete the `data` folder to start again.
+`scripts.local_env` writes this machine's platform passwords and settings into `.env` (only what is missing),
+including `DATABASE_URL` for the app's PostgreSQL (`app-db` in docker compose, with Apache AGE for the graph).
+Open http://127.0.0.1:8080. The first start makes the tables and fills them from `seed/`, so every run starts the same.
+To start again, empty the database: `docker compose down app-db`, `docker volume rm caretaker-poc_app_db_data`, then
+`docker compose up -d app-db`.
 
 Bill photos are read on this machine (`app/receipts/reading.py`): PaddleOCR's PP-OCRv6 small models, run by RapidOCR
 on ONNX Runtime, on the CPU (no GPU, no key, no charge per photo; the models come inside the `rapidocr` package). With a
@@ -68,7 +77,7 @@ photo's answer is kept in `data/drafts` (git-ignored), so a real bill's text nev
 | Temporal | http://localhost:8233 (namespace caretaker-poc) | Every part's work runs as a workflow; the worker starts with the app |
 | LiteLLM | http://localhost:4000 | The one gateway for model calls; the app asks for `poc-model` |
 | Langfuse | http://localhost:3100 (admin@caretaker.local, password in `.env`) | A trace of every model call, named by part and step |
-| Neo4j | http://localhost:7474 (user neo4j, password in `.env`) | The graph of people, bills, shops, categories, card lines and flags |
+| PostgreSQL | localhost:5433 (user caretaker, password in `.env`) | The app's tables, and with Apache AGE the graph of people, bills, shops, categories, card lines and flags |
 | MCP | http://127.0.0.1:8080/mcp/ (caller in the `X-Caller` header) | The parts as tools for agents: scan_bill, list_bills, list_flags, ask |
 
 Set the real models in `.env`: `UPSTREAM_MODEL` for answers and `UPSTREAM_EMBED_MODEL` for GraphRAG vectors (LiteLLM
@@ -136,9 +145,12 @@ same checks, so an agent never sees or does more than the person it acts for.
 .venv\Scripts\python -m evals.run --live
 ```
 
-The plain eval run needs no key and no model: E1 reads the 30 labelled photos on this machine and the words pick their fields; E9 to E12 and E14 (the chat's guardrails: off-topic questions get one fixed line, and with a resident picked only their data is read) use a scripted model that makes each golden question's look-up. `--live` also has the real model pick the labelled photos' fields and asks it the golden questions (keys in `.env`).
+The tests and evals need the app's PostgreSQL (`docker compose up -d app-db`): each test works in a schema and
+graph of its own, dropped after it, so the real tables are never touched (`TEST_DATABASE_URL` points them at another
+database). The plain eval run needs no key and no model: E1 reads the 30 labelled photos on this machine and the words pick their fields; E9 to E12 and E14 (the chat's guardrails: off-topic questions get one fixed line, and with a resident picked only their data is read) use a scripted model that makes each golden question's look-up; E15 asks SAFE the golden policy questions (`evals/safe_golden.json`) and checks each answer cites the right section. `--live` also has the real model pick the labelled photos' fields and asks it the golden questions (keys in `.env`).
 `tests/test_platform_live.py` runs a scan through Temporal, a call through LiteLLM into Langfuse, a saved bill through
-matching into Neo4j, and an agent's scan across the Nexus endpoint when `docker compose` is up; it is skipped otherwise.
+matching into the graph, and an agent's scan across the Nexus endpoint when `docker compose` is up; it is skipped
+otherwise.
 Add your eval cases to `CHECKS` in `evals/run.py`; every Must has to pass before you merge.
 
 ## The page

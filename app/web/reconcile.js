@@ -117,11 +117,12 @@
       count.textContent=String(data.flags.length);
       queue.replaceChildren(...data.flags.map(item));
       if (!data.flags.length) queue.append(node("p","secondary",data.lines?"No exceptions this month.":"No transactions for this month yet. Add them with + in NDC Assist."));
-      const rules=node("details","recon-resource",node("summary","","Fund rules"));
-      for(const page of data.rules) for(const section of page.sections) {
-        rules.append(node("details","rule",node("summary","",section.title+" · p. "+page.page),
-          node("p","",section.text.split("\n").slice(1).join("\n"))));
+      const rules=node("details","recon-resource",node("summary","","Policies"));
+      for(const section of data.rules) {
+        rules.append(node("details","rule",node("summary","",section.cite+(section.title&&!section.cite.includes(section.title)?" · "+section.title:"")),
+          node("p","",section.text)));
       }
+      if(!data.rules.length) rules.append(node("p","secondary","No policies yet. Add them on the Policies page."));
       const links=node("details","recon-resource",node("summary","","Linked transactions"));
       links.append(node("p","secondary",data.graph==="available"?data.links.length+(data.links.length===1?" transaction linked to a receipt":" transactions linked to receipts"):
         "Linked transactions are unavailable right now."));

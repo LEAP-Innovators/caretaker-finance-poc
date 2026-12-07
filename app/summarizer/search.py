@@ -60,7 +60,8 @@ def index(conn, rows: list[dict]) -> int:
     for start in range(0, len(todo), BATCH):
         part = todo[start:start + BATCH]
         vectors = llm.embed([text for _id, text in part], purpose="search")
-        conn.executemany("insert or replace into item_vectors (item_id, said, vector) values (?, ?, ?)",
+        conn.executemany("""insert into item_vectors (item_id, said, vector) values (?, ?, ?) on conflict (item_id)
+                             do update set said = excluded.said, vector = excluded.vector""",
                          [(item_id, text, _unit(vector)) for (item_id, text), vector in zip(part, vectors)])
     return len(todo)
 
@@ -93,11 +94,14 @@ def _connections(conn, people: frozenset[str] | None, bill_ids: list[str]) -> tu
         try:
             paid = graph.query("""MATCH (p:Person)-[:PAID]->(l:CardLine)-[:MATCHES]->(b:Bill)
                 WHERE ($people IS NULL OR p.id IN $people) AND b.id IN $ids
-                RETURN b.id AS bill_id, l.date AS date, l.amount_cents AS amount_cents ORDER BY date, bill_id""",
-                               people=people, ids=bill_ids)
+                WITH b.id AS bill_id, l.date AS date, l.amount_cents AS amount_cents
+                RETURN bill_id, date, amount_cents ORDER BY date, bill_id""",
+                               ("bill_id", "date", "amount_cents"), people=people, ids=bill_ids)
             open_ = graph.query("""MATCH (p:Person)-[:HAS_BILL]->(b:Bill)<-[:ON]-(f:Flag)
                 WHERE ($people IS NULL OR p.id IN $people) AND b.id IN $ids AND f.status = 'open'
-                RETURN b.id AS bill_id, f.kind AS kind ORDER BY bill_id, kind""", people=people, ids=bill_ids)
+                WITH b.id AS bill_id, f.kind AS kind RETURN bill_id, kind ORDER BY bill_id, kind""",
+                                 ("bill_id", "kind"),
+                                 people=people, ids=bill_ids)
             return _shape(paid, open_) + ("graph",)
         except Exception:  # noqa: BLE001 - the graph is a copy: the ledger has the same connections
             log.warning("search: the graph did not answer; connections read from the ledger")

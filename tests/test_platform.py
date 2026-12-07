@@ -16,7 +16,7 @@ from .conftest import MODEL_DIRECT, scan
 
 def test_every_role_names_real_permissions():
     assert set(access.permissions()) == {"receipts:read", "receipts:write", "reconcile:read", "reconcile:write",
-                                         "summarizer:ask"}
+                                         "summarizer:ask", "safe:read", "safe:manage"}
     assert access.roles()["callers"]["o_1"] == "fund_officer"
 
 
@@ -63,7 +63,8 @@ def test_the_category_list_needs_no_caller(client):
 
 def test_health_says_how_work_runs(client):
     assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model": "off",
-                                            "graph": "off", "search": "off", "tracing": "off"}
+                                            "graph": "off", "search": "off", "tracing": "off",
+                                            "policies": "local"}
 
 
 # Model gateway -----------------------------------------------------------------------------------------------------
@@ -252,6 +253,34 @@ def test_local_env_adds_only_what_is_missing(tmp_path):
     added = local_env.fill(path)
     text = path.read_text(encoding="utf-8")
     assert "POSTGRES_PASSWORD" not in added and "POSTGRES_PASSWORD=x1" in text and "SAMPLE_KEY=mine" in text
-    assert "LANGFUSE_SECRET_KEY" in added and "NEO4J_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
-    assert "NEO4J_URI=bolt://localhost:7687" in text and "EMBED_MODEL=poc-embed" in text
+    assert "LANGFUSE_SECRET_KEY" in added and "APP_DB_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
+    assert "GRAPH_NAME=caretaker_graph" in text and "EMBED_MODEL=poc-embed" in text
+    # The address has no password: it is kept once, in APP_DB_PASSWORD, and added when the app connects.
+    assert "DATABASE_URL=postgresql://caretaker@localhost:5433/caretaker" in text
+    assert added == [line.split("=", 1)[0] for line in text.splitlines()[2:]]  # the names, in the order written
     assert local_env.fill(path) == []
+
+
+def test_the_password_kept_apart_is_added_only_to_an_address_without_one(monkeypatch):
+    from app import db
+    monkeypatch.setenv("APP_DB_PASSWORD", "pw-1")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://caretaker@localhost:5433/caretaker")
+    assert db.password() == {"password": "pw-1"}
+    monkeypatch.setenv("DATABASE_URL", "postgresql://caretaker:in-the-address@db.example:5432/caretaker")
+    assert db.password() == {}
+    monkeypatch.delenv("APP_DB_PASSWORD")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://caretaker@localhost:5433/caretaker")
+    assert db.password() == {}
+
+
+def test_the_tests_take_the_password_from_env_only_with_the_address_from_env(tmp_path, monkeypatch):
+    from evals import database
+    lines = ["DATABASE_URL=postgresql://caretaker@localhost:5433/caretaker", "APP_DB_PASSWORD=" + "pw-1"]
+    (tmp_path / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(database, "ROOT", tmp_path)
+    for name in ("TEST_DATABASE_URL", "DATABASE_URL", "APP_DB_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    assert database.settings() == {"DATABASE_URL": "postgresql://caretaker@localhost:5433/caretaker",
+                                   "APP_DB_PASSWORD": "pw-1"}
+    monkeypatch.setenv("TEST_DATABASE_URL", "postgresql://postgres@localhost:5432/postgres")
+    assert database.settings() == {"DATABASE_URL": "postgresql://postgres@localhost:5432/postgres"}

@@ -91,8 +91,8 @@ def spikes(conn, person_id: str, month_: str) -> list[dict]:
 
 def _payments(conn, person_id: str, month: str) -> dict:
     lines = conn.execute("""select l.id, -l.amount_cents as cents, m.bill_id,
-            (select group_concat(f.kind) from flags f where f.status = 'open' and f.card_line_id = l.id) as line_flags,
-            (select group_concat(f.kind) from flags f where f.status = 'open' and f.bill_id = m.bill_id
+            (select string_agg(f.kind, ',') from flags f where f.status = 'open' and f.card_line_id = l.id) as line_flags,
+            (select string_agg(f.kind, ',') from flags f where f.status = 'open' and f.bill_id = m.bill_id
                 and f.bill_id is not null) as bill_flags
         from card_lines l left join matches m on m.card_line_id = l.id
         where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0
@@ -217,7 +217,7 @@ def not_a_copy(flag_id: str, caller: access.Caller = Depends(COPY_WRITE)):
     """A bill flagged as a possible copy is its own bill: it counts again, and the flag closes with who checked it.
     Doing it twice is harmless."""
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         flag = conn.execute("""select f.id, f.kind, f.status, f.bill_id, b.person_id from flags f
             join bills b on b.id = f.bill_id where f.id = ?""", (flag_id,)).fetchone()
         if not flag or flag["kind"] != "duplicate_bill":
@@ -248,7 +248,7 @@ def clear_spike(body: SpikeCheck, caller: access.Caller = Depends(COPY_WRITE)):
     harmless; a category with no spike that month is refused."""
     caller.check_person(body.person_id)
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         if conn.execute("""select 1 from spike_reviews where person_id = ? and month = ? and category = ?""",
                         (body.person_id, body.month, body.category)).fetchone():
             return {"status": "checked", "category": body.category}

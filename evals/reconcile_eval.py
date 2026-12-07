@@ -11,15 +11,17 @@ PHOTO = ROOT / "seed/photos/demo_walmart_person_a.jpg"
 
 
 def evaluate(case):
+    from app import db
     from app.main import app
 
     with TemporaryDirectory() as directory:
         root = Path(directory)
         shutil.copytree(ROOT / "seed/drafts", root / "drafts")
-        settings = {"DB_PATH": str(root / "ledger.db"), "PHOTO_DIR": str(root / "photos"),
+        settings = {"PHOTO_DIR": str(root / "photos"),
                     "DRAFT_CACHE": str(root / "drafts"), "READ_CACHE": str(root / "reads"), "ENV_FILE": str(root / "no.env"),
-                    "TEMPORAL_ADDRESS": "", "NEO4J_URI": "", "MODEL": "", "UPSTREAM_MODEL": "", "SKIP_SEED": "0"}
-        with patch.dict("os.environ", settings), TestClient(app, headers={"X-Caller": "s_1"}) as client:
+                    "TEMPORAL_ADDRESS": "", "GRAPH_NAME": "", "MODEL": "", "UPSTREAM_MODEL": "", "SKIP_SEED": "0"}
+        with (db.scratch_schema("eval"), patch.dict("os.environ", settings),
+              TestClient(app, headers={"X-Caller": "s_1"}) as client):
             def upload(data):
                 return client.post("/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},
                                    files={"file": ("statement.csv", data, "text/csv")})

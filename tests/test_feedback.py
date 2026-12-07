@@ -1,6 +1,5 @@
 """Feedback on answers (app/feedback.py), the first half of the feedback loop: helpful or not, why (reasons), an
 optional note, kept with who gave it, one per person per answer, and only on answers that person was given."""
-import sqlite3
 
 from app import db
 
@@ -82,26 +81,3 @@ def test_only_your_own_answers_and_only_up_or_down_with_a_short_note(client):
         assert conn.execute("select count(*) as n from feedback").fetchone()["n"] == 0
     opened = client.get(f"/chats/{reply['conversation_id']}").json()
     assert opened["messages"][0]["feedback"] is None
-
-
-def test_a_database_made_before_reasons_keeps_its_feedback_and_gains_them(tmp_path, monkeypatch):
-    file = tmp_path / "old.db"
-    monkeypatch.setenv("DB_PATH", str(file))
-    old = db.SCHEMA.read_text(encoding="utf-8")
-    line = next(l for l in old.splitlines() if l.strip().startswith("reasons "))
-    conn = sqlite3.connect(file)
-    conn.executescript(old.replace(line + "\n", "", 1))
-    assert "reasons" not in {r[1] for r in conn.execute("pragma table_info(feedback)")}
-    conn.execute("insert into caretakers (id, name) values ('c_9', 'Test')")
-    conn.execute("insert into people (id, name, caretaker_id, fund_type) values ('p_9', 'Test', 'c_9', 'family')")
-    conn.execute("insert into conversations values ('cv_9', 's_1', 'p_9', 'Hi', 'now', 'now')")
-    conn.execute("insert into chats (id, conversation_id, question, answer, created_at) values ('ch_9', 'cv_9', 'Hi', 'Yes.', 'now')")
-    conn.execute("""insert into feedback (id, chat_id, caller_id, person_id, rating, note, created_at, updated_at)
-                    values ('fb_9', 'ch_9', 's_1', 'p_9', 'down', 'Kept.', 'now', 'now')""")
-    conn.commit()
-    conn.close()
-    db.init()
-    db.init()  # twice is harmless
-    with db.session() as conn:
-        assert conn.execute("select rating, reasons, note from feedback").fetchall() == [
-            {"rating": "down", "reasons": "[]", "note": "Kept."}]

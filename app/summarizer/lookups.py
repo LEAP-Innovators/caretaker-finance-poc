@@ -5,26 +5,24 @@ look-up and fills its fields; it never writes SQL and never sees anything the ca
     spend_by(group_by, person_id?, category?, shop?, date_from?, date_to?)   totals per person, category, shop or month
     list_bills(person_id?, category?, shop?, date_from?, date_to?, limit?)   the bills themselves, newest first
     open_flags(person_id?)                                               what a person still has to look at
-    fund_rules(question)                                                 PageIndex over seed/fund_rules.pdf (page cite)
-    graph_shops(person_id) / graph_flags(person_id)                       Neo4j relationships when the graph is on
+    policies(question)                                                   SAFE (app/safe): the policy sections, cited
+    graph_shops(person_id) / graph_flags(person_id)                       graph relationships when the graph is on
 
 Money: a bill's total includes tax. A category total adds up the items in that category, so tax is in no category and
 category totals can add up to less than the bills' totals; the look-ups say so in a note. Amounts are whole cents in
 keys ending _cents (turn.py shows them to the model as dollars) and every result carries the bills behind its numbers,
-so the answer can link to them. Fund-rule answers cite the page; they never invent a dollar figure.
+so the answer can link to them. Policy answers cite the section SAFE found; they never invent a dollar figure.
 
-`tools(people, picked=...)` gives the look-ups for one caller: `people` is the caller's people (None: everyone). A
+`tools(people, picked=..., caller=...)` gives the look-ups for one caller: `people` is the caller's people (None:
+everyone); `caller` (app/access.py) adds the policies look-up, which reads the company's policies. A
 person the caller does not look after is answered with a refusal, never with their numbers. With a resident picked on
 the page, the look-ups read only that resident: no resident named means the picked one, any other is refused.
 """
 from __future__ import annotations
 
 import calendar
-import json
 import re
 from datetime import date
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from .. import db, graph
@@ -34,9 +32,6 @@ from ..receipts.categories import CATEGORIES
 from ..receipts.names import shop_key
 from . import search
 from .turn import Tool
-
-ROOT = Path(__file__).resolve().parents[2]
-FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
@@ -135,9 +130,9 @@ class Ledger:
             where.append("b.bill_date <= ?")
             args.append(end)
         with db.session() as conn:
-            rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents, b.created_at, b.rowid as save_sequence
+            rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents, b.created_at, b.seq as save_sequence
                                     from bills b join people p on p.id = b.person_id where {' and '.join(where)}
-                                    order by b.bill_date desc, b.created_at desc, b.rowid desc""", args).fetchall()
+                                    order by b.bill_date desc, b.created_at desc, b.seq desc""", args).fetchall()
             items = conn.execute(f"""select i.bill_id, i.description, i.category, i.total_cents from bill_items i
                                      join bills b on b.id = i.bill_id where {' and '.join(where)}""", args).fetchall()
         by_bill: dict[str, list[dict]] = {}
@@ -481,47 +476,29 @@ def _safe(fn):
     return run
 
 
-@lru_cache
-def _fund_sections() -> list[dict]:
-    """Flat list of {page, title, text} from the prebuilt PageIndex file."""
-    if not FUND_INDEX.is_file():
-        return []
-    data = json.loads(FUND_INDEX.read_text(encoding="utf-8"))
-    out = []
-    for page in data.get("pages") or []:
-        for section in page.get("sections") or []:
-            out.append({"page": page["page"], "title": section.get("title") or "",
-                        "text": section.get("text") or ""})
-    return out
+MAX_POLICY_SOURCES = 4
+POLICY_TEXT = 1000
 
 
-def fund_rules(question: str = "") -> dict:
-    """Search the fund-rules PageIndex tree; return the best matching sections with page numbers."""
-    q = " ".join(str(question or "").casefold().split())
-    if not q:
-        raise Refusal("Ask a fund-rules question, for example whether gift cards are allowed.")
-    sections = _fund_sections()
-    if not sections:
-        return {"found": "nothing", "note": "Fund rules index is not available."}
-    words = [w for w in re.findall(r"[a-z0-9]+", q) if len(w) > 2]
-    scored = []
-    for section in sections:
-        hay = f"{section['title']}\n{section['text']}".casefold()
-        score = sum(3 if w in section["title"].casefold() else 1 for w in words if w in hay)
-        # Strong hits for the demo questions.
-        if "gift" in q and "gift card" in hay:
-            score += 10
-        if "barber" in q and "barber" in hay:
-            score += 10
-        if "cash" in q and "cash back" in hay:
-            score += 8
-        if score:
-            scored.append((score, section))
-    if not scored:
-        return {"found": "nothing", "note": "No fund-rule section matched that question."}
-    scored.sort(key=lambda item: (-item[0], item[1]["page"]))
-    top = [{"page": s["page"], "title": s["title"], "text": s["text"][:800]} for _, s in scored[:3]]
-    return {"sections": top, "note": "Quote the rule and its page. Do not invent dollar totals from the rules."}
+def policies(caller, question: str = "") -> dict:
+    """The company policy sections SAFE finds for the question (app/safe), each with its citation and its own
+    words."""
+    from ..safe import service as safe
+
+    if not " ".join(str(question or "").split()):
+        raise Refusal("Ask a policy question, for example whether gifts may be bought from a resident's funds.")
+    try:
+        found = safe.search(caller, question)
+    except safe.Refused as refused:
+        raise Refusal(refused.detail) from None
+    if not found["sources"]:
+        return {"found": "nothing", "note": "No policy in SAFE covers that. Say the policies do not say."}
+    # The sections' own words (their rules are sentences in them); short enough that the look-up's whole answer
+    # reaches the model (turn.py passes at most 6,000 characters).
+    return {"sections": [{"cite": safe.cite(s), "title": s["title"], "text": s["text"][:POLICY_TEXT]}
+                         for s in found["sources"][:MAX_POLICY_SOURCES]],
+            "note": "Quote the rule and give its cite exactly as written. Never add up or invent dollar figures from "
+                    "the policies."}
 
 
 def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | None = None) -> dict:
@@ -534,11 +511,11 @@ def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | No
     cypher = """
     MATCH (p:Person)-[:HAS_BILL]->(b:Bill)-[:AT]->(s:Shop)
     WHERE ($people IS NULL OR p.id IN $people) AND p.id = $person_id
-    RETURN s.name AS shop, count(b) AS bill_count
-    ORDER BY bill_count DESC, shop
+    WITH s.name AS shop, count(b) AS bill_count
+    RETURN shop, bill_count ORDER BY bill_count DESC, shop
     """
     try:
-        rows = graph.query(cypher, people=people, person_id=person_id)
+        rows = graph.query(cypher, ("shop", "bill_count"), people=people, person_id=person_id)
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
@@ -552,32 +529,31 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
     people, person_id = ledger.people, ledger._person(person_id)
     if not graph.on():
         return {"found": "nothing", "note": "The graph is not available right now."}
+    # Open exceptions on the resident's receipts, then on their transactions (one query each: AGE has no
+    # alternative relationship types); counted once below when both reach the same exception.
     cypher = """
-    MATCH (p:Person)
-    WHERE ($people IS NULL OR p.id IN $people) AND ($person_id IS NULL OR p.id = $person_id)
-    OPTIONAL MATCH (p)-[:HAS_BILL]->(b:Bill)<-[:ON]-(f:Flag)
-    OPTIONAL MATCH (p)-[:PAID]->(l:CardLine)<-[:ON]-(g:Flag)
-    WITH p, collect(DISTINCT f) + collect(DISTINCT g) AS flags
-    UNWIND flags AS flag
-    WITH p, flag WHERE flag IS NOT NULL AND flag.status = 'open'
+    MATCH (p:Person)-[:RELATION]->(x:LABEL)<-[:ON]-(flag:Flag)
+    WHERE ($people IS NULL OR p.id IN $people) AND ($person_id IS NULL OR p.id = $person_id) AND flag.status = 'open'
     RETURN p.name AS person, flag.id AS id, flag.kind AS kind, flag.detail AS detail
-    ORDER BY person, kind
-    LIMIT 40
     """
     try:
-        rows = graph.query(cypher, people=people, person_id=person_id)
+        rows = [row for relation, label in (("HAS_BILL", "Bill"), ("PAID", "CardLine"))  # vocabulary-ok: graph labels
+                for row in graph.query(cypher.replace("RELATION", relation).replace("LABEL", label),
+                                       ("person", "id", "kind", "detail"), people=people, person_id=person_id)]
+        rows = sorted(rows, key=lambda r: (r["person"] or "", r["kind"] or ""))
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
         return {"count": 0, "flags": [], "note": "No open exceptions on the graph for this resident."}  # an answer, not "nothing"
     # An exception on both a receipt and its transaction (an amount mismatch) is reached twice: counted once.
-    once = list({r.get("id") or (r["person"], r["kind"], r["detail"]): r for r in rows}.values())
+    once = list({r.get("id") or (r["person"], r["kind"], r["detail"]): r for r in rows}.values())[:40]
     return {"count": len(once), "flags": [{"person": r["person"], "kind": KINDS.get(r["kind"], r["kind"]),
                                           "detail": r["detail"]} for r in once],
             "note": "Exception details from the graph; amounts still come from ledger look-ups if needed."}
 
 
-def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None) -> list[Tool]:
+def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None,
+          caller=None) -> list[Tool]:
     ledger = Ledger(people, picked)
     out = [
         Tool("spend_total", "Total expenses, with the receipts behind them. Filter by resident, expense category, merchant and dates. "
@@ -614,24 +590,25 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
              _schema({"month": {"type": "string", "description": "YYYY-MM"}}, required=["person_id", "month"],
                      only=("person_id",)),
              _safe(lambda **arguments: ledger.month_summary(**arguments, reconciliation=reconciliation))),
-        Tool("fund_rules",
-             "Look up the Community Living Support Fund rules (gift cards, barber, receipts, limits). "
-             "Returns matching sections with page numbers to cite.",
-             {"type": "object",
-              "properties": {"question": {"type": "string",
-                                          "description": "The fund-rule question in plain words."}},
-              "required": ["question"], "additionalProperties": False},
-             _safe(fund_rules)),
+*([Tool("policies",
+                "Look up the facility's policies in SAFE (resident funds, deposits, what may be charged to a "
+                "resident's funds, gifts, grooming, records, payee duties). Returns the matching sections with the "
+                "cite to give.",
+                {"type": "object",
+                 "properties": {"question": {"type": "string",
+                                             "description": "The policy question in plain words."}},
+                 "required": ["question"], "additionalProperties": False},
+                _safe(lambda question="": policies(caller, question)))] if caller is not None else []),
         Tool("search_items",
              "Find receipt items by meaning, when the question describes a thing in other words than a merchant or "
              "an expense category ('something for her feet', 'things for the bathroom'). Returns each item with "
              "its amount, its receipt, the transaction that paid it and its open exceptions.",
              _schema({"query": {"type": "string", "description": "What to look for, in a few plain words."}},
                      required=["query"], only=("person_id", "date_from", "date_to")), _safe(ledger.search_items)),
-        Tool("graph_shops", "Which merchants a resident uses, from the Neo4j graph (no dollar totals).",
+        Tool("graph_shops", "Which merchants a resident uses, from the graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_shops(people, person_id, picked))),
-        Tool("graph_flags", "How open exceptions connect to receipts and transactions in the Neo4j graph. No amounts: "
+        Tool("graph_flags", "How open exceptions connect to receipts and transactions in the graph. No amounts: "
                             "for which exceptions are open and their amounts, use open_flags.",
              _schema(only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_flags(people, person_id, picked))),

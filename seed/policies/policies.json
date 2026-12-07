@@ -1,0 +1,21 @@
+{
+  "note": "Company policies SAFE starts with: real, public US government texts (public domain), the rules National Datacare's resident fund service is built for. Text copied as published; headings follow the source's own numbering and section titles.",
+  "documents": [
+    {
+      "file": "42-cfr-483-10-resident-funds.md",
+      "title": "42 CFR 483.10(f)(10)-(11): Resident funds and charges",
+      "short": "42 CFR 483.10",
+      "source": "https://www.ecfr.gov/current/title-42/chapter-IV/subchapter-G/part-483/subpart-B/section-483.10",
+      "publisher": "Code of Federal Regulations (eCFR), current as of 2026-12-07",
+      "retrieved": "2026-12-07"
+    },
+    {
+      "file": "ssa-organizational-payee-guide.md",
+      "title": "SSA Guide for Organizational Representative Payees (use of benefits, accounts, accounting)",
+      "short": "SSA payee guide",
+      "source": "https://www.ssa.gov/payee/NewGuide/toc.htm",
+      "publisher": "Social Security Administration",
+      "retrieved": "2026-12-07"
+    }
+  ]
+}

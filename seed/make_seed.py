@@ -9,13 +9,11 @@ Writes:
     seed/photos/*.jpg              the demo bill and 30 labelled bills, drawn as photos
     seed/drafts/<sha256>.json      the reader's answer for each photo (read here, no model), so the demo is quick
     seed/labelled.json             what a person reads on each labelled photo (E1, E2)
-    seed/fund_rules.pdf            a made-up fund rule document, text PDF, for PageIndex
 """
 from __future__ import annotations
 
 import csv
 import hashlib
-import io
 import json
 import random
 import shutil
@@ -114,64 +112,6 @@ def write_photo(bill: dict, name: str) -> str:
     return key
 
 
-def pdf(pages: list[list[str]]) -> bytes:
-    """A plain text PDF (Helvetica), so tools that read text PDFs can read it."""
-    def escape(text):
-        return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-    objects = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    kids = []
-    for lines in pages:
-        body = ["BT", "/F1 11 Tf", "15 TL", "72 740 Td"]
-        for line in lines:
-            if line.startswith("# "):
-                body += ["/F1 15 Tf", f"({escape(line[2:])}) Tj T*", "/F1 11 Tf"]
-            else:
-                body.append(f"({escape(line)}) Tj T*")
-        body.append("ET")
-        stream = "\n".join(body).encode("latin-1")
-        objects.append(f"<< /Length {len(stream)} >>\nstream\n{stream.decode('latin-1')}\nendstream")
-        content = len(objects)
-        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >>"
-                       f" /Contents {content} 0 R >>")
-        kids.append(len(objects))
-    objects[1] = f"<< /Type /Pages /Kids [{' '.join(f'{k} 0 R' for k in kids)}] /Count {len(kids)} >>"
-    out = io.BytesIO()
-    out.write(b"%PDF-1.4\n")
-    offsets = []
-    for number, body in enumerate(objects, 1):
-        offsets.append(out.tell())
-        out.write(f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1"))
-    xref = out.tell()
-    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("latin-1"))
-    for offset in offsets:
-        out.write(f"{offset:010d} 00000 n \n".encode("latin-1"))
-    out.write(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("latin-1"))
-    return out.getvalue()
-
-
-FUND_RULES = [
-    ["# Community Living Support Fund (made-up, for the PoC)", "Spending rules for people supported by the fund",
-     "", "# 1. Purpose", "The fund pays for daily living costs of the person it supports.",
-     "A caretaker spends the money and uploads a bill for every purchase.", "",
-     "# 2. Allowed spending", "2.1 Groceries and household supplies: allowed, no monthly limit.",
-     "2.2 Pharmacy items, over the counter or prescribed: allowed.",
-     "2.3 Medical and dental copays, lab work and clinic visits: allowed.",
-     "2.4 Personal care, including barber or hair salon visits: allowed up to $60 per month.",
-     "2.5 Clothing and shoes: allowed up to $100 per month.",
-     "2.6 Transport, fuel or fares, for medical visits and shopping: allowed.",
-     "2.7 Utilities in the person's name: allowed.", "",
-     "# 3. Not allowed", "3.1 Alcohol, tobacco and vaping products.", "3.2 Lottery tickets and gambling.",
-     "3.3 Gift cards and cash back.", "3.4 Spending for anyone other than the person supported."],
-    ["# 4. Receipts", "4.1 A bill is needed for every purchase of $25 or more.",
-     "4.2 A purchase under $25 without a bill must be explained in a note.",
-     "4.3 Bills must be uploaded within 30 days of the purchase.", "",
-     "# 5. Monthly check", "5.1 Each month the card statement is matched to the bills.",
-     "5.2 A card payment with no bill is followed up with the caretaker.",
-     "5.3 Spending above a limit in section 2 needs a written reason.", "",
-     "# 6. Questions", "Questions about these rules go to the fund office."],
-]
-
-
 def main() -> None:
     rng = random.Random(20261204)
     for folder in ("photos", "drafts", "statements"):
@@ -265,7 +205,6 @@ def main() -> None:
     (HERE / "labelled.json").write_text(json.dumps(labelled, indent=1), encoding="utf-8")
     (HERE / "seed.json").write_text(json.dumps({"caretakers": CARETAKERS, "people": PEOPLE, "bills": bills},
                                                indent=1), encoding="utf-8")
-    (HERE / "fund_rules.pdf").write_bytes(pdf(FUND_RULES))
     print(f"{len(PEOPLE)} people, {len(bills)} bills, {len(labelled)} labelled photos, demo total "
           f"{money(demo['total_cents'])}")
 

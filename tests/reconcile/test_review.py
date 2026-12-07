@@ -54,22 +54,20 @@ def test_a_refund_is_not_money_paid_by_card(client):
     assert data["card_cents"] - data["matched_cents"] >= 0
 
 
-def test_the_fund_rules_are_read_once_not_on_every_workspace_call(client, monkeypatch):
-    from app.reconcile import routes
+def test_the_evidence_is_company_policy_from_safe_found_without_a_model_call(policies, client, monkeypatch):
+    from app.safe import service as safe
 
-    url = "/reconcile/workspace?person_id=p_a&month=2026-11"
-    first = client.get(url).json()["rules"]
-    reads = []
-    real = routes.Path.read_bytes
-    monkeypatch.setattr(routes.Path, "read_bytes", lambda self: reads.append(self.name) or real(self))
-    for _ in range(3):
-        assert client.get(url).json()["rules"] == first
-    assert "fund_rules.pdf" not in reads
+    monkeypatch.setattr(safe, "_by_meaning", lambda *_: (_ for _ in ()).throw(AssertionError("no model call")))
+    rules = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()["rules"]
+    assert rules, "the workspace shows the policy sections on keeping residents' money"
+    assert all(r["cite"].startswith(("42 CFR 483.10", "SSA payee guide")) for r in rules)
+    assert any("record" in r["text"].casefold() or "accounting" in r["text"].casefold() for r in rules)
 
 
 def test_the_tables_read_on_every_page_have_indexes(client):
     with db.session() as conn:
-        found = {row["name"] for row in conn.execute("select name from sqlite_master where type = 'index'")}
+        found = {row["indexname"] for row in conn.execute(
+            "select indexname from pg_indexes where schemaname = current_schema()")}
     assert {"flags_card_line", "flags_bill", "matches_bill", "card_lines_person_date", "chats_conversation",
             "conversations_caller_person"} <= found
 

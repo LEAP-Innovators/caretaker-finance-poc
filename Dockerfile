@@ -1,10 +1,10 @@
 # The app as one container: the page, the API and the Temporal worker in one process, on port 8080.
-# Fits a locked-down host: runs as a non-root user (1654) with a read-only disk; it writes only under /tmp (the
-# database, uploaded photos and new reads, filled from seed/ on first start). Keys come from the host's secret store as
-# environment variables, never from a file in the image (.dockerignore keeps .env out).
+# Fits a locked-down host: runs as a non-root user (1654) with a read-only disk; it writes only under /tmp (uploaded
+# photos and new reads). The data lives in PostgreSQL (DATABASE_URL, with Apache AGE for the graph). Keys come from the
+# host's secret store as environment variables, never from a file in the image (.dockerignore keeps .env out).
 #
 #   docker build -t caretaker-poc .                  # runs the tests and offline evals first (the test stage)
-#   docker run -p 8080:8080 --read-only --tmpfs /tmp caretaker-poc
+#   docker run -p 8080:8080 --read-only --tmpfs /tmp -e DATABASE_URL=... caretaker-poc
 #
 # Settings for a hosted run are in docs/HOSTING.md.
 
@@ -17,19 +17,34 @@ COPY app app
 COPY seed seed
 COPY scripts scripts
 
-# Tests and offline evals (no model, no keys, no servers: the live tests skip themselves; bills are read on the CPU).
+# Tests and offline evals (no model, no keys: the live tests skip themselves; bills are read on the CPU), on a
+# PostgreSQL with Apache AGE that runs inside this stage only (the PostgreSQL project's own packages), set up the way
+# the hosted database is: AGE preloaded. Only local connections, which need no password.
 FROM base AS test
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+ && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update && apt-get install -y --no-install-recommends postgresql-17 postgresql-17-age \
+ && rm -rf /var/lib/apt/lists/* \
+ && echo "shared_preload_libraries = 'age'" > /etc/postgresql/17/main/conf.d/age.conf \
+ && echo "local all all trust" > /etc/postgresql/17/main/pg_hba.conf
 COPY tests tests
 COPY evals evals
 COPY pytest.ini .gitignore Dockerfile .dockerignore ./
-RUN python -m pytest -q -p no:cacheprovider && python -m evals.run && touch /tmp/checked
+ENV TEST_DATABASE_URL=postgresql://postgres@/postgres?host=/var/run/postgresql
+RUN pg_ctlcluster 17 main start \
+ && python -m pytest -q -p no:cacheprovider \
+ && python -m evals.run \
+ && pg_ctlcluster 17 main stop \
+ && touch /tmp/checked
 
 FROM base AS app
 # The image is only built when the test stage passed.
 COPY --from=test /tmp/checked /app/.checked
 ENV HOME=/tmp \
     ENV_FILE=/tmp/caretaker/no.env \
-    DB_PATH=/tmp/caretaker/poc.db \
+    GRAPH_NAME=caretaker_graph \
     PHOTO_DIR=/tmp/caretaker/photos \
     READ_CACHE=/tmp/caretaker/drafts \
     TEMPORAL_QUEUE_PREFIX=hosted-

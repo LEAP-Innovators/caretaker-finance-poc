@@ -94,8 +94,8 @@ def summary(caller_id: str) -> dict:
     """How much feedback this person has given: the loop's first two steps, as numbers they can see."""
     with db.session() as conn:
         row = conn.execute("""select count(*) as given,
-                coalesce(sum(rating = 'up'), 0) as helpful, coalesce(sum(rating = 'down'), 0) as not_helpful,
-                coalesce(sum(reasons != '[]'), 0) as with_reason, coalesce(sum(note != ''), 0) as with_note
+                count(*) filter (where rating = 'up') as helpful, count(*) filter (where rating = 'down') as not_helpful,
+                count(*) filter (where reasons != '[]') as with_reason, count(*) filter (where note != '') as with_note
             from feedback where caller_id = ?""", (caller_id,)).fetchone()
     return dict(row)
 

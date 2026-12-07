@@ -1,0 +1,18 @@
+{
+  "id": "safe",
+  "name": "SAFE",
+  "summary": "The company's policy documents in one place: uploaded, read into a knowledge graph, and asked with cited answers. An internal admin tool: who manages SAFE adds and removes policies; every answer uses them.",
+  "owner": "Pushkar",
+  "permissions": [
+    {
+      "key": "safe:read",
+      "name": "Read policies",
+      "description": "Ask the company's policies (the chat does, for staff)."
+    },
+    {
+      "key": "safe:manage",
+      "name": "Manage policies",
+      "description": "Upload and remove the company's policies, which apply to everyone."
+    }
+  ]
+}

@@ -2,11 +2,11 @@
 #   Temporal    workflows for every part            server localhost:7233, UI http://localhost:8233
 #   LiteLLM     the one gateway for model calls     http://localhost:4000
 #   Langfuse    a trace of every model call         http://localhost:3100
-#   Neo4j       the graph of people, bills, shops   http://localhost:7474 (bolt localhost:7687)
+#   app-db      the app's PostgreSQL with Apache AGE (tables and the graph)   localhost:5433
 #
 # First time:  .venv\Scripts\python -m scripts.local_env     (writes the local passwords into .env)
 # Then:        docker compose up -d
-# Secrets come only from .env, which git ignores. Ports other than the four above stay inside Docker.
+# Secrets come only from .env, which git ignores. Ports other than the five above stay inside Docker.
 name: caretaker-poc
 
 x-langfuse-env: &langfuse-env
@@ -73,15 +73,22 @@ services:
       LANGFUSE_HOST: http://langfuse-web:3000
       LITELLM_TELEMETRY: "False"
 
-  neo4j:
-    image: neo4j:5-community
+  app-db:  # the app's own database: its tables and its graph (Apache AGE). Langfuse keeps its own postgres below.
+    image: apache/age:release_PG17_1.6.0
     restart: unless-stopped
-    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
-    volumes: [neo4j_data:/data]
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [app_db_data:/var/lib/postgresql/data]
     environment:
-      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?run scripts.local_env}
-      NEO4J_server_memory_heap_max__size: 512m
-      NEO4J_dbms_usage__report_enabled: "false"
+      POSTGRES_USER: caretaker
+      POSTGRES_DB: caretaker
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?run scripts.local_env}
+      TZ: UTC
+      PGTZ: UTC
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caretaker -d caretaker"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
 
   langfuse-web:
     image: docker.langfuse.com/langfuse/langfuse:4
@@ -168,7 +175,7 @@ services:
 
 volumes:
   temporal_data:
-  neo4j_data:
+  app_db_data:
   postgres_data:
   clickhouse_data:
   clickhouse_logs:

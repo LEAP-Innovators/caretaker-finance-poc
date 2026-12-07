@@ -2,11 +2,13 @@
 
     .venv/Scripts/python -m uvicorn app.main:app --port 8080     then open http://127.0.0.1:8080
 
-On first start the database is created and filled with the seed data (seed/seed.json), so the demo starts the same way
-every time. Delete data/poc.db to start again. Keys and settings come from .env (copy .env.example).
-With TEMPORAL_ADDRESS set, the Temporal worker for every part starts with the app (app/worker.py), and with NEO4J_URI
-set the whole graph is written again (app/graph.py) as a workflow that the app does not wait for.
-Agents use the same parts as MCP tools at /mcp/ (app/mcp_server.py).
+The database is PostgreSQL (DATABASE_URL, app/db.py). On first start its tables are made and filled with the seed
+data (seed/seed.json), so the demo starts the same way every time. Keys and settings come from .env (copy .env.example).
+With TEMPORAL_ADDRESS set, the Temporal worker for every part starts with the app (app/worker.py), and with GRAPH_NAME
+set the whole graph is written again (app/graph.py, Apache AGE in the same database) as a workflow that the app does
+not wait for.
+Agents use the same parts as MCP tools at /mcp/ (app/mcp_server.py). SAFE, the policies with cited answers, has
+its own at /safe/mcp/ (app/safe); the company policies it starts with are read in when the app starts.
 """
 from __future__ import annotations
 
@@ -26,6 +28,8 @@ from .reports import router as reports_router
 from .flows import service as flows
 from .receipts.routes import router as receipts_router
 from .reconcile.routes import router as reconcile_router
+from .safe import flow as safe_flow, mcp as safe_mcp, service as safe, storage as safe_storage
+from .safe.routes import router as safe_router
 from .summarizer.routes import router as summarizer_router
 
 WEB = Path(__file__).with_name("web")
@@ -42,7 +46,8 @@ async def lifespan(_app):
     steps = asyncio.create_task(worker.serve(stop)) if worker.in_app() else None
     await flows.sync_graph_at_start()
     flows.catch_up_soon()  # follow-up work a stop or an outage left undone
-    async with mcp_server.mount.running():
+    await safe_flow.read_later(safe.load_seed())
+    async with mcp_server.mount.running(), safe_mcp.mount.running():
         yield
     flows.stop_catching_up()
     stop.set()
@@ -50,6 +55,7 @@ async def lifespan(_app):
         await asyncio.wait_for(steps, 20)
     temporal.forget()
     graph.forget()
+    db.close()
 
 
 app = FastAPI(title="NDC Assist", lifespan=lifespan)
@@ -63,6 +69,7 @@ app.include_router(reports_router)
 app.include_router(feedback_router)
 app.include_router(balances_router)
 app.include_router(vocabulary.router)
+app.include_router(safe_router)
 
 
 @app.get("/people")
@@ -75,8 +82,9 @@ def people():
 @app.get("/health")
 def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
-            "model": llm.route(), "graph": "neo4j" if graph.on() else "off",
-            "search": "on" if llm.embeds() else "off", "tracing": "langfuse" if tracing.on() else "off"}
+            "model": llm.route(), "graph": "age" if graph.on() else "off",
+            "search": "on" if llm.embeds() else "off", "tracing": "langfuse" if tracing.on() else "off",
+            "policies": safe_storage.where()}
 
 
 @app.get("/health/live")
@@ -111,3 +119,4 @@ def index():
 
 app.mount("/web", StaticFiles(directory=WEB), name="web")
 app.mount("/mcp", mcp_server.mount, name="mcp")
+app.mount("/safe/mcp", safe_mcp.mount, name="safe-mcp")

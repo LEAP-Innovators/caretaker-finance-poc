@@ -30,10 +30,9 @@ Already joined up with the other parts:
                                        MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
 from datetime import datetime
-from functools import lru_cache
 import hashlib
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import PureWindowsPath
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -93,7 +92,7 @@ class Choice(BaseModel):
 @router.post("/reconcile/flags/{flag_id}/choose")
 def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE)):
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         line = conn.execute("""select l.*, f.status, f.kind from flags f
             join card_lines l on l.id=f.card_line_id where f.id=?""", (flag_id,)).fetchone()
         if not line:
@@ -116,7 +115,7 @@ def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE))
 @router.post("/reconcile/flags/{flag_id}/resolve")
 def resolve(flag_id: str, caller: access.Caller = Depends(WRITE)):
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         flag = conn.execute("""select f.*, coalesce(l.person_id,b.person_id) as person_id,
             l.amount_cents,l.line_date,l.description from flags f
             left join card_lines l on l.id=f.card_line_id left join bills b on b.id=f.bill_id
@@ -163,35 +162,28 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
         try:
             links = graph.query("""MATCH (p:Person {id:$person})-[:PAID]->(l:CardLine)-[:MATCHES]->(b:Bill)
                 WHERE ($people IS NULL OR p.id IN $people) AND l.date STARTS WITH $month
-                RETURN l.date AS date, b.shop AS shop, b.id AS bill_id, b.date AS bill_date,
-                       l.amount_cents AS amount_cents ORDER BY date, bill_id""",
+                WITH l.date AS date, b.shop AS shop, b.id AS bill_id, b.date AS bill_date,
+                     l.amount_cents AS amount_cents
+                RETURN date, shop, bill_id, bill_date, amount_cents ORDER BY date, bill_id""",
+                ("date", "shop", "bill_id", "bill_date", "amount_cents"),
                 people=caller.people, person=person_id, month=month)
             graph_state = "available"
         except graph.GraphOff:
             graph_state = "unavailable"
     return {**counts, **money, "flags": flags, "links": links, "graph": graph_state,
-            "workflow": "Temporal" if temporal.on() else "Local", "rules": fund_rule_pages()}
+            "workflow": "Temporal" if temporal.on() else "Local", "rules": policy_sections(caller)}
 
 
-FUND_RULES = Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf"
+EVIDENCE_QUESTION = "records receipts statements accounting separate resident funds"
 
 
-def fund_rule_pages() -> list:
-    """The fund rules' pages from their index, when the index was made from this PDF. Read once, and again only when
-    either file changes (the page asks for the workspace several times a minute)."""
-    index = FUND_RULES.with_suffix(".index.json")
-    return _fund_rule_pages(FUND_RULES.stat().st_mtime_ns, index.stat().st_mtime_ns)
+def policy_sections(caller: access.Caller) -> list[dict]:
+    """The company policy sections on keeping and accounting for residents' money (SAFE, app/safe), found by their
+    words (no model call: the page asks for the workspace several times a minute)."""
+    from ..safe import service as safe
 
-
-@lru_cache(maxsize=1)
-def _fund_rule_pages(_pdf_changed: int, _index_changed: int) -> list:
-    index = json.loads(FUND_RULES.with_suffix(".index.json").read_text(encoding="utf-8"))
-    return index["pages"] if index["sha256"] == hashlib.sha256(FUND_RULES.read_bytes()).hexdigest() else []
-
-
-@router.get("/reconcile/fund-rules.pdf")
-def fund_rules(caller: access.Caller = Depends(READ)):
-    from pathlib import Path
-    from fastapi.responses import FileResponse
-    return FileResponse(Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf",
-                        media_type="application/pdf")
+    if not caller.may("safe:read"):
+        return []
+    found = safe.search(caller, EVIDENCE_QUESTION, meaning=False)
+    return [{"cite": safe.cite(s), "title": s["title"], "text": s["text"], "document_id": s["document_id"]}
+            for s in found["sources"]]
