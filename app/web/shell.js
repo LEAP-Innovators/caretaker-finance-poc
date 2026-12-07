@@ -138,6 +138,7 @@
     }
   }
   viewer.addEventListener("close", () => {
+    if (viewer.open) return;  // a late close event after another receipt was opened: that one keeps loading
     asked++;
     const img = document.getElementById("receipt-view-img");
     if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
