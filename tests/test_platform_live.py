@@ -73,7 +73,7 @@ def live_env(tmp_path, monkeypatch):
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "default")  # test runs stay out of the demo namespace
     prefix = f"test-{uuid.uuid4().hex[:8]}-"
     monkeypatch.setenv("TEMPORAL_QUEUE_PREFIX", prefix)
-    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "LITELLM_URL", "WORKER_IN_APP", *MODEL_DIRECT,
+    for name in ("MODEL", "LITELLM_URL", "WORKER_IN_APP", *MODEL_DIRECT,
                  "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA", "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY",
                  "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS"):
         monkeypatch.delenv(name, raising=False)

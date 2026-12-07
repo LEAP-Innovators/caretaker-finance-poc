@@ -1,151 +1,118 @@
 {
- "content": "WALGREENS\nMillbrook\n11/16/2026  10:42\n\nLaundry Detergent   11.99\nTrash Bags 30ct   8.99\nRx Refill   15.00\nAllergy Relief 24hr  2 x 15.99   31.98\n\nSUBTOTAL   67.96\nTAX   4.08\nTOTAL   72.04\nVISA ending in 4417",
- "pages": [
+ "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+ "width": 900,
+ "height": 652,
+ "lines": [
   {
-   "pageNumber": 1,
-   "width": 900,
-   "height": 652,
-   "lines": []
+   "text": "WALGREENS",
+   "box": [
+    57,
+    45,
+    243,
+    75
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "Millbrook",
+   "box": [
+    56,
+    88,
+    192,
+    120
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "11/16/202610:42",
+   "box": [
+    60,
+    134,
+    304,
+    163
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "Laundry Detergent 11.99",
+   "box": [
+    57,
+    220,
+    412,
+    254
+   ],
+   "confidence": 0.985
+  },
+  {
+   "text": "Trash Bags 30ct 8.99",
+   "box": [
+    58,
+    265,
+    353,
+    298
+   ],
+   "confidence": 0.975
+  },
+  {
+   "text": "Rx Refill 15.00",
+   "box": [
+    57,
+    308,
+    262,
+    340
+   ],
+   "confidence": 0.984
+  },
+  {
+   "text": "Allergy Relief 24hr 2 x 15.9931.98",
+   "box": [
+    55,
+    351,
+    531,
+    388
+   ],
+   "confidence": 0.974
+  },
+  {
+   "text": "SUBTOTAL 67.96",
+   "box": [
+    58,
+    442,
+    308,
+    471
+   ],
+   "confidence": 0.988
+  },
+  {
+   "text": "TAX 4.08",
+   "box": [
+    56,
+    485,
+    195,
+    516
+   ],
+   "confidence": 0.986
+  },
+  {
+   "text": "TOTAL 72.04",
+   "box": [
+    58,
+    530,
+    251,
+    559
+   ],
+   "confidence": 0.998
+  },
+  {
+   "text": "VISA ending in 4417",
+   "box": [
+    55,
+    572,
+    335,
+    608
+   ],
+   "confidence": 0.987
   }
  ],
- "documents": [
-  {
-   "docType": "receipt.retailMeal",
-   "fields": {
-    "MerchantName": {
-     "type": "string",
-     "valueString": "Walgreens",
-     "confidence": 0.97
-    },
-    "TransactionDate": {
-     "type": "date",
-     "valueDate": "2026-11-16",
-     "confidence": 0.96
-    },
-    "Total": {
-     "type": "currency",
-     "valueCurrency": {
-      "amount": 72.04,
-      "currencyCode": "USD"
-     },
-     "confidence": 0.97
-    },
-    "TotalTax": {
-     "type": "currency",
-     "valueCurrency": {
-      "amount": 4.08,
-      "currencyCode": "USD"
-     },
-     "confidence": 0.97
-    },
-    "Payments": {
-     "type": "array",
-     "valueArray": [
-      {
-       "type": "object",
-       "valueObject": {
-        "Method": {
-         "type": "string",
-         "valueString": "Visa"
-        }
-       }
-      }
-     ]
-    },
-    "Items": {
-     "type": "array",
-     "valueArray": [
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Laundry Detergent",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 11.99
-         },
-         "confidence": 0.95
-        }
-       }
-      },
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Trash Bags 30ct",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 8.99
-         },
-         "confidence": 0.95
-        }
-       }
-      },
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Rx Refill",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 15.0
-         },
-         "confidence": 0.95
-        }
-       }
-      },
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Allergy Relief 24hr",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 2,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 31.98
-         },
-         "confidence": 0.95
-        }
-       }
-      }
-     ]
-    }
-   }
-  }
- ]
+ "picked": null
 }

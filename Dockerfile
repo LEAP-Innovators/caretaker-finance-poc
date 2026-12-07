@@ -17,7 +17,7 @@ COPY app app
 COPY seed seed
 COPY scripts scripts
 
-# Tests and offline evals (no model, no Azure, no servers: the live tests skip themselves).
+# Tests and offline evals (no model, no keys, no servers: the live tests skip themselves; bills are read on the CPU).
 FROM base AS test
 COPY tests tests
 COPY evals evals

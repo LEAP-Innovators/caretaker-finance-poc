@@ -36,7 +36,7 @@ def served(tmp_path, monkeypatch):
     monkeypatch.setenv("DRAFT_CACHE", str(cache))
     monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
-    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
+    for name in ("MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
                  *MODEL_DIRECT, "TEMPORAL_ADDRESS", "NEO4J_URI"):
         monkeypatch.delenv(name, raising=False)
     with running_app() as url:

@@ -1,9 +1,10 @@
 """Receipt scanning on Temporal: the pattern every part follows (see app/temporal.py).
 
     ScanBill(upload_key, person_id, draft_id)
-      1. receipts.read_photo   the reader's answer for the photo (Azure, or the saved answer). A reader that is down is
-                               retried; a bad photo is not. The answer is saved by photo hash before the step ends, so
-                               a retry never sends the photo to Azure twice.
+      1. receipts.read_photo   the reader's answer for the photo (read on this machine, or the saved answer): its
+                               printed lines, and the model's picks of the fields when a model is set. A reader that
+                               fails is retried; a bad photo is not. The answer is saved by photo hash before the step
+                               ends, so a retry never reads the photo or asks the model twice.
       2. receipts.make_draft   categories (rules, then the model through LiteLLM), possible copies, the draft row.
                                Safe to run twice: the draft id is fixed by the request.
 
@@ -38,7 +39,7 @@ class ScanBill:
     @workflow.run
     async def run(self, request: ScanRequest) -> dict:
         await workflow.execute_activity(
-            "receipts.read_photo", request.upload_key, summary="Read the photo with Azure Document Intelligence",
+            "receipts.read_photo", request.upload_key, summary="Read the photo's printed lines on this machine and pick the receipt's fields",
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), maximum_attempts=3))
         return await workflow.execute_activity(
