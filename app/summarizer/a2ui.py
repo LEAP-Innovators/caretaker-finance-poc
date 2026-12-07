@@ -173,7 +173,8 @@ def _summary(summary: dict, components: list[dict]) -> list[str]:
             {"id": "flag_act_label", "component": "Text", "text": {"@path": "label"}},
             {"id": "flag_act", "component": "Button", "child": "flag_act_label", "action": {"event": {
                 "name": "flag_action", "context": {key: {"@path": key} for key in (
-                    "do", "flag_id", "bill_id", "person_id", "line_date", "amount_cents", "description", "month")}}}},
+                    "do", "flag_id", "bill_id", "person_id", "line_date", "amount_cents", "description", "month",
+                    "bill_date")}}}},
         ]
     if summary.get("links"):
         components += [

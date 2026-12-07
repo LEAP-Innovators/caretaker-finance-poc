@@ -335,13 +335,17 @@
     if (ticket !== loading) return;
     $("bills").removeAttribute("aria-busy");
     const flagged = bills.filter((b) => b.open_flags.length).length;
-    $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${bills.length} ${bills.length === 1 ? "bill" : "bills"}`;
+    // A possible copy stays in the list (marked) but is never counted: not in the total, not in the number of bills.
+    const counted = bills.filter((b) => !b.duplicate_of).length;
+    const copies = bills.length - counted;
+    $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${counted} ${counted === 1 ? "bill" : "bills"}`
+      + (copies ? `, and ${copies} possible ${copies === 1 ? "copy" : "copies"} not counted` : "");
     // A bill saved as a copy stays in the list (marked) but is not counted twice in the total.
     countTo($("month-total"), bills.reduce((sum, b) => sum + (b.duplicate_of ? 0 : b.total_cents), 0), money);
     $("month-caption").textContent = `${personName()}, ${monthName(month)}`;
-    countTo($("month-count"), bills.length, String);
+    countTo($("month-count"), counted, String);
     countTo($("month-flags"), flagged, String);
-    $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. Upload a bill to start.`;
+    $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. To add a bill, scan it in NDC Assist.`;
     showBillsState(bills.length ? "rows" : "empty");
     $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "", id: `bill-${bill.id}` },
       cell("nowrap", "Date", day(bill.bill_date)),
