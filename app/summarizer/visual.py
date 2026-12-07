@@ -106,6 +106,44 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
             pages.setdefault("receipts", month)
         elif name == "list_bills" and seen.get("bills"):
             tile("Receipts", str(seen.get("bill_count", len(seen["bills"]))))
+            if bars is None:
+                top = max([b.get("total_cents") or 0 for b in seen["bills"]] + [1])
+                bars = {"title": "Receipts", "rows": [
+                    {"name": b["shop"], "value": _money(b["total_cents"]) if b.get("total_cents") is not None
+                     else "Not known yet", "note": " · ".join(p for p in (_day(b.get("bill_date")), ", ".join(
+                         i["item"] for i in b.get("items", [])[:3])) if p),
+                     "share": round((b.get("total_cents") or 0) / top, 3)} for b in seen["bills"][:MAX_BARS]]}
+            pages.setdefault("receipts", month)
+        elif name == "compare_spending" and "first" in seen:
+            both = [seen["first"], seen["second"]]
+            top = max([m.get("total_cents") or 0 for m in both] + [1])
+            bars = {"title": "By month", "rows": [
+                {"name": m["month_name"], "value": _money(m["total_cents"]) if "total_cents" in m else "Not known yet",
+                 "note": _count(m["receipt_count"], "receipt", "receipts"),
+                 "share": round((m.get("total_cents") or 0) / top, 3)} for m in both]}
+            for m in both:
+                tile(m["month_name"], _money(m["total_cents"]) if "total_cents" in m else "Not known yet")
+            if "change_cents" in seen:
+                tile("Change", ("+" if seen["direction"] == "up" else "-" if seen["direction"] == "down" else "")
+                     + _money(seen["change_cents"]))
+            title_month = None
+            pages["receipts"] = seen["second"]["month"]
+        elif name == "month_summary" and "expenses" in seen:
+            spent = seen["expenses"]
+            tile("Expenses", _money(spent["total_cents"]) if "total_cents" in spent else "Not known yet")
+            moved = seen.get("transactions")
+            if moved and moved.get("count"):
+                tile("Transactions", _money(moved["money_out_cents"]))
+                meter = {"label": "Transactions reconciled", "value": f"{moved['reconciled']} of {moved['count']}",
+                         "share": round(moved["reconciled"] / moved["count"], 3)}
+                tile("Exceptions", str(moved.get("open_exceptions", 0)))
+                pages["reconcile"] = month
+            if spent.get("biggest_categories") and bars is None:
+                rows = spent["biggest_categories"]
+                top = max(r["total_cents"] for r in rows) or 1
+                bars = {"title": "By category", "rows": [
+                    {"name": _group_name("category", r["category"]), "value": _money(r["total_cents"]), "note": "",
+                     "share": round(r["total_cents"] / top, 3)} for r in rows]}
             pages.setdefault("receipts", month)
         elif name == "reconciliation_status":
             lines, done = seen.get("lines", 0), seen.get("reconciled", 0)
@@ -130,6 +168,14 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
             if "total_cents" in seen:
                 tile("Their total", _money(seen["total_cents"]))
             pages.setdefault("receipts", month)
+        elif name == "account_balance" and seen.get("balances"):
+            rows = seen["balances"]
+            top = max(r["balance_cents"] for r in rows) or 1
+            bars = bars or {"title": "Funds balance, lowest first", "rows": [
+                {"name": r["person"], "value": _money(r["balance_cents"]), "note": f"as of {r['as_of_day']}",
+                 "share": round(max(r["balance_cents"], 0) / top, 3)} for r in rows[:MAX_BARS]]}
+            tile("Residents", str(len(rows)))
+            pages.setdefault("reconcile", None)
         elif name == "account_balance" and "balance_cents" in seen:
             tile("Balance", _money(seen["balance_cents"]))
             tile("Opening balance", _money(seen["opening_cents"]))

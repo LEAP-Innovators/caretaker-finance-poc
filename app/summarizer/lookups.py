@@ -19,6 +19,7 @@ the page, the look-ups read only that resident: no resident named means the pick
 """
 from __future__ import annotations
 
+import calendar
 import json
 import re
 from datetime import date
@@ -39,7 +40,9 @@ FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
-TAX_NOTE = "Category amounts add up the items in that category; tax is not in any category."
+TAX_NOTE = ("Category amounts add up the items in that category, before tax. In a breakdown by category, "
+            "'tax and other charges' is the rest of each receipt, so the groups add up to the receipt totals.")
+TAX_GROUP = "tax and other charges"  # receipt total minus its items: tax, fees, discounts
 # A category total is everything in the category. Asked for a kind of thing ("pain medicine"), it is the wrong
 # figure (the prescription refill is in pharmacy too): the model is told so where it reads the total.
 WHOLE_CATEGORY = ("This is the whole {category} category, every item in it. Give it only if the question asked "
@@ -67,6 +70,32 @@ def _day(value: Any, name: str) -> str | None:
         return date.fromisoformat(str(value)).isoformat()
     except ValueError:
         raise Refusal(f"{name} must be a date like 2026-11-30") from None
+
+
+def _dollars(value: Any, name: str) -> int | None:
+    """A dollar amount the model gave (50, "50", "$50.00") as cents."""
+    if value in (None, ""):
+        return None
+    try:
+        return round(float(str(value).replace("$", "").replace(",", "")) * 100)
+    except (ValueError, OverflowError):
+        raise Refusal(f"{name} must be a dollar amount like 50") from None
+
+
+def _month_days(month: Any, name: str) -> tuple[str, str]:
+    """The first and last day of a YYYY-MM month."""
+    if not isinstance(month, str) or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise Refusal(f"{name} must be a month like 2026-11")
+    return f"{month}-01", f"{month}-{calendar.monthrange(int(month[:4]), int(month[5:]))[1]:02}"
+
+
+def _month_said(month: str) -> str:
+    return date.fromisoformat(month + "-01").strftime("%B %Y")
+
+
+def _said(day: str) -> str:
+    """2026-11-21 as "November 21, 2026"."""
+    return f"{date.fromisoformat(day):%B} {int(day[8:])}, {day[:4]}"
 
 
 class Ledger:
@@ -109,7 +138,7 @@ class Ledger:
             rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents, b.created_at, b.rowid as save_sequence
                                     from bills b join people p on p.id = b.person_id where {' and '.join(where)}
                                     order by b.bill_date desc, b.created_at desc, b.rowid desc""", args).fetchall()
-            items = conn.execute(f"""select i.bill_id, i.category, i.total_cents from bill_items i
+            items = conn.execute(f"""select i.bill_id, i.description, i.category, i.total_cents from bill_items i
                                      join bills b on b.id = i.bill_id where {' and '.join(where)}""", args).fetchall()
         by_bill: dict[str, list[dict]] = {}
         for item in items:
@@ -169,6 +198,10 @@ class Ledger:
                 for item in bill["items"]:
                     if not category or item["category"] == category:
                         add(item["category"], item["total_cents"], bill["id"])
+                known = [i["total_cents"] for i in bill["items"]]
+                rest = bill["total_cents"] - sum(known) if None not in known and bill["total_cents"] is not None else 0
+                if not category and rest:  # tax and fees: the whole receipt is counted, as on every other screen
+                    add(TAX_GROUP, rest, bill["id"])
             else:
                 name = {"person": bill["person"], "shop": bill["shop"], "month": bill["bill_date"][:7]}[group_by]
                 add(name, bill["amount_cents"], bill["id"], bill["items_without_amount"])
@@ -185,22 +218,51 @@ class Ledger:
         out["total_cents"] = sum(g["total_cents"] for g in ordered)
         return {**out, "note": TAX_NOTE} if group_by == "category" or category else out
 
-    def list_bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None, limit=10, order_by='bill_date') -> dict:
+    def list_bills(self, person_id=None, category=None, shop=None, date_from=None, date_to=None, limit=10,
+                   order_by='bill_date', min_total=None, max_total=None, without_transaction=False) -> dict:
         try:
             limit = max(1, min(int(limit), LIST_LIMIT))
         except (TypeError, ValueError):
             raise Refusal("limit must be a number from 1 to 20") from None
+        least, most = _dollars(min_total, "min_total"), _dollars(max_total, "max_total")
         bills = self.bills(person_id, category, shop, date_from, date_to)
         if order_by == "saved_at":
             bills.sort(key=lambda b: (b["created_at"], b["save_sequence"]), reverse=True)
         elif order_by != "bill_date":
             raise Refusal("Choose bill_date or saved_at for the order.")
+        before = len(bills)
+        bills = [b for b in bills if (least is None or (b["total_cents"] or 0) >= least)
+                 and (most is None or (b["total_cents"] or 0) <= most)]
+        if before and not bills:  # the receipts are there, only not of that amount: never "none recorded"
+            return {"found": "nothing", "receipts_without_the_amount": before,
+                    "note": f"No receipt is of that amount, but {before} match without it. Look them up again "
+                            "without min_total and max_total to give their totals."}
+        with db.session() as conn:  # which receipts a transaction was reconciled with, and which months had any
+            ids = [b["id"] for b in bills]
+            paid = {r["bill_id"] for r in conn.execute(
+                f"select bill_id from matches where bill_id in ({', '.join('?' * len(ids)) or 'null'})", ids)}
+            imported = {(r["person_id"], r["month"]) for r in conn.execute(
+                "select distinct person_id, substr(line_date, 1, 7) as month from card_lines")}
+        for b in bills:
+            b["transaction"] = ("reconciled with a transaction" if b["id"] in paid
+                                else "no transaction matched" if (b["person_id"], b["bill_date"][:7]) in imported
+                                else "no transactions imported for that month")
+        if without_transaction:
+            bills = [b for b in bills if b["id"] not in paid]
         if not bills:
             return {"found": "nothing", "note": NOTHING}
         return {"bills": [{"bill_id": b["id"], "person": b["person"], "shop": b["shop"], "bill_date": b["bill_date"],
-                           "total_cents": b["total_cents"],
-                           "categories": sorted({i["category"] for i in b["items"]})} for b in bills[:limit]],
-                "bill_count": len(bills)}
+                           "total_cents": b["total_cents"], "transaction": b["transaction"],
+                           "items": [{"item": " ".join((i["description"] or "").split()), "category": i["category"],
+                                      **({"amount_cents": i["total_cents"]} if i["total_cents"] is not None else {})}
+                                     for i in b["items"][:12]]} for b in bills[:limit]],
+                "bill_count": len(bills),
+                **({"bills_not_listed": len(bills) - limit} if len(bills) > limit else {}),
+                "by_transaction": {state: sum(b["transaction"] == state for b in bills) for state in
+                                   sorted({b["transaction"] for b in bills})},
+                "note": "bill_count is the number of receipts that match, listed or not: give that number, never "
+                        "the number listed. by_transaction counts them by whether a transaction was reconciled "
+                        "with them. Each receipt lists the items bought."}
 
     def open_flags(self, person_id=None) -> dict:
         person_id = self._person(person_id)
@@ -273,21 +335,32 @@ class Ledger:
                            {kind: name.split(":")[0] for kind, name in KINDS.items()})
 
     def account_balance(self, person_id=None):
-        """The resident's funds balance (balances.py): opening balance, money in, money out, what is left."""
+        """The resident's funds balance (balances.py): opening balance, money in, money out, what is left. With no
+        resident, every resident the caller sees, lowest first ("who has the least left?" is one look-up)."""
         person_id = self._person(person_id)
-        if not person_id:
-            raise Refusal("Choose one resident for the balance.")
         from .. import balances
+        if not person_id:
+            with db.session() as conn:
+                people = conn.execute(f"""select id, name from people {f"where id in ({', '.join('?' * len(self.people)) or 'null'})"
+                                          if self.people is not None else ''}""",
+                                      sorted(self.people) if self.people is not None else []).fetchall()
+                found = [(p["name"], balances.of(conn, p["id"])) for p in people]
+            listed = sorted(({"person": name, "balance_cents": b["balance_cents"], "as_of_day": _said(b["as_of"])}
+                             for name, b in found if b), key=lambda b: (b["balance_cents"], b["person"]))
+            if not listed:
+                return {"found": "nothing", "note": "No opening balance is recorded for these residents."}
+            return {"balances": listed, "count": len(listed),
+                    **({"no_balance_recorded": [n for n, b in found if not b]} if any(not b for _n, b in found) else {}),
+                    "note": "Every resident you look after, lowest balance first. Each balance is as of its own day."}
         with db.session() as conn:
             found = balances.of(conn, person_id)
         if found is None:
             return {"found": "nothing", "note": "No opening balance is recorded for this resident."}
         found.pop("person_id")
-        said = lambda day: f"{date.fromisoformat(day):%B} {int(day[8:])}, {day[:4]}"  # "November 21, 2026"
-        found.update(as_of_day=said(found["as_of"]), opening_day=said(found["opening_date"]))
+        found.update(as_of_day=_said(found["as_of"]), opening_day=_said(found["opening_date"]))
         return {**found, "note": "balance = opening balance + money in - money out. Money out is the transactions "
                                  "paid from the funds since the opening day, not expenses. Say the day as as_of_day "
-                                 "writes it."}
+                                 "writes it. It is the balance on that day, not a forecast."}
 
     def spending_variances(self, person_id, month):
         """Expense categories far above a usual month (anomalies.spikes): why a month is high."""
@@ -305,6 +378,74 @@ class Ledger:
                                "usual_month_cents": s["usual_cents"]} for s in found],
                 "note": ("usual month = the middle value of the three months before"
                          if found else "No expense category is far above a usual month.")}
+
+    def compare_spending(self, first_month=None, second_month=None, person_id=None, category=None, shop=None):
+        """Two months side by side, and the change from the first to the second, worked out here, not by the model."""
+        months, behind = [], []
+        for month, field in ((first_month, "first_month"), (second_month, "second_month")):
+            start, end = _month_days(month, field)
+            bills = self.bills(person_id, category, shop, start, end)
+            entry = {"month": month, "month_name": _month_said(month), "receipt_count": len(bills)}
+            if any(b["items_without_amount"] for b in bills):
+                entry["total"] = "not known: an item has no amount on a receipt"
+            else:
+                entry["total_cents"] = sum(b["amount_cents"] for b in bills)
+            months.append(entry)
+            behind += bills
+        if not behind:
+            return {"found": "nothing", "note": NOTHING}
+        out = {"for": self._who(person_id), "category": category or "all", "shop": shop or "all",
+               "first": months[0], "second": months[1], **self.behind(behind)}
+        if all("total_cents" in m for m in months):
+            change = months[1]["total_cents"] - months[0]["total_cents"]
+            out["change_cents"] = abs(change)
+            out["direction"] = "up" if change > 0 else "down" if change < 0 else "no change"
+            if months[0]["total_cents"]:
+                out["change_percent"] = round(abs(change) * 100 / months[0]["total_cents"])
+        out["note"] = ("change is the second month compared with the first. A month with receipt_count 0 has no "
+                       "recorded receipts." + (" " + TAX_NOTE if category else ""))
+        return out
+
+    def month_summary(self, person_id=None, month=None, reconciliation=True):
+        """One resident's month in one look-up: expenses (receipts, with tax) and the biggest categories, and, for a
+        caller who may see reconciliation, transactions, how many are reconciled, open exceptions and the balance."""
+        person_id = self._person(person_id)
+        if not person_id:
+            raise Refusal("Choose one resident for a month summary.")
+        start, end = _month_days(month, "month")
+        bills = self.bills(person_id, None, None, start, end)
+        expenses: dict = {"receipt_count": len(bills)}
+        if not any(b["items_without_amount"] for b in bills):
+            expenses["total_cents"] = sum(b["amount_cents"] for b in bills)
+            groups = self.spend_by("category", person_id, date_from=start, date_to=end).get("groups") or []
+            expenses["biggest_categories"] = [{"category": g["group"], "total_cents": g["total_cents"]}
+                                              for g in groups if "total_cents" in g][:4]
+        out = {"for": self._who(person_id), "month": month, "month_name": _month_said(month), "expenses": expenses}
+        lines = 0
+        if reconciliation:
+            from .. import balances
+            with db.session() as conn:
+                counts, flags = reconcile.month_review(conn, person_id, month)
+                paid = conn.execute("""select coalesce(sum(-amount_cents), 0) as cents from card_lines
+                    where person_id = ? and substr(line_date, 1, 7) = ? and amount_cents < 0""", (person_id, month)
+                                    ).fetchone()["cents"]
+                balance = balances.of(conn, person_id)
+            lines = counts["lines"]
+            kinds: dict[str, int] = {}
+            for flag in flags:
+                kinds[KINDS.get(flag["kind"], flag["kind"]).split(":")[0]] = kinds.get(
+                    KINDS.get(flag["kind"], flag["kind"]).split(":")[0], 0) + 1
+            out["transactions"] = {"count": lines, "money_out_cents": paid, "reconciled": counts["reconciled"],
+                                   "open_exceptions": len(flags), "open_by_kind": kinds}
+            if balance:
+                out["funds_balance"] = {"balance_cents": balance["balance_cents"], "as_of_day": _said(balance["as_of"])}
+        if not bills and not lines:
+            return {"found": "nothing", "note": NOTHING}
+        out.update(self.behind(bills))
+        out["note"] = ("expenses = the recorded receipts, with tax. transactions = money paid out of the funds that "
+                       "month; it differs from expenses when a transaction has no receipt or the amounts differ. Give "
+                       "every part that is here, in a few short sentences.")
+        return out
 
     def _who(self, person_id: str | None) -> str:
         person_id = person_id or self.picked
@@ -447,11 +588,32 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
              _schema({"group_by": {"type": "string", "enum": ["person", "category", "shop", "month"]}},
                      required=["group_by"]), _safe(ledger.spend_by)),
         Tool("list_bills",
-             "List recorded receipts. For recently added, uploaded or recorded receipts use order_by=saved_at; "
-             "leave purchase-date filters empty unless requested. For latest purchases use bill_date.",
+             "List recorded receipts, each with the items bought and whether a transaction was reconciled with it. "
+             "Use it for 'what did she buy', receipts over or under an amount (min_total, max_total) and receipts "
+             "with no transaction (without_transaction). For recently added receipts use order_by=saved_at; leave "
+             "purchase-date filters empty unless requested.",
              _schema({"limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT},
-                      "order_by": {"type": "string", "enum": ["bill_date", "saved_at"]}}),
+                      "order_by": {"type": "string", "enum": ["bill_date", "saved_at"]},
+                      "min_total": {"type": "number", "description": "Only receipts of at least this many dollars"},
+                      "max_total": {"type": "number", "description": "Only receipts of at most this many dollars"},
+                      "without_transaction": {"type": "boolean",
+                                              "description": "Only receipts no transaction was reconciled with"}}),
              _safe(ledger.list_bills)),
+        Tool("compare_spending",
+             "Compare expenses in two months for a resident (or everyone), optionally one expense category or "
+             "merchant: both totals and the change, worked out for you. Use it for any 'compared to last month' "
+             "or 'more or less than' question.",
+             _schema({"first_month": {"type": "string", "description": "The earlier month, YYYY-MM"},
+                      "second_month": {"type": "string", "description": "The later month, YYYY-MM"}},
+                     required=["first_month", "second_month"], only=("person_id", "category", "shop")),
+             _safe(ledger.compare_spending)),
+        Tool("month_summary",
+             "A summary of one resident's month: expenses and the biggest expense categories"
+             + (", transactions and how many are reconciled, open exceptions, and the funds balance" if reconciliation
+                else "") + ". Use it for 'summary', 'overview' or 'how is she doing this month'.",
+             _schema({"month": {"type": "string", "description": "YYYY-MM"}}, required=["person_id", "month"],
+                     only=("person_id",)),
+             _safe(lambda **arguments: ledger.month_summary(**arguments, reconciliation=reconciliation))),
         Tool("fund_rules",
              "Look up the Community Living Support Fund rules (gift cards, barber, receipts, limits). "
              "Returns matching sections with page numbers to cite.",
@@ -486,9 +648,10 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
                  "Leave person_id out to count every resident at once (by_resident), for 'which residents have the most'.",
                  _schema(only=("person_id",)), _safe(ledger.open_flags)),
             Tool("account_balance",
-                 "The balance left in one resident's funds: opening balance, money in, money out (transactions) and "
-                 "the balance, with the day it is as of.",
-                 _schema(required=["person_id"], only=("person_id",)), _safe(ledger.account_balance)),
+                 "The balance left in a resident's funds: opening balance, money in, money out (transactions) and "
+                 "the balance, with the day it is as of. Leave person_id out to get every resident's balance at "
+                 "once, lowest first, for 'who has the least left'.",
+                 _schema(only=("person_id",)), _safe(ledger.account_balance)),
             Tool("spending_variances",
                  "Why a month is high: the expense categories far above a usual month for one resident, with this "
                  "month's amount and the usual amount.",

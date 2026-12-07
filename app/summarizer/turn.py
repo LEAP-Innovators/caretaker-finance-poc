@@ -113,6 +113,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
         messages.append({"role": "assistant", "content": (turn.get("answer") or "")[:900]})
     messages.append({"role": "user", "content": question[:500]})
     cents: set[int] = set(prior_cents or ())
+    limits: set[int] = set()  # amounts a look-up filtered by ("receipts over $50"): may be said, never a figure
     bill_ids: list[str] = []
     used: list[str] = []
     saw_data = False  # a look-up found something (not refused, not empty)
@@ -132,7 +133,7 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
                 result = "No more look-ups in this turn; answer with what you have."
                 if lookups < max_lookups:
                     lookups += 1
-                    result, hit = run(by_name.get(call.name), call, cents, bill_ids, used, steps)
+                    result, hit = run(by_name.get(call.name), call, cents, bill_ids, used, steps, limits)
                     saw_data = saw_data or hit
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if lookups >= max_lookups:
@@ -165,15 +166,29 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     if used and not saw_data:
         return {"answer": CANT_SEE, "figures": [], "bill_ids": [], "tools_used": used}
     # Only look-ups that found something count as data read; a follow-up may also restate an earlier answer's figure.
-    text, figures = guard(reply.text, read_any=saw_data or bool(prior_cents), known_cents=cents,
+    text, figures = guard(reply.text, read_any=saw_data or bool(prior_cents), known_cents=cents | limits,
                           tool_names=tuple(by_name))
+    unknown = [c for c in dollars_in(plain(reply.text, tuple(by_name))) if c not in cents | limits]
+    if text == CANT_SEE and unknown:  # one rewrite: the model is told which amount no look-up gave ("around $6.00")
+        said = ", ".join(f"${c / 100:,.2f}" for c in unknown[:5])
+        messages += [{"role": "assistant", "content": (reply.text or "")[:900]},
+                     {"role": "system", "content": f"No look-up returned {said}. Rewrite the answer using only amounts "
+                                                   "exactly as the look-ups gave them; leave out any other amount."}]
+        try:
+            again = complete(messages, None)
+        except (llm.Blocked, llm.ModelOff):
+            again = Reply()
+        marked = any(mark in (again.text or "").upper() for mark in (OFF_TOPIC_MARK, CHANGE_MARK))
+        if not again.calls and not marked and (again.text or "").strip():
+            text, figures = guard(again.text, read_any=True, known_cents=cents | limits, tool_names=tuple(by_name))
+    figures = [f for f in figures if f in cents]  # a filter's own amount is not a figure the ledger gave
     if text.startswith(CANT_SEE):
         return {"answer": text, "figures": [], "bill_ids": [], "tools_used": used}
     return {"answer": text, "figures": figures, "bill_ids": bill_ids, "tools_used": used}
 
 
 def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str],
-        trace: list[dict] | None = None) -> tuple[str, bool]:
+        trace: list[dict] | None = None, limits: set[int] | None = None) -> tuple[str, bool]:
     """One look-up. Its text goes back to the model; what it returned is noted only when it worked.
     Returns (tool text for the model, whether the look-up found usable data).
     `trace` gets what was asked and how much came back (counts only, never figures), for "how I worked this out"."""
@@ -192,6 +207,12 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
     except Exception:
         return "That look-up failed.", False
     found_cents, found_ids = set(), []
+    if limits is not None:  # the amounts it filtered by, as the person asked ("over $50")
+        for key in ("min_total", "max_total"):
+            try:
+                limits.add(round(float(str(arguments.get(key)).replace("$", "").replace(",", "")) * 100))
+            except (TypeError, ValueError, OverflowError):
+                pass
     text = json.dumps(shown(result, found_cents, found_ids), ensure_ascii=False)[:6000]
     # The fund-rule pages cite their own limits ($60, $25, ...): those may be quoted. Not for other look-ups, whose
     # text holds words read off bills (an item called "Paid $999" must not make $999 an allowed figure).
@@ -217,7 +238,7 @@ def found(result) -> dict:
     if "refused" in result:
         return {"refused": str(result["refused"])}
     if result.get("found") == "nothing":
-        return {"nothing": True}
+        return {"nothing": True, **({"other_amounts": True} if result.get("receipts_without_the_amount") else {})}
     if "sections" in result:
         pages = sorted({s.get("page") for s in result["sections"] if s.get("page")})
         return {"pages": pages} if pages else {"nothing": True}
@@ -225,6 +246,13 @@ def found(result) -> dict:
         return {"items": result.get("count", 0), "graph": result.get("via") == "graph"}
     if "balance_cents" in result:
         return {"lines": result.get("transactions", 0)}
+    if "balances" in result:
+        return {"people": len(result["balances"])}
+    if "expenses" in result:  # month_summary
+        return {"bills": result["expenses"].get("receipt_count", 0),
+                "lines": (result.get("transactions") or {}).get("count", 0)}
+    if "first" in result and "second" in result:  # compare_spending
+        return {"bills": result["first"].get("receipt_count", 0) + result["second"].get("receipt_count", 0)}
     if "shops" in result:
         return {"bills": len(result["shops"])}
     if "count" in result:

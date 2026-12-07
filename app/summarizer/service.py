@@ -163,12 +163,27 @@ def month_label(month):
         return "the selected month"
 
 
-def step_text(step: dict, names: dict[str, str]) -> str:
-    """One look-up in plain words, with no ids and no amounts (the answer has those)."""
+def _amounts(arguments: dict) -> str:
+    """The amount filters of a receipt look-up in words: " of at least $50", " of exactly $400"."""
+    def said(key):
+        try:
+            cents = lookups._dollars(arguments.get(key), key)
+        except lookups.Refusal:
+            return None
+        return None if cents is None else f"${cents / 100:,.2f}".removesuffix(".00")
+    least, most = said("min_total"), said("max_total")
+    if least and least == most:
+        return f" of exactly {least}"
+    return (f" of at least {least}" if least else "") + (f" of at most {most}" if most else "")
+
+
+def step_text(step: dict, names: dict[str, str], picked: str | None = None) -> str:
+    """One look-up in plain words, with no ids and no amounts (the answer has those). `picked`: the resident on the
+    page, whom every look-up reads when it names no one."""
     arguments, found = step.get("arguments") or {}, step.get("found") or {}
     if "refused" in found:
         return f"Tried a look-up that was turned down: {found['refused']}"
-    person = arguments.get("person_id")
+    person = arguments.get("person_id") or picked
     who = names.get(person, "someone else") if person else "everyone you can see"
     category, shop = arguments.get("category"), arguments.get("shop")
     what = f"{category} expenses" if category else f"expenses at {shop}" if shop else "all expenses"
@@ -181,6 +196,9 @@ def step_text(step: dict, names: dict[str, str]) -> str:
     elif step["name"] == "list_bills":
         text = f"Listed the receipts for {who}"
         text += f" ({category} only)" if category else f" at {shop}" if shop else ""
+        text += _amounts(arguments)
+        if arguments.get("without_transaction"):
+            text += " with no transaction"
     elif step["name"] == "reconciliation_status":
         return f"Checked transactions, reconciliation and open exceptions for {who} in {month_label(arguments.get('month'))}."
     elif step["name"] == "open_flags":
@@ -195,6 +213,20 @@ def step_text(step: dict, names: dict[str, str]) -> str:
             return f"{searched}: nothing about that"
         return (f"{searched}: {count} {'item' if count == 1 else 'items'}"
                 + (", then followed the graph to their transactions and exceptions" if found.get("graph") else ""))
+    elif step["name"] == "compare_spending":
+        months = " and ".join(month_label(arguments.get(k)) for k in ("first_month", "second_month"))
+        text = f"Compared {what} for {who} in {months}"
+        return text + (": no recorded receipts match" if found.get("nothing") else
+                       f": {found.get('bills', 0)} {'receipt' if found.get('bills') == 1 else 'receipts'}")
+    elif step["name"] == "month_summary":
+        if found.get("nothing"):
+            return f"Summed up {month_label(arguments.get('month'))} for {who}: nothing recorded"
+        bills, lines = found.get("bills", 0), found.get("lines", 0)
+        return (f"Summed up {month_label(arguments.get('month'))} for {who}: "
+                f"{bills} {'receipt' if bills == 1 else 'receipts'}"
+                + (f", {lines} {'transaction' if lines == 1 else 'transactions'}" if lines else ""))
+    elif step["name"] == "account_balance" and "people" in found:
+        return f"Took the balances of the {found['people']} residents you look after"
     elif step["name"] == "account_balance":
         if found.get("nothing"):
             return f"Looked for an opening balance for {who}: none recorded"
@@ -226,7 +258,7 @@ def step_text(step: dict, names: dict[str, str]) -> str:
     return text + (": 1 receipt" if count == 1 else f": {count} receipts")
 
 
-def no_match(trace: list[dict], names: dict[str, str]) -> str | None:
+def no_match(trace: list[dict], names: dict[str, str], picked: str | None = None) -> str | None:
     """A no-data answer that says what was looked for, made by code from the look-up's own filters ("I can't see that
     yet: there are no recorded receipts from Walgreens for Agnes Ellis."): never a figure, never the model's words.
     None when no receipt look-up came back empty (the fixed line stays)."""
@@ -234,11 +266,14 @@ def no_match(trace: list[dict], names: dict[str, str]) -> str | None:
         if step["name"] not in ("spend_total", "spend_by", "list_bills") or not (step.get("found") or {}).get("nothing"):
             continue
         arguments = step.get("arguments") or {}
-        person = arguments.get("person_id")
+        person = arguments.get("person_id") or picked
         if person and person not in names:
             return None
         category = str(arguments.get("category") or "").strip()[:40]
         shop = " ".join(str(arguments.get("shop") or "").split())[:60]
+        if (step.get("found") or {}).get("other_amounts"):  # receipts there, none of that amount
+            return (f"{CANT_SEE_START}: no {category + ' ' if category else ''}receipt{' from ' + shop if shop else ''}"
+                    f"{' for ' + names[person] if person else ''}{_when(arguments)} is{_amounts(arguments)}.")
         return (f"{CANT_SEE_START}: there are no recorded {category + ' ' if category else ''}receipts"
                 f"{' from ' + shop if shop else ''}{' for ' + names[person] if person else ''}{_when(arguments)}.")
     return None
@@ -382,8 +417,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     if result["answer"] == turn.NOT_ON and person_id and caller.may("receipts:read"):
         result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
     if result["answer"] == CANT_SEE:
-        result["answer"] = no_match(trace, names) or CANT_SEE
-    steps = [step_text(step, names) for step in trace]
+        result["answer"] = no_match(trace, names, person_id) or CANT_SEE
+    steps = [step_text(step, names, person_id) for step in trace]
     summary = _picture(result, trace, names, person_id, caller)
     with db.session() as conn:
         bills = _bills(conn, result["bill_ids"], caller)
