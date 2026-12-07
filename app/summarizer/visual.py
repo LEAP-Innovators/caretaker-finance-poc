@@ -140,9 +140,11 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
 
 # Every action on a waiting item has the same keys, so one A2UI Button template reads any of them. "do" says what the
 # page does: review (open Card statements at the month), choose (match this bill to the card payment), resolve (close
-# it as checked), scan (scan the missing bill in the chat, the card payment named).
+# it as checked), scan (scan the missing bill in the chat, the card payment named), open (open the bill it is about),
+# not_copy (a possible copy that is its own bill: it counts again; app/anomalies.py).
 ACTION = {"label": "", "do": "", "flag_id": "", "bill_id": "", "person_id": "", "line_date": "", "amount_cents": 0,
-          "description": "", "month": ""}
+          "description": "", "month": "", "bill_date": ""}
+LINE_KINDS = {"missing_receipt", "amount_mismatch", "choose_match"}  # about a card payment: Review opens its page
 MAX_OPTIONS = 3
 
 
@@ -158,14 +160,14 @@ def _day(iso: str | None) -> str:
     return f"{when:%b} {when.day}"
 
 
-def tasks(rows: list[dict], month: str | None, writable: bool) -> tuple[list[dict], str | None]:
+def tasks(rows: list[dict], month: str | None, writable: bool, limit: int = MAX_FLAGS) -> tuple[list[dict], str | None]:
     """The resident's open flags (reconcile.steps.list_flags rows) as items a person can act on in the chat, for one
-    month (or all when None): up to MAX_FLAGS, and the "and N more" line. A caller who may not change anything gets
-    Review only."""
+    month (or all when None): up to `limit`, and the "and N more" line. Every item about a bill can open that bill; a
+    caller who may not change anything gets only the ways to look (Open bill, Review)."""
     rows = [r for r in rows if not month or (r.get("line_date") or r.get("bill_date") or "").startswith(month + "-")]
     review_month = month or ""
     items = []
-    for row in rows[:MAX_FLAGS]:
+    for row in rows[:limit]:
         kind = row.get("kind")
         what = KINDS.get(kind, kind or "Flag")
         acts = []
@@ -180,12 +182,19 @@ def tasks(rows: list[dict], month: str | None, writable: bool) -> tuple[list[dic
                          action("Close without a bill", "resolve", **flag)]
             elif kind == "amount_mismatch":
                 acts.append(action("Same purchase, match it", "resolve", **flag))
+            elif kind == "duplicate_bill":
+                acts += [action("It is a copy, clear it", "resolve", **flag),
+                         action("Not a copy, count it", "not_copy", **flag)]
             else:
                 acts.append(action("Checked, it is right", "resolve", **flag))
-        acts.append(action("Review", "review", month=review_month))
+        if row.get("bill_id") and kind != "choose_match":
+            acts.append(action("Open bill", "open", bill_id=row["bill_id"], person_id=row.get("person_id"),
+                               bill_date=row.get("bill_date"), month=(row.get("bill_date") or "")[:7] or None))
+        if kind in LINE_KINDS or kind not in KINDS:
+            acts.append(action("Review", "review", month=review_month))
         items.append({"what": what, "detail": row.get("detail") or "", "bill_id": row.get("bill_id"),
                       "month": review_month, "actions": acts})
-    more = f"and {len(rows) - MAX_FLAGS} more on Card statements" if len(rows) > MAX_FLAGS else None
+    more = f"and {len(rows) - limit} more on Card statements" if len(rows) > limit else None
     return items, more
 
 

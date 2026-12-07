@@ -301,8 +301,11 @@
   // A waiting item handled right in the chat (app/summarizer/visual.py tasks): match the right bill, close it as
   // checked, scan the missing bill, or open Card statements. The same calls as the Card statements page, so both agree.
   const FLAG_GONE = "Already handled. Card statements has the latest.";
+  const DONE = { choose: "Matched. The card payment now has its bill.", not_copy: "Done. It counts as its own bill now.",
+    resolve: "Cleared. Marked as checked." };
   async function flagAction(act, node) {
     if (act.do === "review") { app.open("reconcile", act.month); return; }
+    if (act.do === "open") { app.showBill({ bill_id: act.bill_id, person_id: act.person_id, bill_date: act.bill_date }); return; }
     if (act.do === "scan") {
       app.uploadFor({ person_id: act.person_id, line_date: act.line_date, amount_cents: act.amount_cents, description: act.description });
       return;
@@ -313,13 +316,15 @@
     const label = node?.textContent ?? "";
     buttons.forEach((b) => { b.disabled = true; });
     if (node) working(node, true, label);
-    const path = `/reconcile/flags/${encodeURIComponent(act.flag_id)}/${act.do === "choose" ? "choose" : "resolve"}`;
+    const id = encodeURIComponent(act.flag_id);
+    const path = act.do === "not_copy" ? `/anomalies/flags/${id}/not-a-copy`
+      : `/reconcile/flags/${id}/${act.do === "choose" ? "choose" : "resolve"}`;
     let said;
     try {
       await api(path, act.do === "choose"
         ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bill_id: act.bill_id }) }
         : { method: "POST" });
-      said = act.do === "choose" ? "Matched. The card payment now has its bill." : "Done. Marked as checked.";
+      said = DONE[act.do] ?? DONE.resolve;
     } catch (error) {
       // The item is still open: say why beside it, and leave the other choices to pick from.
       const keep = (text, drop = false) => {
@@ -826,6 +831,71 @@ ${row.last}` : row.title },
       el("span", { className: "money-track" }, fill));
   }
 
+  // The Anomaly Detector in the money card: one bar in three colours (saved bill, anomaly, no bill saved) and a key
+  // that says what each colour holds. GET /anomalies puts every payment in exactly one group, so the parts add up.
+  const DETECTOR = { saved: "good", anomaly: "warn", no_bill: "bad" };
+
+  function detector(found) {
+    const unit = found.over === "card" ? ["payment", "payments"] : ["bill", "bills"];
+    const shown = found.groups.filter((g) => g.count);
+    const bar = el("div", { className: "detector-bar", role: "img",
+      ariaLabel: shown.map((g) => `${g.label}: ${money(g.cents)}`).join(", ") || "Nothing this month" },
+      ...shown.map((g) => {
+        const part = el("span", { className: `detector-part ${DETECTOR[g.key]}` });
+        part.style.flexGrow = String(Math.max(g.cents, 1));
+        return part;
+      }));
+    const rows = found.groups.map((g) => {
+      const row = el("button", { type: "button", className: "detector-row" },
+        el("span", { className: `detector-swatch ${DETECTOR[g.key]}`, ariaHidden: "true" }),
+        el("span", { className: "detector-name", textContent: g.label }),
+        el("span", { className: "detector-count", textContent: `${g.count} ${g.count === 1 ? unit[0] : unit[1]}` }),
+        el("span", { className: "detector-amount mono", textContent: money(g.cents) }));
+      row.addEventListener("click", () => (g.key === "saved" ? app.show("receipts") : reviewAnomalies(g.key)));
+      return row;
+    });
+    // The rows say how many; the heading only says when nothing waits at all.
+    const waiting = found.groups.some((g) => g.key !== "saved" && g.open) || found.other_bills > 0;
+    const section = el("div", { className: "detector" },
+      el("div", { className: "detector-head" },
+        el("p", { className: "detector-title", textContent: "Anomaly Detector" }),
+        ...(waiting ? [] : [el("span", { className: "detector-state good", textContent: "All clear" })])),
+      bar, el("div", { className: "detector-rows" }, ...rows));
+    if (found.other_bills) {
+      const more = el("button", { type: "button", className: "detector-more",
+        textContent: `Also ${found.other_bills} saved ${found.other_bills === 1 ? "bill looks" : "bills look"} off ›` });
+      more.addEventListener("click", () => reviewAnomalies("anomaly"));
+      section.append(more);
+    }
+    return section;
+  }
+
+  // Reviewing by hand: what waits for the month opens in a chat of its own, each item with Open bill / Review and the
+  // ways to clear it (GET /anomalies/review; the buttons are the flag actions above). No model is asked.
+  const REVIEW_TITLE = { all: "To check", anomaly: "Anomalies", no_bill: "No bill saved" };
+  async function reviewAnomalies(show) {
+    const who = person();
+    if (!who) return;
+    const month = app.month();
+    startThread(`${REVIEW_TITLE[show]} · ${monthName(month)}`, true);
+    const ticket = ++asking;
+    const { bot, label, thinking, body } = botMessage(true);
+    $("chat-messages").append(bot);
+    const turn = { mine: null, bot, label, thinking, body };
+    try {
+      const reply = await api(`/anomalies/review?${new URLSearchParams({ person_id: who, month, show })}`);
+      if (ticket !== asking || who !== person()) return;
+      showAnswer(turn, reply, false);
+      scrollThread(0, false);
+    } catch {
+      if (ticket !== asking) return;
+      stopTimers();
+      bot.remove();
+      goHome();
+      status("Could not open that list right now. Try again shortly.", "error");
+    }
+  }
+
   function taskCard({ tone, mark, figure, title, note, onClick }) {
     const card = el("button", { type: "button", className: `task-card ${tone}` },
       el("span", { className: "task-top" }, icon(mark, 18), el("span", { className: "task-dot", ariaHidden: "true" })),
@@ -841,9 +911,10 @@ ${row.last}` : row.title },
     if (!who) return;
     const ticket = ++homeTicket;
     const month = app.month();
-    const [bills, space] = await Promise.all([
+    const [bills, space, found] = await Promise.all([
       api(`/bills?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
       api(`/reconcile/workspace?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
+      api(`/anomalies?${new URLSearchParams({ person_id: who, month })}`).catch(() => null),
     ]);
     if (ticket !== homeTicket || who !== person()) return;
     $("money-label").textContent = `Resident money · ${monthName(month)}`;
@@ -858,20 +929,21 @@ ${row.last}` : row.title },
     }
     const counted = (bills ?? []).filter((b) => !b.duplicate_of);  // a copy is never counted twice
     const billsTotal = counted.reduce((sum, b) => sum + b.total_cents, 0);
-    const flagged = (bills ?? []).filter((b) => b.open_flags.length).length;
+    const flagged = (bills ?? []).filter((b) => b.open_flags.length).length;  // as Receipts counts "To check"
     if (space?.lines) {
       $("money-figure").textContent = money(space.card_cents);
       $("money-caption").textContent = `Paid by card in ${monthName(month)}`;
       chip.textContent = `${space.matched}/${space.lines} matched`;
       chip.hidden = false;
-      $("money-rows").replaceChildren(
+      $("money-rows").replaceChildren(...(found?.over === "card" ? [detector(found)] : [
         moneyRow("Backed by a bill", space.matched_cents, space.card_cents, "good"),
-        moneyRow("No bill yet", space.card_cents - space.matched_cents, space.card_cents, "bad"));
+        moneyRow("No bill yet", space.card_cents - space.matched_cents, space.card_cents, "bad")]));
     } else {
       $("money-figure").textContent = money(billsTotal);
       $("money-caption").textContent = `Spent on ${counted.length} saved ${counted.length === 1 ? "bill" : "bills"}`;
       chip.hidden = true;
-      $("money-rows").replaceChildren(moneyRow("Money out", billsTotal, billsTotal, "bad"),
+      $("money-rows").replaceChildren(...(found?.over === "bills" && found.count ? [detector(found)]
+        : [moneyRow("Money out", billsTotal, billsTotal, "bad")]),
         el("p", { className: "money-hint", textContent: "Match a card statement to see which payments have a bill." }));
     }
     const ready = pendingDraft?.person_id === who ? pendingDraft : null;
@@ -880,10 +952,14 @@ ${row.last}` : row.title },
         title: `${ready.draft.shop ?? "A"} bill`, note: "Ready to save", onClick: () => reopenDraft(ready) })
       : taskCard({ tone: "indigo", mark: "bill", figure: `${counted.length} ${counted.length === 1 ? "bill" : "bills"}`,
         title: "Saved this month", note: flagged ? `${flagged} to check` : "Nothing to check", onClick: () => app.show("receipts") });
-    const open = space?.flags.length ?? 0;
+    // Card payments to check, counted as the Anomaly Detector colours them (orange + red), so the card and the bar agree.
+    const toCheck = found?.over === "card"
+      ? found.groups.filter((g) => g.key !== "saved").reduce((sum, g) => sum + (g.open ?? g.count), 0) : null;
+    const open = toCheck ?? space?.flags.length ?? 0;
     const second = space?.lines
-      ? taskCard({ tone: "amber", mark: "flag", figure: `${open} open`, title: "Card payments",
-        note: open ? "Need a look" : "All matched", onClick: () => app.show("reconcile") })
+      ? taskCard({ tone: "amber", mark: "flag", figure: toCheck == null ? `${open} open` : `${open} to check`, title: "Card payments",
+        note: open ? "Need a look" : "All matched",
+        onClick: () => (toCheck == null ? app.show("reconcile") : reviewAnomalies("all")) })
       : taskCard({ tone: "amber", mark: "card", figure: "No statement", title: "Card payments",
         note: "Match a statement", onClick: pickStatement });
     $("task-cards").replaceChildren(first, second);
@@ -913,6 +989,21 @@ ${row.last}` : row.title },
       el("ul", { className: "helper-skills" }, ...skills.map(([name, what, on]) =>
         el("li", {}, el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
           el("span", { className: "skill-what", textContent: what })), state(on)))));
+    const checks = [
+      ["Possible copies", "The same bill saved twice is never counted twice"],
+      ["Unusual amounts", "A first big bill from a shop, or a spike above what is usual there"],
+      ["Missing bills", "A card payment with no saved bill behind it"],
+      ["Payment and bill differ", "A tip or tax that makes the card payment and the bill a little different"],
+    ];
+    const watcher = el("article", { className: "helper-card" },
+      el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("flag", 18)),
+        el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Anomaly Detector" }),
+          el("p", { className: "helper-sub", textContent: "Works with the Business Office Helper" })),
+        state(Boolean(health))),
+      el("p", { className: "helper-text", textContent: "Watches every payment and bill and flags what looks off before it reaches the books. The home screen shows each month in three colours: saved bill, anomaly, and no bill saved." }),
+      el("ul", { className: "helper-skills" }, ...checks.map(([name, what]) =>
+        el("li", {}, el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
+          el("span", { className: "skill-what", textContent: what })), state(Boolean(health))))));
     const later = [["Admissions Helper", "Hospital referrals and welcome forms", "admit"],
       ["Medicaid Helper", "Papers and spend-down tracking", "papers"],
       ["Payee & Guardian Helper", "Monthly benefits, bills and reports", "payee"]];
@@ -920,6 +1011,7 @@ ${row.last}` : row.title },
       el("h1", { className: "helpers-title", textContent: "Your helpers" }),
       el("p", { className: "helpers-lead", textContent: "Turn on the helpers that read your papers and get daily tasks ready for you to approve." }),
       main,
+      watcher,
       ...later.map(([name, sub, mark]) => el("article", { className: "helper-card" },
         el("div", { className: "helper-head" }, el("span", { className: "helper-icon plain" }, icon(mark, 18)),
           el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: name }),

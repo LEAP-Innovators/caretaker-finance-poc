@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db, env, graph, llm, mcp_server, seed_loader, temporal, worker
+from .anomalies import router as anomalies_router
 from .flows import service as flows
 from .receipts.routes import router as receipts_router
 from .reconcile.routes import router as reconcile_router
@@ -52,6 +53,7 @@ install(app)
 app.include_router(receipts_router)
 app.include_router(reconcile_router)
 app.include_router(summarizer_router)
+app.include_router(anomalies_router)
 
 
 @app.get("/people")

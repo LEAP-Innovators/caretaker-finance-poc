@@ -540,6 +540,36 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
 .money-fill.good { background: var(--positive); }
 .money-fill.bad { background: var(--negative); }
 .money-hint { font-size: 12px; color: var(--text-secondary); }
+/* Anomaly Detector (chat.js detector()): one bar in three colours, and a key that names each colour. */
+.detector { display: grid; gap: 10px; }
+.detector-head { display: flex; align-items: center; justify-content: space-between; gap: var(--md); }
+.detector-title { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-primary); }
+.detector-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.detector-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.detector-state.warn { color: var(--warning-text); }
+.detector-state.good { color: var(--positive); }
+.detector-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-sunken); }
+.detector-part { flex: 1 1 0; min-width: 4px; transition: flex-grow var(--slow) var(--smooth); }
+.detector-part.good, .detector-swatch.good { background: var(--positive); }
+.detector-part.warn, .detector-swatch.warn { background: var(--warning); }
+.detector-part.bad, .detector-swatch.bad { background: var(--negative); }
+.detector-rows { display: grid; }
+.detector-row {
+  display: grid; grid-template-columns: 10px 1fr auto auto; align-items: center; gap: var(--sm);
+  min-height: 36px; padding: 0 var(--xs); margin: 0 calc(-1 * var(--xs)); border: 0; border-radius: 8px;
+  background: none; font: inherit; font-size: 13px; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.detector-row:hover { background: var(--surface-sunken); }
+.detector-row:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.detector-swatch { width: 10px; height: 10px; border-radius: 3px; }
+.detector-count { font-size: 12px; color: var(--text-secondary); }
+.detector-amount { font-size: 12.5px; min-width: 68px; text-align: right; }
+.detector-more {
+  justify-self: start; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px;
+  color: var(--warning-text); cursor: pointer;
+}
+.detector-more:hover { text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .detector-part { transition: none; } }
 
 .task-cards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--md); }
 .task-cards:empty { display: none; }
