@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db, env, graph, llm, mcp_server, seed_loader, temporal, worker
 from .anomalies import router as anomalies_router
+from .reports import router as reports_router
 from .flows import service as flows
 from .receipts.routes import router as receipts_router
 from .reconcile.routes import router as reconcile_router
@@ -33,6 +34,7 @@ async def lifespan(_app):
     env.load()
     db.init()
     seed_loader.load_if_empty()
+    seed_loader.load_history()
     stop = asyncio.Event()
     steps = asyncio.create_task(worker.serve(stop)) if worker.in_app() else None
     await flows.sync_graph_at_start()
@@ -54,6 +56,7 @@ app.include_router(receipts_router)
 app.include_router(reconcile_router)
 app.include_router(summarizer_router)
 app.include_router(anomalies_router)
+app.include_router(reports_router)
 
 
 @app.get("/people")

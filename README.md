@@ -18,8 +18,14 @@ The spec (what each part builds, the shared contract, rubrics and evals) is the 
 
 Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
 unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
-workflow, the NDC Assist chat (the first screen) with the bills behind each answer, and evals E9 to E12 and E14. What is left for each part (for the
-Summarizer: the fund rules with PageIndex, and GraphRAG) is listed at the top of its `routes.py`.
+workflow, the NDC Assist chat (the first screen) with the bills behind each answer, the fund rules with PageIndex
+(`seed/fund_rules.index.json`), the graph look-ups, and evals E9 to E12 and E14.
+
+The Anomaly Detector (`app/anomalies.py`) sorts each month into saved bill, anomaly and no bill saved, and names a
+category that cost far more than in a usual month (a spending spike, judged on the three months before). Each item can
+be opened and cleared by hand in the chat. The + menu also makes a family statement (print or save as PDF) and six
+months of spending (`app/reports.py`). Scans, statements, lists and reports are kept as chats in the side list
+(`POST /chats/note`); a list or report reopens as it stands now, and an older answer says the date of its figures.
 
 Every chat answer is also an [A2UI](https://a2ui.org/specification/v1.0-a2ui/) v1.0 surface (`app/summarizer/a2ui.py`):
 the answer, the steps and the bills as basic-catalog components plus their data, never HTML. Beside an answer that

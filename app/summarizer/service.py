@@ -206,7 +206,7 @@ def step_text(step: dict, names: dict[str, str]) -> str:
 def _load_history(conn, conversation_id: str) -> tuple[list[dict], set[int]]:
     """Earlier turns in this conversation (oldest first), capped to HISTORY, plus every figure they used."""
     rows = conn.execute(
-        """select question, answer, figures from chats where conversation_id = ?
+        """select question, answer, figures, context from chats where conversation_id = ?
            order by created_at asc, rowid asc""", (conversation_id,)).fetchall()
     prior_cents: set[int] = set()
     for row in rows:
@@ -214,8 +214,11 @@ def _load_history(conn, conversation_id: str) -> tuple[list[dict], set[int]]:
             prior_cents.update(int(c) for c in json.loads(row["figures"] or "[]"))
         except (TypeError, ValueError):
             prior_cents.update(dollars_in(row["answer"]))
+        prior_cents.update(dollars_in(row["context"] or ""))  # a saved list's figures may be talked about again
     recent = rows[-HISTORY:] if rows else []
-    return [{"question": r["question"], "answer": r["answer"]} for r in recent], prior_cents
+    # A saved scan, statement or list carries what it showed (context), so "why is this one off?" has its subject.
+    return [{"question": r["question"], "answer": f"{r['answer']}\n{r['context']}" if r["context"] else r["answer"]}
+            for r in recent], prior_cents
 
 
 def _get_conversation(conn, conversation_id: str | None, caller_id: str, person_id: str | None,
@@ -356,6 +359,100 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
     return payload(conversation_id, chat_id, result, bills, steps, summary)
 
 
+# Saved chats that are not a question to the model: a scanned bill, a matched card statement, a list of what waits
+# for a look, or a report. They are kept like any chat (the chats list, reopening, follow-ups), as "note:<kind>" in
+# tools_used, with what to show again in visual {"note": {kind, month, show}}. A list, statement or report is shown
+# again as it stands now when reopened (review_for, reports); a scan keeps its bill.
+NOTE_KINDS = {"scan", "statement", "review", "trend", "family"}
+LIVE_NOTES = {"statement", "review", "trend", "family"}
+SHOWS = {"all", "anomaly", "no_bill"}
+
+
+def note(caller_id: str, body: dict) -> dict:
+    """Saves (or, with chat_id, updates) one such chat. {"conversation_id", "chat_id"}."""
+    kind, person_id = body.get("kind"), body.get("person_id")
+    if kind not in NOTE_KINDS or not isinstance(person_id, str):
+        raise Refused("invalid_note", 422)
+    caller = _caller(caller_id, person_id)
+    question = check_question(body.get("question"))
+    month = body.get("month")
+    if month is not None and not (isinstance(month, str) and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month)):
+        raise Refused("invalid_month", 422)
+    show = body.get("show") or "all"
+    if show not in SHOWS:
+        raise Refused("invalid_note", 422)
+    answer = str(body.get("answer") or "")[:2000]
+    title = str(body.get("title") or question)[:200]
+    ids = body.get("bill_ids") or []
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        raise Refused("invalid_note", 422)
+    # What a list or statement showed, for follow-ups, built here from the flags, never taken from the page: its
+    # amounts become figures a later answer may repeat (_load_history), so they must be real ones.
+    context = ""
+    if kind in ("review", "statement") and month and caller.may("reconcile:read"):
+        from .. import anomalies
+        context = anomalies.review_for(caller, person_id, month, show)["context"]
+    meta = {"note": {"kind": kind, "month": month, "show": show}}
+    with db.session() as conn:
+        people = _people(conn, caller)
+        if not any(p["id"] == person_id for p in people):
+            raise Refused("person_not_found", 404)
+        bill_ids = [b["bill_id"] for b in _bills(conn, ids[:50], caller)]
+        now = db.now()
+        chat_id = body.get("chat_id")
+        if chat_id:  # the same chat, now saved or changed: its words and bill change, nothing else
+            row = conn.execute("""select t.id, t.conversation_id from chats t join conversations c
+                on c.id = t.conversation_id where t.id = ? and c.caller_id = ? and c.person_id = ?""",
+                               (chat_id, caller.id, person_id)).fetchone()
+            if not row:
+                raise Refused("conversation_not_found", 404)
+            conn.execute("update chats set answer = ?, bill_ids = ?, context = ? where id = ?",
+                         (answer, json.dumps(bill_ids), context, chat_id))
+            conn.execute("update conversations set updated_at = ? where id = ?", (now, row["conversation_id"]))
+            return {"conversation_id": row["conversation_id"], "chat_id": chat_id}
+        conversation_id, new = _get_conversation(conn, body.get("conversation_id") or None, caller.id, person_id, title)
+        if new:
+            conn.execute("""insert into conversations (id, caller_id, person_id, title, created_at, updated_at)
+                            values (?, ?, ?, ?, ?, ?)""", (conversation_id, caller.id, person_id, title, now, now))
+        chat_id = db.new_id("ch")
+        conn.execute("""insert into chats (id, conversation_id, question, answer, bill_ids, figures, steps, tools_used,
+                        visual, context, created_at) values (?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?)""",
+                     (chat_id, conversation_id, question, answer, json.dumps(bill_ids), json.dumps([f"note:{kind}"]),
+                      json.dumps(meta), context, now))
+        conn.execute("update conversations set updated_at = ? where id = ?", (now, conversation_id))
+    return {"conversation_id": conversation_id, "chat_id": chat_id}
+
+
+def _note_meta(row) -> dict | None:
+    try:
+        value = json.loads(row["visual"] or "null")
+    except (TypeError, ValueError):
+        return None
+    return value.get("note") if isinstance(value, dict) and isinstance(value.get("note"), dict) else None
+
+
+def _live_note(meta: dict, person_id: str, caller: access.Caller) -> dict | None:
+    """A saved list, statement or report as it stands now: {"summary", "figures"} or None."""
+    from .. import anomalies, reports
+
+    month = meta.get("month")
+    if not month or not person_id:
+        return None
+    if meta["kind"] in ("review", "statement"):
+        if not caller.may("reconcile:read"):
+            return None
+        live = anomalies.review_for(caller, person_id, month, meta.get("show") or "all")
+        # A list says what waits now; a statement keeps what it said when it was matched.
+        return {"summary": live["summary"], "figures": live["summary"]["flags"],
+                "answer": live["answer"] if meta["kind"] == "review" else None}
+    if not caller.may("receipts:read"):
+        return None
+    built = reports.build(meta["kind"], person_id, month)
+    if not built:
+        return None
+    return {"summary": built["summary"], "figures": [1], "answer": built["answer"], "bills": built["bills"]}
+
+
 def list_conversations(caller_id: str, person_id: str | None = None) -> list[dict]:
     """The caller's past chats for one resident (or chats with no resident if person_id is omitted), newest first,
     each with how many questions it has and its latest answer, short."""
@@ -404,7 +501,7 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
         turns = conn.execute(
             """select * from chats where conversation_id = ? order by created_at asc, rowid asc""",
             (conversation_id,)).fetchall()
-        messages = []
+        messages, pending = [], []
         for turn_row in turns:
             ids = json.loads(turn_row["bill_ids"] or "[]")
             try:
@@ -412,15 +509,27 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
             except (TypeError, ValueError):
                 figures = dollars_in(turn_row["answer"])
             bills, steps = _bills(conn, ids, caller), json.loads(turn_row["steps"] or "[]")
-            summary = _saved_picture(turn_row)
+            meta, answer, live = _note_meta(turn_row), turn_row["answer"], None
+            summary = None if meta else _saved_picture(turn_row)
+            if meta and meta["kind"] == "scan" and not bills:
+                answer = f"{answer} It was not saved; scan it again to add it."
+            pending.append((meta, row["person_id"]))
             messages.append({
-                "chat_id": turn_row["id"], "question": turn_row["question"], "answer": turn_row["answer"],
+                "chat_id": turn_row["id"], "question": turn_row["question"], "answer": answer,
                 "figures": _figure_labels(figures), "bill_ids": ids,
                 "bills": bills,
-                "steps": steps, "summary": summary,
-                "a2ui": a2ui.answer_surface(turn_row["id"], turn_row["answer"], bills, steps, figures, summary),
+                "steps": steps, "summary": summary, "note": meta["kind"] if meta else None,
+                "a2ui": a2ui.answer_surface(turn_row["id"], answer, bills, steps, figures or bills, summary),
                 "tools_used": json.loads(turn_row["tools_used"] or "[]"),
                 "created_at": turn_row["created_at"],
             })
+    # Saved lists, statements and reports are drawn again as they stand now (outside the read above: they read too).
+    for message, (meta, person_id) in zip(messages, pending):
+        if meta and meta["kind"] in LIVE_NOTES and (live := _live_note(meta, person_id, caller)):
+            message["summary"] = live["summary"]
+            message["answer"] = live["answer"] or message["answer"]
+            message["bills"] = live.get("bills") or message["bills"]
+            message["a2ui"] = a2ui.answer_surface(message["chat_id"], message["answer"], message["bills"], [],
+                                                  live["figures"], live["summary"])
     return {"conversation_id": row["id"], "person_id": row["person_id"], "title": row["title"],
             "created_at": row["created_at"], "updated_at": row["updated_at"], "messages": messages}

@@ -571,6 +571,24 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
 .detector-more:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .detector-part { transition: none; } }
 
+/* An earlier answer's figures are as of then (chat.js paintSaved). */
+.as-of { margin: var(--sm) 0 0; font-size: 12.5px; color: var(--text-secondary); }
+.btn.as-of-again {
+  height: auto; padding: 0; border: 0; background: none; font: inherit; color: var(--primary);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+
+/* Print or save as PDF: one answer (a family statement) on a page of its own (chat.js printAnswer). */
+.print-copy { display: none; }
+@media print {
+  body.print-one { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  body.print-one > :not(.print-copy) { display: none !important; }
+  body.print-one > .print-copy { display: block; padding: 0; color: #000; background: #FFF; }
+  .print-copy .print-org { margin: 0 0 12px; font-weight: 600; }
+  .print-copy button, .print-copy .bot-label { display: none !important; }
+  .print-copy .msg-bot { max-width: none; }
+}
+
 .task-cards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--md); }
 .task-cards:empty { display: none; }
 .task-card {

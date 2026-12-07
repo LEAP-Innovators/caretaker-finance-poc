@@ -93,9 +93,9 @@ def test_bad_fields_are_refused_in_plain_words(client):
 
 def test_list_bills_is_newest_first_and_capped(client):
     everyone = lookups.Ledger(None).list_bills(limit=50)
-    assert everyone["bill_count"] == 70 and len(everyone["bills"]) == lookups.LIST_LIMIT
+    assert everyone["bill_count"] == 70 + 15 and len(everyone["bills"]) == lookups.LIST_LIMIT  # 15 earlier: seed/history.json
     found = lookups.Ledger(None).list_bills("p_a", limit=3)
-    assert found["bill_count"] == 11 and len(found["bills"]) == 3
+    assert found["bill_count"] == 11 + 15 and len(found["bills"]) == 3  # Agnes: 11 in November, 15 earlier
     dates = [b["bill_date"] for b in everyone["bills"]]
     assert dates == sorted(dates, reverse=True)
 

@@ -1,0 +1,547 @@
+{
+ "bills": [
+  {
+   "id": "h_0001",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Aldi",
+   "bill_date": "2026-08-04",
+   "total_cents": 4700,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Whole Milk 1 gal",
+     "quantity": "1",
+     "total_cents": 329,
+     "category": "groceries"
+    },
+    {
+     "description": "Wheat Bread",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "groceries"
+    },
+    {
+     "description": "Large Eggs 12ct",
+     "quantity": "1",
+     "total_cents": 389,
+     "category": "groceries"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "1",
+     "total_cents": 112,
+     "category": "groceries"
+    },
+    {
+     "description": "Apples 3 lb",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "groceries"
+    },
+    {
+     "description": "Chicken Breast 2 lb",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "groceries"
+    },
+    {
+     "description": "Oatmeal 42 oz",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "groceries"
+    },
+    {
+     "description": "Orange Juice 52 oz",
+     "quantity": "1",
+     "total_cents": 399,
+     "category": "groceries"
+    },
+    {
+     "description": "Cheddar Cheese 8 oz",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    },
+    {
+     "description": "Frozen Vegetables",
+     "quantity": "2",
+     "total_cents": 498,
+     "category": "groceries"
+    },
+    {
+     "description": "Yogurt 32 oz",
+     "quantity": "1",
+     "total_cents": 379,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 2 lb",
+     "quantity": "1",
+     "total_cents": 229,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "h_0002",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Rite Aid",
+   "bill_date": "2026-08-09",
+   "total_cents": 2895,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Vitamin D3",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Lip Balm",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "personal care"
+    },
+    {
+     "description": "Body Lotion",
+     "quantity": "1",
+     "total_cents": 699,
+     "category": "personal care"
+    },
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "personal care"
+    },
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 599,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "h_0003",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Riverside Family Clinic",
+   "bill_date": "2026-08-12",
+   "total_cents": 2500,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2500,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "h_0004",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Dollar General",
+   "bill_date": "2026-08-15",
+   "total_cents": 628,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Paper Towels",
+     "quantity": "1",
+     "total_cents": 399,
+     "category": "household"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 229,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "h_0005",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Speedway",
+   "bill_date": "2026-08-18",
+   "total_cents": 3100,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3100,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "h_0006",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Aldi",
+   "bill_date": "2026-09-04",
+   "total_cents": 4737,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Whole Milk 1 gal",
+     "quantity": "1",
+     "total_cents": 366,
+     "category": "groceries"
+    },
+    {
+     "description": "Wheat Bread",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "groceries"
+    },
+    {
+     "description": "Large Eggs 12ct",
+     "quantity": "1",
+     "total_cents": 389,
+     "category": "groceries"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "1",
+     "total_cents": 112,
+     "category": "groceries"
+    },
+    {
+     "description": "Apples 3 lb",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "groceries"
+    },
+    {
+     "description": "Chicken Breast 2 lb",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "groceries"
+    },
+    {
+     "description": "Oatmeal 42 oz",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "groceries"
+    },
+    {
+     "description": "Orange Juice 52 oz",
+     "quantity": "1",
+     "total_cents": 399,
+     "category": "groceries"
+    },
+    {
+     "description": "Cheddar Cheese 8 oz",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    },
+    {
+     "description": "Frozen Vegetables",
+     "quantity": "2",
+     "total_cents": 498,
+     "category": "groceries"
+    },
+    {
+     "description": "Yogurt 32 oz",
+     "quantity": "1",
+     "total_cents": 379,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 2 lb",
+     "quantity": "1",
+     "total_cents": 229,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "h_0007",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Rite Aid",
+   "bill_date": "2026-09-09",
+   "total_cents": 2932,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Vitamin D3",
+     "quantity": "1",
+     "total_cents": 936,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Lip Balm",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "personal care"
+    },
+    {
+     "description": "Body Lotion",
+     "quantity": "1",
+     "total_cents": 699,
+     "category": "personal care"
+    },
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "personal care"
+    },
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 599,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "h_0008",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Riverside Family Clinic",
+   "bill_date": "2026-09-12",
+   "total_cents": 2537,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2537,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "h_0009",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Dollar General",
+   "bill_date": "2026-09-15",
+   "total_cents": 665,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Paper Towels",
+     "quantity": "1",
+     "total_cents": 436,
+     "category": "household"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 229,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "h_0010",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Speedway",
+   "bill_date": "2026-09-18",
+   "total_cents": 3137,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3137,
+     "category": "transport"
+    }
+   ]
+  },
+  {
+   "id": "h_0011",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Aldi",
+   "bill_date": "2026-10-04",
+   "total_cents": 4679,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Whole Milk 1 gal",
+     "quantity": "1",
+     "total_cents": 308,
+     "category": "groceries"
+    },
+    {
+     "description": "Wheat Bread",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "groceries"
+    },
+    {
+     "description": "Large Eggs 12ct",
+     "quantity": "1",
+     "total_cents": 389,
+     "category": "groceries"
+    },
+    {
+     "description": "Bananas 2 lb",
+     "quantity": "1",
+     "total_cents": 112,
+     "category": "groceries"
+    },
+    {
+     "description": "Apples 3 lb",
+     "quantity": "1",
+     "total_cents": 479,
+     "category": "groceries"
+    },
+    {
+     "description": "Chicken Breast 2 lb",
+     "quantity": "1",
+     "total_cents": 899,
+     "category": "groceries"
+    },
+    {
+     "description": "Oatmeal 42 oz",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "groceries"
+    },
+    {
+     "description": "Orange Juice 52 oz",
+     "quantity": "1",
+     "total_cents": 399,
+     "category": "groceries"
+    },
+    {
+     "description": "Cheddar Cheese 8 oz",
+     "quantity": "1",
+     "total_cents": 289,
+     "category": "groceries"
+    },
+    {
+     "description": "Frozen Vegetables",
+     "quantity": "2",
+     "total_cents": 498,
+     "category": "groceries"
+    },
+    {
+     "description": "Yogurt 32 oz",
+     "quantity": "1",
+     "total_cents": 379,
+     "category": "groceries"
+    },
+    {
+     "description": "Rice 2 lb",
+     "quantity": "1",
+     "total_cents": 229,
+     "category": "groceries"
+    }
+   ]
+  },
+  {
+   "id": "h_0012",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Rite Aid",
+   "bill_date": "2026-10-09",
+   "total_cents": 2874,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Vitamin D3",
+     "quantity": "1",
+     "total_cents": 878,
+     "category": "pharmacy"
+    },
+    {
+     "description": "Lip Balm",
+     "quantity": "1",
+     "total_cents": 249,
+     "category": "personal care"
+    },
+    {
+     "description": "Body Lotion",
+     "quantity": "1",
+     "total_cents": 699,
+     "category": "personal care"
+    },
+    {
+     "description": "Toothpaste",
+     "quantity": "1",
+     "total_cents": 449,
+     "category": "personal care"
+    },
+    {
+     "description": "Shampoo",
+     "quantity": "1",
+     "total_cents": 599,
+     "category": "personal care"
+    }
+   ]
+  },
+  {
+   "id": "h_0013",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Riverside Family Clinic",
+   "bill_date": "2026-10-12",
+   "total_cents": 2479,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Office Visit Copay",
+     "quantity": "1",
+     "total_cents": 2479,
+     "category": "medical"
+    }
+   ]
+  },
+  {
+   "id": "h_0014",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Dollar General",
+   "bill_date": "2026-10-15",
+   "total_cents": 607,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Paper Towels",
+     "quantity": "1",
+     "total_cents": 378,
+     "category": "household"
+    },
+    {
+     "description": "Dish Soap",
+     "quantity": "1",
+     "total_cents": 229,
+     "category": "household"
+    }
+   ]
+  },
+  {
+   "id": "h_0015",
+   "person_id": "p_a",
+   "caretaker_id": "c_1",
+   "shop": "Speedway",
+   "bill_date": "2026-10-18",
+   "total_cents": 3079,
+   "tax_cents": 0,
+   "items": [
+    {
+     "description": "Unleaded Fuel",
+     "quantity": "1",
+     "total_cents": 3079,
+     "category": "transport"
+    }
+   ]
+  }
+ ]
+}

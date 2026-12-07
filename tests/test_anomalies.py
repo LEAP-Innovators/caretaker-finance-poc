@@ -141,7 +141,7 @@ def test_a_reader_can_open_but_not_clear(client):
     statement(client)
     a_copy(client)
     body = client.get("/anomalies/review?person_id=p_a&month=2026-11", headers={"X-Caller": "o_1"}).json()
-    assert {a["do"] for i in items(body) for a in i["actions"]} <= {"open", "review"}
+    assert {a["do"] for i in items(body) for a in i["actions"]} <= {"open", "review", "bills"}
     assert client.post("/anomalies/flags/f_dup/not-a-copy", headers={"X-Caller": "o_1"}).status_code == 403
 
 
@@ -172,3 +172,57 @@ def test_not_a_copy_counts_the_bill_again_once(client):
     assert bill["duplicate_of"] is None and flag["status"] == "closed" and review["reviewer"] == "s_1"
     assert total() == before + bill["total_cents"]
     assert client.post("/anomalies/flags/f_missing/not-a-copy").status_code == 404
+
+
+def test_not_a_copy_matches_the_card_payment_still_waiting_for_that_bill(client):
+    statement(client)
+    space = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
+    missing = next(f for f in space["flags"] if f["kind"] == "missing_receipt")
+    with db.session() as conn:  # the missing bill was saved, but marked as a copy of another bill
+        other = conn.execute("select id from bills where person_id = 'p_a' limit 1").fetchone()["id"]
+        conn.execute("""insert into bills (id, person_id, caretaker_id, shop, bill_date, total_cents, tax_cents, status,
+                        duplicate_of, created_at) values ('b_cvs', 'p_a', 'c_1', 'CVS Pharmacy', ?, ?, 0, 'saved', ?, ?)""",
+                     (missing["line_date"], abs(missing["amount_cents"]), other, db.now()))
+        conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
+                        values ('f_cvs', 'duplicate_bill', 'b_cvs', 'A copy?', 'open', ?)""", (db.now(),))
+    body = client.post("/anomalies/flags/f_cvs/not-a-copy").json()
+    assert [m["card_line_id"] for m in body["matched_card_lines"]] == [missing["card_line_id"]]
+    after = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
+    assert all(f["id"] != missing["id"] for f in after["flags"]) and after["matched"] == space["matched"] + 1
+
+
+# Spending spikes: Agnes Ellis has three earlier months of bills (seed/history.json); November's medical bills cost
+# far more than in a usual month, and nothing else moved that much.
+def test_a_category_far_above_a_usual_month_is_a_spike(client):
+    spikes = client.get(URL).json()["spikes"]
+    assert [(s["category"], s["usual_cents"]) for s in spikes] == [("medical", 2500)]
+    assert spikes[0]["cents"] >= 2 * spikes[0]["usual_cents"]
+
+
+def test_no_spike_without_three_months_to_compare(client):
+    assert client.get("/anomalies?person_id=p_b&month=2026-11").json()["spikes"] == []
+    assert client.get("/anomalies?person_id=p_a&month=2026-10").json()["spikes"] == []  # only two months before it
+
+
+def test_a_spike_is_in_the_review_and_can_be_checked_once(client):
+    url = "/anomalies/review?person_id=p_a&month=2026-11"
+    spike = items(client.get(url).json())[0]
+    assert spike["what"] == "Spending is up: Medical"
+    assert [(a["label"], a["do"]) for a in spike["actions"]] == [
+        ("Checked, it is right", "clear_spike"), ("Open bills", "bills")]
+    assert all(i["what"] != spike["what"] for i in items(client.get(url + "&show=no_bill").json()))
+    check = {"person_id": "p_a", "month": "2026-11", "category": "medical"}
+    assert client.post("/anomalies/spikes/clear", json=check, headers={"X-Caller": "o_1"}).status_code == 403
+    assert client.post("/anomalies/spikes/clear", json=check).status_code == 200
+    assert client.post("/anomalies/spikes/clear", json=check).status_code == 200  # twice is harmless
+    assert client.get(URL).json()["spikes"] == []
+    assert all(i["what"] != spike["what"] for i in items(client.get(url).json()))
+    with db.session() as conn:
+        assert conn.execute("select reviewer from spike_reviews").fetchone()["reviewer"] == "s_1"
+
+
+def test_only_a_real_spike_can_be_checked(client):
+    wrong = {"person_id": "p_a", "month": "2026-11", "category": "groceries"}
+    assert client.post("/anomalies/spikes/clear", json=wrong).status_code == 404
+    other = {"person_id": "p_a", "month": "2026-11", "category": "medical"}
+    assert client.post("/anomalies/spikes/clear", json=other, headers={"X-Caller": "c_2"}).status_code in (403, 404)

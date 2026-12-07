@@ -155,6 +155,24 @@
     if (visible()) { refreshHome(); refreshList(); }  // closed: it loads when the orb opens it
   }
 
+  // A scan, a statement, a list of what waits, or a report is kept as a chat too (POST /chats/note): it is in the side
+  // list and opens again later (a list or a report as it stands then). Only the chat still open takes its id; a note
+  // that cannot be saved costs nothing, the work itself is done.
+  const notes = new Map();  // a scanned bill's draft_id -> its chat, so saving the bill updates the same chat
+  async function keepNote(fields, ticket = asking) {
+    try {
+      const kept = await api("/chats/note", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ person_id: fields.person_id ?? person(), conversation_id: fields.chat_id ? null : conversationId, ...fields }),
+      });
+      if (ticket === asking && mode === "thread") { conversationId = kept.conversation_id; markOpen(); }
+      refreshList();
+      return kept;
+    } catch {
+      return null;
+    }
+  }
+
   // Scroll inside the chat only.
   const scrollThread = (top, smooth = !still()) => {
     thread.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
@@ -292,6 +310,7 @@
       fold: folded,
       onAction: ({ action }, node) => {
         if (action.name === "open_bill") app.showBill(action.context);
+        else if (action.name === "open_page" && action.context.page === "print") printAnswer(node);
         else if (action.name === "open_page") app.open(action.context.page, action.context.month);
         else if (action.name === "flag_action") flagAction(action.context, node);
       },
@@ -302,9 +321,10 @@
   // checked, scan the missing bill, or open Card statements. The same calls as the Card statements page, so both agree.
   const FLAG_GONE = "Already handled. Card statements has the latest.";
   const DONE = { choose: "Matched. The card payment now has its bill.", not_copy: "Done. It counts as its own bill now.",
-    resolve: "Cleared. Marked as checked." };
+    resolve: "Cleared. Marked as checked.", clear_spike: "Checked. It is no longer shown for this month." };
   async function flagAction(act, node) {
     if (act.do === "review") { app.open("reconcile", act.month); return; }
+    if (act.do === "bills") { app.open("receipts", act.month); return; }
     if (act.do === "open") { app.showBill({ bill_id: act.bill_id, person_id: act.person_id, bill_date: act.bill_date }); return; }
     if (act.do === "scan") {
       app.uploadFor({ person_id: act.person_id, line_date: act.line_date, amount_cents: act.amount_cents, description: act.description });
@@ -317,14 +337,20 @@
     buttons.forEach((b) => { b.disabled = true; });
     if (node) working(node, true, label);
     const id = encodeURIComponent(act.flag_id);
-    const path = act.do === "not_copy" ? `/anomalies/flags/${id}/not-a-copy`
+    const path = act.do === "clear_spike" ? "/anomalies/spikes/clear"
+      : act.do === "not_copy" ? `/anomalies/flags/${id}/not-a-copy`
       : `/reconcile/flags/${id}/${act.do === "choose" ? "choose" : "resolve"}`;
+    const sent = act.do === "choose" ? { bill_id: act.bill_id }
+      : act.do === "clear_spike" ? { person_id: act.person_id, month: act.month, category: act.description } : null;
     let said;
+    let reply = null;
     try {
-      await api(path, act.do === "choose"
-        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bill_id: act.bill_id }) }
+      reply = await api(path, sent
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) }
         : { method: "POST" });
       said = DONE[act.do] ?? DONE.resolve;
+      const paid = act.do === "not_copy" ? reply?.matched_card_lines?.[0] : null;
+      if (paid) said += ` It matches the card payment of ${money(Math.abs(paid.amount_cents))} on ${day(paid.line_date)}.`;
     } catch (error) {
       // The item is still open: say why beside it, and leave the other choices to pick from.
       const keep = (text, drop = false) => {
@@ -403,8 +429,28 @@
       const { bot, label, body } = botMessage(false);
       $("chat-messages").append(mine, bot);
       showAnswer({ mine, bot, label, thinking: null, body }, msg, false);
+      // Figures an earlier answer gave are as of then: say so, and offer to ask again. Lists, statements and reports
+      // (notes) are drawn as they stand now, so they need no such line.
+      if (!msg.note && (msg.figures?.length || msg.summary) && msg.created_at && daysAgo(msg.created_at) >= 1) {
+        const at = new Date(msg.created_at);
+        body.append(el("p", { className: "as-of" },
+          el("span", { textContent: `Figures as of ${dayFormat2.format(at)}, ${timeFormat.format(at)}. ` }),
+          button("Ask again", "as-of-again", () => ask(msg.question))));
+      }
     }
     scrollThread(thread.scrollHeight, false);
+  }
+
+  // Print or save as PDF: only this answer (a family statement), on a page of its own.
+  function printAnswer(node) {
+    const message = node?.closest(".msg-bot");
+    if (!message) { window.print(); return; }
+    const copy = el("div", { className: "print-copy" }, el("p", { className: "print-org", textContent: facility }), message.cloneNode(true));
+    copy.querySelectorAll("details").forEach((fold) => { fold.open = true; });  // the bills behind it go on paper too
+    document.body.append(copy);
+    document.body.classList.add("print-one");
+    window.addEventListener("afterprint", () => { copy.remove(); document.body.classList.remove("print-one"); }, { once: true });
+    window.print();
   }
 
   async function ask(text) {
@@ -731,6 +777,13 @@ ${row.last}` : row.title },
       toEnd(line);
       live.textContent = text;
       document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: who, draft_id: draft.draft_id, from: "assist" } }));
+      const kept = notes.get(draft.draft_id);
+      if (kept) {
+        notes.delete(draft.draft_id);
+        const shop = saved.shop || draft.shop || "The bill";
+        keepNote({ kind: "scan", person_id: who, chat_id: kept.chat_id, question: kept.question, bill_ids: [saved.id],
+          answer: `Saved ${shop}, ${money(saved.total_cents ?? draft.total_cents ?? 0)}, to ${personName()}'s bills. ${text.startsWith("Saved. ") ? text.slice(7) : ""}`.trim() });
+      }
       refreshHome();
     } catch (error) {
       working(save, false, "Save bill");
@@ -768,6 +821,9 @@ ${row.last}` : row.title },
       header();
       live.textContent = summary;
       toStart(turn.mine);
+      const total = draft.total_cents != null ? ` · ${money(draft.total_cents)}` : "";
+      keepNote({ kind: "scan", person_id: who, question: text, title: `${draft.shop || "A"} bill${total}`, answer: summary }, ticket)
+        .then((kept) => { if (kept && draft.draft_id) notes.set(draft.draft_id, { chat_id: kept.chat_id, question: text }); });
     } catch (error) {
       if (ticket !== asking) return;
       URL.revokeObjectURL(thumb);
@@ -812,6 +868,8 @@ ${row.last}` : row.title },
       live.textContent = summary;
       toStart(turn.mine);
       document.dispatchEvent(new CustomEvent("statementimported", { detail: { person_id: who, month } }));
+      keepNote({ kind: "statement", person_id: who, month, question: text, title: `Card statement · ${monthName(month)}`,
+        answer: summary }, ticket);
       refreshHome();
     } catch (error) {
       if (ticket !== asking) return;
@@ -855,7 +913,8 @@ ${row.last}` : row.title },
       return row;
     });
     // The rows say how many; the heading only says when nothing waits at all.
-    const waiting = found.groups.some((g) => g.key !== "saved" && g.open) || found.other_bills > 0;
+    const spikes = found.spikes ?? [];
+    const waiting = found.groups.some((g) => g.key !== "saved" && g.open) || found.other_bills > 0 || spikes.length > 0;
     const section = el("div", { className: "detector" },
       el("div", { className: "detector-head" },
         el("p", { className: "detector-title", textContent: "Anomaly Detector" }),
@@ -867,32 +926,66 @@ ${row.last}` : row.title },
       more.addEventListener("click", () => reviewAnomalies("anomaly"));
       section.append(more);
     }
+    // A category that cost far more than in a usual month (app/anomalies.py spikes): one line, the biggest named.
+    if (spikes.length) {
+      const top = spikes[0];
+      const rest = spikes.length > 1 ? ` and ${spikes.length - 1} more` : "";
+      const up = el("button", { type: "button", className: "detector-more",
+        textContent: `Spending is up: ${top.label}, ${money(top.cents)} (usually ${money(top.usual_cents)})${rest} ›` });
+      up.addEventListener("click", () => reviewAnomalies("anomaly"));
+      section.append(up);
+    }
     return section;
   }
 
   // Reviewing by hand: what waits for the month opens in a chat of its own, each item with Open bill / Review and the
   // ways to clear it (GET /anomalies/review; the buttons are the flag actions above). No model is asked.
   const REVIEW_TITLE = { all: "To check", anomaly: "Anomalies", no_bill: "No bill saved" };
-  async function reviewAnomalies(show) {
+  const REVIEW_ASK = { all: "what to check", anomaly: "what looks off", no_bill: "card payments with no bill" };
+  function reviewAnomalies(show) {
+    const month = app.month();
+    builtAnswer({ title: `${REVIEW_TITLE[show]} · ${monthName(month)}`, question: `Show ${REVIEW_ASK[show]} for ${monthName(month)}.`,
+      url: "/anomalies/review", query: { month, show }, note: { kind: "review", month, show },
+      failed: "Could not open that list right now. Try again shortly." });
+  }
+
+  // Reports from the + menu (app/reports.py): built by code from the saved bills, kept as a chat that shows them as
+  // they stand when reopened. The family statement prints on its own (Print or save as PDF).
+  const REPORTS = {
+    family: { url: "/reports/family-statement", title: "Family statement",
+      ask: (name, month) => `Make ${name}'s family statement for ${monthName(month)}.` },
+    trend: { url: "/reports/trend", title: "Spending over 6 months",
+      ask: (name, month) => `Show ${name}'s spending over the six months to ${monthName(month)}.` },
+  };
+  function openReport(kind) {
+    const month = app.month();
+    const report = REPORTS[kind];
+    builtAnswer({ title: `${report.title} · ${monthName(month)}`, question: report.ask(personName() || "this resident", month),
+      url: report.url, query: { month }, note: { kind, month }, failed: "Could not make that report right now. Try again shortly." });
+  }
+
+  // An answer the app builds by code (no model), in a chat of its own: the question as if typed, the answer card, and
+  // the chat kept in the side list.
+  async function builtAnswer({ title, question, url, query, note, failed }) {
     const who = person();
     if (!who) return;
-    const month = app.month();
-    startThread(`${REVIEW_TITLE[show]} · ${monthName(month)}`, true);
+    startThread(title, true);
     const ticket = ++asking;
+    const mine = bubble(question);
     const { bot, label, thinking, body } = botMessage(true);
-    $("chat-messages").append(bot);
-    const turn = { mine: null, bot, label, thinking, body };
+    $("chat-messages").append(mine, bot);
+    const turn = { mine, bot, label, thinking, body };
     try {
-      const reply = await api(`/anomalies/review?${new URLSearchParams({ person_id: who, month, show })}`);
+      const reply = await api(`${url}?${new URLSearchParams({ person_id: who, ...query })}`);
       if (ticket !== asking || who !== person()) return;
       showAnswer(turn, reply, false);
       scrollThread(0, false);
+      keepNote({ ...note, person_id: who, question, title, answer: reply.answer }, ticket);
     } catch {
       if (ticket !== asking) return;
       stopTimers();
-      bot.remove();
       goHome();
-      status("Could not open that list right now. Try again shortly.", "error");
+      status(failed, "error");
     }
   }
 
@@ -978,6 +1071,8 @@ ${row.last}` : row.title },
       ["Read bill photos", "Shop, date, total and each item, sorted into categories", Boolean(health)],
       ["Match card statements", "Every card payment checked against a saved bill", Boolean(health)],
       ["Answer questions", "Figures from saved bills, with the bills behind them", Boolean(health) && health.model !== "off"],
+      ["Family statements", "A month's spending by category, ready to print or save as PDF", Boolean(health)],
+      ["Spending over time", "Six months side by side, and what moved", Boolean(health)],
       ["Linked payments", "Which payment paid for which bill", Boolean(health) && health.graph === "neo4j"],
     ];
     const main = el("article", { className: "helper-card main" },
@@ -994,6 +1089,7 @@ ${row.last}` : row.title },
       ["Unusual amounts", "A first big bill from a shop, or a spike above what is usual there"],
       ["Missing bills", "A card payment with no saved bill behind it"],
       ["Payment and bill differ", "A tip or tax that makes the card payment and the bill a little different"],
+      ["Spending spikes", "A category that cost far more than in a usual month"],
     ];
     const watcher = el("article", { className: "helper-card" },
       el("div", { className: "helper-head" }, el("span", { className: "helper-icon" }, icon("flag", 18)),
@@ -1149,6 +1245,8 @@ ${row.last}` : row.title },
   });
   $("add-bill").addEventListener("click", () => { closeMenu(); pickPhoto(); });
   $("add-statement").addEventListener("click", () => { closeMenu(); pickStatement(); });
+  $("add-family").addEventListener("click", () => { closeMenu(); openReport("family"); });
+  $("add-trend").addEventListener("click", () => { closeMenu(); openReport("trend"); });
   document.addEventListener("click", (event) => { if (!menu.hidden && !event.target.closest("#add-menu, #chat-add")) closeMenu(); });
   menu.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.preventDefault(); closeMenu(); $("chat-add").focus(); }  // the menu only, not NDC Assist

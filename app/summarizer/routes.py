@@ -71,6 +71,15 @@ async def chats(person_id: str | None = None, caller: access.Caller = Depends(AS
         raise HTTPException(error.status, error.reason) from None
 
 
+@router.post("/chats/note")
+async def save_note(body: dict = Body(...), caller: access.Caller = Depends(ASK)):
+    """A scanned bill, a matched statement, a list of what waits, or a report, kept as a chat (service.note)."""
+    try:
+        return await run_in_threadpool(service.note, caller.id, body)
+    except service.Refused as error:
+        raise HTTPException(error.status, error.reason) from None
+
+
 @router.get("/chats/{conversation_id}")
 async def open_chat(conversation_id: str, caller: access.Caller = Depends(ASK)):
     try:
