@@ -19,7 +19,7 @@ MODEL_DIRECT = ("UPSTREAM_MODEL", "UPSTREAM_EMBED_MODEL", "UPSTREAM_API_BASE", "
 CLEARED = ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY", *MODEL_DIRECT,
            "TEMPORAL_ADDRESS", "GRAPH_NAME", "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA",
            "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY", "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS",
-           "TEMPORAL_QUEUE_PREFIX")
+           "TEMPORAL_QUEUE_PREFIX", "SAFE_CONTAINER_URL", "SAFE_STORAGE_CONNECTION_STRING")
 
 
 
@@ -62,15 +62,28 @@ def fresh(tmp_path, monkeypatch, database):
     monkeypatch.setenv("DRAFT_CACHE", str(cache))
     monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))  # a developer's own .env never reaches the tests
+    monkeypatch.setenv("SAFE_DIR", str(tmp_path / "safe"))
+    monkeypatch.setenv("SAFE_SEED", "0")  # the policies are read in only for the tests that ask them (`policies`)
     for name in CLEARED:
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 
 
+
+
+@pytest.fixture
+def policies(fresh, monkeypatch):
+    """SAFE starts with the seed's company policies, read in before the test goes on. Ask for it before `client`."""
+    monkeypatch.setenv("SAFE_SEED", "1")
+    yield
+
+
 @pytest.fixture
 def client(fresh):
     from app.main import app
+    from app.safe import flow as safe_flow
     with TestClient(app, headers={"X-Caller": "s_1"}) as test_client:  # an admin; tests/test_access.py covers roles
+        test_client.portal.call(safe_flow.wait_for_reading)
         yield test_client
 
 

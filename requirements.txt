@@ -9,6 +9,7 @@ temporalio==1.36.1
 psycopg[binary]==3.2.13
 psycopg-pool==3.2.7
 mcp==2.3.0
+pypdf==6.4.0
 pytest
 requests
 azure-identity>=1.17,<2

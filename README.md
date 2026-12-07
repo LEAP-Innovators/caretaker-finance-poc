@@ -18,8 +18,15 @@ The spec (what each part builds, the shared contract, rubrics and evals) is the 
 
 Reconciliation starts with its rules in place and tested (`tests/reconcile`): the statement reader, matcher and
 unusual-amount check. The Summarizer's chat works end to end: the spending look-ups, `POST /chat` as a Temporal
-workflow, the NDC Assist chat (the first screen) with the bills behind each answer, the fund rules with PageIndex
-(`seed/fund_rules.index.json`), the graph look-ups, and evals E9 to E12 and E14.
+workflow, the NDC Assist chat (the first screen) with the bills behind each answer, the policy look-up (SAFE, below),
+the graph look-ups, and evals E9 to E12 and E14.
+
+SAFE (`app/safe/`, the Policies page) keeps the policies. It is an internal admin tool: who has SAFE access uploads a
+policy (PDF, Markdown or text); it is kept in Azure Blob storage, read into sections and rules in PostgreSQL and a
+knowledge graph (`<GRAPH_NAME>_safe`), and asked with answers that cite the section. Company policy comes first; an own
+policy that allows more than company policy is flagged. The company policies at the start are the published rules, not
+made up: 42 CFR 483.10(f)(10)-(11) (resident funds) and the SSA Guide for Organizational Representative Payees
+(`seed/policies/`). The chat asks SAFE; other clients reach it at `/safe/mcp`. Evals E15 and E16.
 
 The Anomaly Detector (`app/anomalies.py`) sorts each month into saved bill, anomaly and no bill saved, and names a
 category that cost far more than in a usual month (a spending spike, judged on the three months before). Each item can
@@ -136,7 +143,7 @@ same checks, so an agent never sees or does more than the person it acts for.
 
 The tests and evals need the app's PostgreSQL (`docker compose up -d app-db`): each test works in a schema and
 graph of its own, dropped after it, so the real tables are never touched (`TEST_DATABASE_URL` points them at another
-database). The plain eval run needs no Azure and no model: E9 to E12 and E14 (the chat's guardrails: off-topic questions get one fixed line, and with a resident picked only their data is read) use a scripted model that makes each golden question's look-up. `--live` reads the labelled photos with Azure and asks the golden questions to the real model behind the gateway (keys in `.env`).
+database). The plain eval run needs no Azure and no model: E9 to E12 and E14 (the chat's guardrails: off-topic questions get one fixed line, and with a resident picked only their data is read) use a scripted model that makes each golden question's look-up; E15 and E16 ask SAFE the golden policy questions (`evals/safe_golden.json`) and check a clash is flagged. `--live` reads the labelled photos with Azure and asks the golden questions to the real model behind the gateway (keys in `.env`).
 `tests/test_platform_live.py` runs a scan through Temporal, a call through LiteLLM into Langfuse, a saved bill through
 matching into the graph, and an agent's scan across the Nexus endpoint when `docker compose` is up; it is skipped
 otherwise.

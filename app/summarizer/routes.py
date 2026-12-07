@@ -8,7 +8,7 @@
     DELETE /chats/{id}      deletes it for good, with its answers and their feedback (owner only)
 
 Built and tested (tests/summarizer, evals E9-E12 and E14):
-    lookups.py     spend_total, spend_by, list_bills, open_flags, fund_rules, graph look-ups
+    lookups.py     spend_total, spend_by, list_bills, open_flags, policies (SAFE), graph look-ups
     turn.py        the question loop: at most 4 look-ups, history from the conversation, the guarded answer
     guards.py      the answer rules and the guards (figures from this turn or earlier in the conversation)
     guardrails     off-topic questions get one fixed line; with a resident picked, only their data is read (E14)

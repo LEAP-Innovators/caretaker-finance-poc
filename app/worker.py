@@ -21,9 +21,10 @@ from . import db, env, temporal
 from .flows import steps as flows_steps
 from .receipts import steps as receipts_steps
 from .reconcile import steps as reconcile_steps
+from .safe import steps as safe_steps
 from .summarizer import steps as summarizer_steps
 
-PARTS = [receipts_steps, reconcile_steps, summarizer_steps, flows_steps]
+PARTS = [receipts_steps, reconcile_steps, summarizer_steps, flows_steps, safe_steps]
 RETRY_SECONDS = 5
 log = logging.getLogger("caretaker.worker")
 

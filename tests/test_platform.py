@@ -16,7 +16,7 @@ from .conftest import MODEL_DIRECT, scan
 
 def test_every_role_names_real_permissions():
     assert set(access.permissions()) == {"receipts:read", "receipts:write", "reconcile:read", "reconcile:write",
-                                         "summarizer:ask"}
+                                         "summarizer:ask", "safe:read", "safe:write", "safe:manage"}
     assert access.roles()["callers"]["o_1"] == "fund_officer"
 
 
@@ -63,7 +63,8 @@ def test_the_category_list_needs_no_caller(client):
 
 def test_health_says_how_work_runs(client):
     assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model": "off",
-                                            "graph": "off", "search": "off", "tracing": "off"}
+                                            "graph": "off", "search": "off", "tracing": "off",
+                                            "policies": "local"}
 
 
 # Model gateway -----------------------------------------------------------------------------------------------------

@@ -20,12 +20,16 @@
   let people = [];
 
   // No sign-in in the PoC: the API is called as the picked person's caretaker (see app/access.py).
-  async function api(path, options = {}) {
+  function request(path, options = {}) {
     const caller = people.find((p) => p.id === picker.value)?.caretaker_id;
     const headers = new Headers(options.headers);
-    if (caller) headers.set("X-Caller", caller);
+    if (caller && !headers.has("X-Caller")) headers.set("X-Caller", caller);  // a page may act as someone else (SAFE)
     // Relative to the page, so the app also works under a path (a gateway's /<env>/<service>/), not only at /.
-    const response = await fetch(new URL(path.replace(/^\//, ""), document.baseURI), { ...options, headers });
+    return fetch(new URL(path.replace(/^\//, ""), document.baseURI), { ...options, headers });
+  }
+
+  async function api(path, options = {}) {
+    const response = await request(path, options);
     const body = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
     if (!response.ok) {
       const error = new Error(body?.detail ?? `HTTP ${response.status}`);
@@ -36,10 +40,22 @@
     return body;
   }
 
+  // A file the API keeps (a policy's original), as a Blob: same caller header and relative path as api().
+  async function file(path, options = {}) {
+    const response = await request(path, options);
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  }
+
   const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
   window.app = {
     api,
+    file,
     person: () => picker.value,
     personName: () => people.find((p) => p.id === picker.value)?.name ?? "",
     money: (cents) => (cents === null || cents === undefined ? "" : dollars.format(cents / 100)),

@@ -233,7 +233,9 @@ def drop_schema(name: str) -> None:
             pool.close()
     with psycopg.connect(url(), autocommit=True, connect_timeout=10) as raw:
         raw.execute(f'drop schema if exists "{name}" cascade')
-        # Its own graph (app/graph.py names it <schema>_graph), when the database has the graph extension.
-        if raw.execute("select to_regclass('ag_catalog.ag_graph') is not null").fetchone()[0] and raw.execute(
-                "select 1 from ag_catalog.ag_graph where name = %s", (f"{name}_graph",)).fetchone():
-            raw.execute("select ag_catalog.drop_graph(%s, true)", (f"{name}_graph",))
+        # Its own graphs (app/graph.py names them <schema>_graph, and SAFE's <schema>_graph_safe), when the database
+        # has the graph extension.
+        if raw.execute("select to_regclass('ag_catalog.ag_graph') is not null").fetchone()[0]:
+            for graph in (f"{name}_graph", f"{name}_graph_safe"):
+                if raw.execute("select 1 from ag_catalog.ag_graph where name = %s", (graph,)).fetchone():
+                    raw.execute("select ag_catalog.drop_graph(%s, true)", (graph,))

@@ -84,10 +84,14 @@ def _agtype(text: Any) -> Any:
     return json.loads(re.sub(r"::(vertex|edge|path)\b", "", str(text)))
 
 
-def _cypher(conn, statement: str, params: dict | None = None, columns: tuple[str, ...] = ("done",)) -> list[dict]:
-    """One Cypher statement on the graph, in the connection's transaction. The graph's name and the column names are
-    checked plain names; values only ever travel as the parameter map."""
-    graph = name()
+def _cypher(conn, statement: str, params: dict | None = None, columns: tuple[str, ...] = ("done",),
+            graph: str | None = None) -> list[dict]:
+    """One Cypher statement on the graph (or on `graph`, another graph in the database, such as SAFE's), in the
+    connection's transaction. The graph's name and the column names are checked plain names; values only ever travel
+    as the parameter map."""
+    graph = graph or name()
+    if not NAME.fullmatch(graph):
+        raise ValueError("a graph's name is a plain lower-case name")
     if not all(COLUMN.fullmatch(c) for c in columns):
         raise ValueError("graph columns are plain lower-case names")
     if "$$" in statement:
@@ -98,9 +102,9 @@ def _cypher(conn, statement: str, params: dict | None = None, columns: tuple[str
     return [{c: _agtype(row[c]) for c in columns} for row in rows]
 
 
-def _ensure(conn) -> None:
-    """The graph exists (made the first time; the age extension too, where this user may make it)."""
-    graph = name()
+def _ensure(conn, graph: str | None = None) -> None:
+    """The graph (or `graph`) exists (made the first time; the age extension too, where this user may make it)."""
+    graph = graph or name()
     if graph in _made:
         return
     if not conn.execute("select 1 from pg_extension where extname = 'age'").fetchone():

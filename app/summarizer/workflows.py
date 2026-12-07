@@ -6,7 +6,7 @@
                               answer is saved under the chat id (one turn), so a retried step returns the same answer.
                               conversation_id ties turns together for follow-ups.
 
-Next steps for the fund rules (PageIndex, GraphRAG) are added here as their own steps, called by name.
+Further steps (the policies come from SAFE, app/safe) are added here as their own steps, called by name.
 This file holds only the workflow: it imports nothing from the app, so Temporal can replay it safely.
 """
 from __future__ import annotations

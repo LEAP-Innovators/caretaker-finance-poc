@@ -310,19 +310,30 @@ def test_conversation_belongs_to_caller_and_person(client, scripted):
     }, headers={"X-Caller": "c_1"}).status_code == 409
 
 
-def test_fund_rules_cite_gift_cards_page(client, scripted):
+def test_a_policy_question_cites_the_section_safe_found(policies, client, scripted):
+    asked = "Can we buy a gift for a resident from their funds?"
+
     def complete(messages, specs):
         if messages[-1]["role"] != "tool":
-            return Reply("", [Call("c1", "fund_rules", json.dumps({"question": "Can the fund pay for gift cards?"}))])
+            return Reply("", [Call("c1", "policies", json.dumps({"question": asked}))])
         shown = json.loads(messages[-1]["content"])
-        page = shown["sections"][0]["page"]
-        return Reply(f"No. Gift cards and cash back are not allowed (section 3.3, page {page}).")
+        cite = shown["sections"][0]["cite"]
+        return Reply(f"Yes, if the resident asks for it: gifts purchased on behalf of a resident may be charged ({cite}).")
     scripted["model"] = complete
-    body = client.post("/chat", json={"question": "Can the fund pay for gift cards?", "person_id": "p_a"}).json()
-    assert "gift" in body["answer"].casefold()
-    assert "page 1" in body["answer"].casefold()
-    assert body["tools_used"] == ["fund_rules"]
-    assert any("fund rules" in step.casefold() for step in body["steps"])
+    body = client.post("/chat", json={"question": asked, "person_id": "p_a"}).json()
+    assert "42 CFR 483.10 (f)(11)(ii)" in body["answer"]
+    assert body["tools_used"] == ["policies"]
+    step = next(s for s in body["steps"] if s.startswith("Looked up the policies"))
+    assert "42 CFR 483.10 (f)(11)(ii)" in step  # the step names the policy and its section, not only a page
+
+
+def test_the_policies_look_up_is_only_offered_to_who_may_read_them(client):
+    from app import access
+    from app.summarizer import lookups
+
+    names = [t.name for t in lookups.tools(None, caller=access.caller("c_1"))]
+    assert "policies" in names and "fund_rules" not in names
+    assert "policies" not in [t.name for t in lookups.tools(None)]
 
 
 def test_recently_saved_bill_can_have_an_older_purchase_date(client):

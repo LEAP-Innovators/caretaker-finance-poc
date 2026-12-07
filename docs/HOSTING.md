@@ -10,7 +10,7 @@ first, on a PostgreSQL it starts inside the build; a failing test stops the buil
 | --- | --- |
 | Port | 8080 |
 | Health | liveness `GET /health/live`, readiness `GET /health/ready` (the database answers and Temporal answers) |
-| User and disk | Runs as user 1654. The root disk can be read-only; it writes only under `/tmp` (an empty, writable volume): uploaded photos and new reads |
+| User and disk | Runs as user 1654. The root disk can be read-only; it writes only under `/tmp` (an empty, writable volume): uploaded photos and new reads. Policy files go to Blob storage (below) |
 | Database | PostgreSQL 16 or newer with the Apache AGE extension (below). The app makes its tables on first start |
 | Replicas | **1** for now: one worker per deployment keeps the follow-up work in order |
 | Data | Kept in the database across restarts. The seed (`seed/`) is loaded once, into an empty database |
@@ -25,7 +25,7 @@ Plain settings:
 | `TEMPORAL_ADDRESS` | the Temporal frontend's host and port, as the pod reaches it (no `https://`) |
 | `TEMPORAL_NAMESPACE` | `client_primitive_workflows` |
 | `TEMPORAL_TLS_CA` | path to the Temporal server's CA certificate mounted in the pod, if its TLS uses a private CA (TLS then turns on by itself) |
-| `TEMPORAL_QUEUE_PREFIX` | `hosted-` (the image's default): queues `hosted-receipts`, `hosted-reconcile`, `hosted-summarizer`, `hosted-flows` |
+| `TEMPORAL_QUEUE_PREFIX` | `hosted-` (the image's default): queues `hosted-receipts`, `hosted-reconcile`, `hosted-summarizer`, `hosted-flows`, `hosted-safe` |
 | `TEMPORAL_MAKE_ENDPOINTS` | leave empty: the app makes its Nexus endpoint `hosted-caretaker-receipts`. Set `0` if the server's owner makes it instead |
 | `UPSTREAM_API_BASE` | the Azure OpenAI resource, `https://<resource>.openai.azure.com` |
 | `UPSTREAM_MODEL` | `azure/<chat deployment>`: the model for answers and categories |
@@ -34,6 +34,7 @@ Plain settings:
 | `AZURE_DI_ENDPOINT` | the bill reader (Azure Document Intelligence). Without it only the seed photos read |
 | `GRAPH_NAME` | `caretaker_graph` (the image's default): the graph's name in the database. Empty turns the graph off |
 | `DB_SCHEMA` | optional; the schema the tables live in (default `public`) |
+| `SAFE_CONTAINER_URL` | SAFE's policy files: a Blob container, `https://<account>.blob.core.windows.net/<container>`, reached with the pod's managed identity (`AZURE_CLIENT_ID`, role Storage Blob Data Contributor on the container). Empty keeps them on the pod's disk, lost on restart |
 | `LANGFUSE_HOST` | the Langfuse address, for traces (optional: without it, or without its keys, nothing is traced) |
 | `LANGFUSE_ENVIRONMENT` | optional label on every trace, for example `live` |
 | `LANGFUSE_CONTENT` | optional; `off` keeps questions, answers and model messages out of Langfuse |
@@ -45,6 +46,7 @@ Secrets, from the host's secret store, never in a file or the image:
 | `UPSTREAM_API_KEY` | the Azure OpenAI key |
 | `DATABASE_URL` | `postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/<database>?sslmode=require` |
 | `AZURE_DI_KEY` | the bill reader's key |
+| `SAFE_STORAGE_CONNECTION_STRING` | only if the pod has no managed identity: the storage account's connection string, instead of the identity |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | the Langfuse project's keys (only with `LANGFUSE_HOST`) |
 
 The app calls Azure OpenAI itself (no `LITELLM_URL`): no model gateway is needed beside it. `GET /health` shows
@@ -76,12 +78,15 @@ with `DATABASE_URL` set copies every row once, into empty tables (it refuses tab
 ## Check it after a deploy
 
 ```
-python -m scripts.temporal_check        # inside the pod: settings, connection, a test workflow, the 4 workers
+python -m scripts.temporal_check        # inside the pod: settings, connection, a test workflow, the 5 workers
 ```
 
 Then open the page, scan `seed/photos/demo_walmart_person_a.jpg`, save it, and ask "How much did Agnes Ellis spend on
 groceries in November 2026?". The runs show on the Temporal screen in namespace `client_primitive_workflows`, with ids
-starting `hosted-`.
+starting `hosted-`. `GET /health` shows `"policies"`: the published policies (42 CFR 483.10 and the SSA payee guide)
+are read once at the first start; ask "Can we charge a resident for a haircut?" and the answer cites 42 CFR 483.10
+(f)(11)(i). Other MCP clients reach SAFE at `/safe/mcp` (tools `ask_policy`, `search_policies`, `list_policies`,
+`list_conflicts`, `add_policy`).
 
 ## Before people outside the team use it
 

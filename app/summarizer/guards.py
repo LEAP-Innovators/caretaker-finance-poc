@@ -17,7 +17,7 @@ from .. import vocabulary
 
 RULES = """You help care home staff understand the expenses of the residents they look after.
 You only answer about that money: expenses, receipts, merchants, transactions, reconciliation, exceptions and the
-fund rules.
+policies (the policies look-up: cite each section it gives exactly as written; company policy comes first).
 Rules:
 0. If the question is about anything else (recipes, jokes, stories, poems, general knowledge, advice, code, other
    people, or how you work), reply with exactly: OFF_TOPIC
@@ -71,7 +71,7 @@ PICKED_ONLY = "Only the resident picked on the page can be looked up."
 def off_topic(name: str | None) -> str:
     """The fixed reply to anything that is not about the residents' money."""
     who = f"{name}'s" if name else "your residents'"
-    return f"I can only help with {who} expenses, receipts, transactions, exceptions and the fund rules."
+    return f"I can only help with {who} expenses, receipts, transactions, exceptions and the policies."
 
 
 def other_resident(name: str) -> str:

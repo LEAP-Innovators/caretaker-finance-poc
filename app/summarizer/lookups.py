@@ -5,26 +5,24 @@ look-up and fills its fields; it never writes SQL and never sees anything the ca
     spend_by(group_by, person_id?, category?, shop?, date_from?, date_to?)   totals per person, category, shop or month
     list_bills(person_id?, category?, shop?, date_from?, date_to?, limit?)   the bills themselves, newest first
     open_flags(person_id?)                                               what a person still has to look at
-    fund_rules(question)                                                 PageIndex over seed/fund_rules.pdf (page cite)
+    policies(question)                                                   SAFE (app/safe): the policy sections, cited
     graph_shops(person_id) / graph_flags(person_id)                       graph relationships when the graph is on
 
 Money: a bill's total includes tax. A category total adds up the items in that category, so tax is in no category and
 category totals can add up to less than the bills' totals; the look-ups say so in a note. Amounts are whole cents in
 keys ending _cents (turn.py shows them to the model as dollars) and every result carries the bills behind its numbers,
-so the answer can link to them. Fund-rule answers cite the page; they never invent a dollar figure.
+so the answer can link to them. Policy answers cite the section SAFE found; they never invent a dollar figure.
 
-`tools(people, picked=...)` gives the look-ups for one caller: `people` is the caller's people (None: everyone). A
+`tools(people, picked=..., caller=...)` gives the look-ups for one caller: `people` is the caller's people (None:
+everyone); `caller` (app/access.py) adds the policies look-up, which reads the company's policies and the caller's own. A
 person the caller does not look after is answered with a refusal, never with their numbers. With a resident picked on
 the page, the look-ups read only that resident: no resident named means the picked one, any other is refused.
 """
 from __future__ import annotations
 
 import calendar
-import json
 import re
 from datetime import date
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from .. import db, graph
@@ -34,9 +32,6 @@ from ..receipts.categories import CATEGORIES
 from ..receipts.names import shop_key
 from . import search
 from .turn import Tool
-
-ROOT = Path(__file__).resolve().parents[2]
-FUND_INDEX = ROOT / "seed" / "fund_rules.index.json"
 
 MAX_BILLS = 40           # bills listed behind a total (all of them count; the rest are only not listed)
 LIST_LIMIT = 20
@@ -481,47 +476,34 @@ def _safe(fn):
     return run
 
 
-@lru_cache
-def _fund_sections() -> list[dict]:
-    """Flat list of {page, title, text} from the prebuilt PageIndex file."""
-    if not FUND_INDEX.is_file():
-        return []
-    data = json.loads(FUND_INDEX.read_text(encoding="utf-8"))
-    out = []
-    for page in data.get("pages") or []:
-        for section in page.get("sections") or []:
-            out.append({"page": page["page"], "title": section.get("title") or "",
-                        "text": section.get("text") or ""})
-    return out
+MAX_POLICY_SOURCES = 4
+POLICY_TEXT = 1000
 
 
-def fund_rules(question: str = "") -> dict:
-    """Search the fund-rules PageIndex tree; return the best matching sections with page numbers."""
-    q = " ".join(str(question or "").casefold().split())
-    if not q:
-        raise Refusal("Ask a fund-rules question, for example whether gift cards are allowed.")
-    sections = _fund_sections()
-    if not sections:
-        return {"found": "nothing", "note": "Fund rules index is not available."}
-    words = [w for w in re.findall(r"[a-z0-9]+", q) if len(w) > 2]
-    scored = []
-    for section in sections:
-        hay = f"{section['title']}\n{section['text']}".casefold()
-        score = sum(3 if w in section["title"].casefold() else 1 for w in words if w in hay)
-        # Strong hits for the demo questions.
-        if "gift" in q and "gift card" in hay:
-            score += 10
-        if "barber" in q and "barber" in hay:
-            score += 10
-        if "cash" in q and "cash back" in hay:
-            score += 8
-        if score:
-            scored.append((score, section))
-    if not scored:
-        return {"found": "nothing", "note": "No fund-rule section matched that question."}
-    scored.sort(key=lambda item: (-item[0], item[1]["page"]))
-    top = [{"page": s["page"], "title": s["title"], "text": s["text"][:800]} for _, s in scored[:3]]
-    return {"sections": top, "note": "Quote the rule and its page. Do not invent dollar totals from the rules."}
+def policies(caller, question: str = "") -> dict:
+    """The policy sections SAFE finds for the question (app/safe): company policy first, each with its citation and
+    rules in their own words, and any clash between the caller's own policy and the company's."""
+    from ..safe import service as safe
+
+    if not " ".join(str(question or "").split()):
+        raise Refusal("Ask a policy question, for example whether gifts may be bought from a resident's funds.")
+    try:
+        found = safe.search(caller, question)
+    except safe.Refused as refused:
+        raise Refusal(refused.detail) from None
+    if not found["sources"]:
+        return {"found": "nothing", "note": "No policy in SAFE covers that. Say the policies do not say."}
+    # The sections' own words (their rules are sentences in them); short enough that the look-up's whole answer
+    # reaches the model (turn.py passes at most 6,000 characters).
+    return {"sections": [{"cite": safe.cite(s), "policy": "company" if s["scope"] == "company" else "the caller's own",
+                          "title": s["title"], "text": s["text"][:POLICY_TEXT]}
+                         for s in found["sources"][:MAX_POLICY_SOURCES]],
+            "clashes": [{"own_policy": c["user_statement"][:300], "company_policy": c["company_statement"][:300],
+                         "company_cite": f"{c['company_document']} {c['company_ref']}", "why": c["why"]}
+                        for c in found["conflicts"][:3]],
+            "note": "Quote the rule and give its cite exactly as written. Company policy comes first: where the "
+                    "caller's own policy clashes with it, say the company policy applies. Never add up or invent "
+                    "dollar figures from the policies."}
 
 
 def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | None = None) -> dict:
@@ -575,7 +557,8 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
             "note": "Exception details from the graph; amounts still come from ledger look-ups if needed."}
 
 
-def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None) -> list[Tool]:
+def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | None = None,
+          caller=None) -> list[Tool]:
     ledger = Ledger(people, picked)
     out = [
         Tool("spend_total", "Total expenses, with the receipts behind them. Filter by resident, expense category, merchant and dates. "
@@ -612,14 +595,15 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
              _schema({"month": {"type": "string", "description": "YYYY-MM"}}, required=["person_id", "month"],
                      only=("person_id",)),
              _safe(lambda **arguments: ledger.month_summary(**arguments, reconciliation=reconciliation))),
-        Tool("fund_rules",
-             "Look up the Community Living Support Fund rules (gift cards, barber, receipts, limits). "
-             "Returns matching sections with page numbers to cite.",
-             {"type": "object",
-              "properties": {"question": {"type": "string",
-                                          "description": "The fund-rule question in plain words."}},
-              "required": ["question"], "additionalProperties": False},
-             _safe(fund_rules)),
+*([Tool("policies",
+                "Look up the facility's policies in SAFE (resident funds, deposits, what may be charged to a "
+                "resident's funds, gifts, grooming, records, payee duties). Returns the matching sections with the "
+                "cite to give, company policy first, and any clash with the caller's own policy.",
+                {"type": "object",
+                 "properties": {"question": {"type": "string",
+                                             "description": "The policy question in plain words."}},
+                 "required": ["question"], "additionalProperties": False},
+                _safe(lambda question="": policies(caller, question)))] if caller is not None else []),
         Tool("search_items",
              "Find receipt items by meaning, when the question describes a thing in other words than a merchant or "
              "an expense category ('something for her feet', 'things for the bathroom'). Returns each item with "

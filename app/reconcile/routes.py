@@ -30,10 +30,9 @@ Already joined up with the other parts:
                                        MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
 from datetime import datetime
-from functools import lru_cache
 import hashlib
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import PureWindowsPath
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -172,28 +171,19 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
         except graph.GraphOff:
             graph_state = "unavailable"
     return {**counts, **money, "flags": flags, "links": links, "graph": graph_state,
-            "workflow": "Temporal" if temporal.on() else "Local", "rules": fund_rule_pages()}
+            "workflow": "Temporal" if temporal.on() else "Local", "rules": policy_sections(caller)}
 
 
-FUND_RULES = Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf"
+EVIDENCE_QUESTION = "records receipts statements accounting separate resident funds"
 
 
-def fund_rule_pages() -> list:
-    """The fund rules' pages from their index, when the index was made from this PDF. Read once, and again only when
-    either file changes (the page asks for the workspace several times a minute)."""
-    index = FUND_RULES.with_suffix(".index.json")
-    return _fund_rule_pages(FUND_RULES.stat().st_mtime_ns, index.stat().st_mtime_ns)
+def policy_sections(caller: access.Caller) -> list[dict]:
+    """The company policy sections on keeping and accounting for residents' money (SAFE, app/safe), found by their
+    words (no model call: the page asks for the workspace several times a minute)."""
+    from ..safe import service as safe
 
-
-@lru_cache(maxsize=1)
-def _fund_rule_pages(_pdf_changed: int, _index_changed: int) -> list:
-    index = json.loads(FUND_RULES.with_suffix(".index.json").read_text(encoding="utf-8"))
-    return index["pages"] if index["sha256"] == hashlib.sha256(FUND_RULES.read_bytes()).hexdigest() else []
-
-
-@router.get("/reconcile/fund-rules.pdf")
-def fund_rules(caller: access.Caller = Depends(READ)):
-    from pathlib import Path
-    from fastapi.responses import FileResponse
-    return FileResponse(Path(__file__).resolve().parents[2] / "seed/fund_rules.pdf",
-                        media_type="application/pdf")
+    if not caller.may("safe:read"):
+        return []
+    found = safe.search(caller, EVIDENCE_QUESTION, meaning=False)
+    return [{"cite": safe.cite(s), "title": s["title"], "text": s["text"], "document_id": s["document_id"]}
+            for s in found["sources"] if s["scope"] == "company"]

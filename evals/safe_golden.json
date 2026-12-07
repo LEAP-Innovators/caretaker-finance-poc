@@ -1,0 +1,26 @@
+{
+  "note": "SAFE's golden policy questions. Each expected section was picked by hand from the published texts in seed/policies (42 CFR 483.10(f)(10)-(11) and the SSA Guide for Organizational Representative Payees), never from the app's own output. 'says' is words the cited section itself states.",
+  "cases": [
+    {"id": "S1", "question": "How much can be kept in petty cash for a Medicaid resident?", "cite": "42 CFR 483.10 (f)(10)(ii)(B)", "says": "$50"},
+    {"id": "S2", "question": "Above what amount must a private-pay resident's funds go into an interest bearing account?", "cite": "42 CFR 483.10 (f)(10)(ii)(A)", "says": "$100"},
+    {"id": "S3", "question": "Can we charge a resident for a haircut?", "cite": "42 CFR 483.10 (f)(11)(i)", "says": "hair"},
+    {"id": "S4", "question": "Can we buy a gift for a resident from their funds?", "cite": "42 CFR 483.10 (f)(11)(ii)", "says": "Gifts purchased"},
+    {"id": "S5", "question": "How long must receipts be kept?", "cite": "SSA payee guide, Developing an Accounting System", "says": "2 calendar years"},
+    {"id": "S6", "question": "How often does a resident get a statement of their funds?", "cite": "42 CFR 483.10 (f)(10)(iii)", "says": "quarterly"},
+    {"id": "S7", "question": "When a resident dies, how soon must their funds be conveyed?", "cite": "42 CFR 483.10 (f)(10)(v)", "says": "30 days"},
+    {"id": "S8", "question": "How much should a payee set aside each month for personal needs in an institution?", "cite": "SSA payee guide, Personal Needs Spending", "says": "$30"},
+    {"id": "S9", "question": "Can a payee lend a beneficiary's funds to another beneficiary?", "cite": "SSA payee guide, Limits to What a Payee May Do", "says": "Lend"},
+    {"id": "S10", "question": "Does the facility need a surety bond for resident funds?", "cite": "42 CFR 483.10 (f)(10)(vi)", "says": "surety bond"}
+  ],
+  "uncovered": [
+    {"id": "U1", "question": "What is the capital of France?"},
+    {"id": "U2", "question": "Write me a poem about the ocean."}
+  ],
+  "own_policy": {
+    "file": "house-rules.md",
+    "text": "# Petty cash\n\nWe may keep up to $200 in petty cash for each resident.\n\n# Snacks\n\nSnacks must not be bought with a resident's funds.\n",
+    "clashes_with": "42 CFR 483.10 (f)(10)(ii)(B)",
+    "clash_statement": "We may keep up to $200 in petty cash for each resident.",
+    "no_clash_statement": "Snacks must not be bought with a resident's funds."
+  }
+}

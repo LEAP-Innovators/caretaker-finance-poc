@@ -170,3 +170,60 @@ create index if not exists matches_bill on matches(bill_id);
 create index if not exists card_lines_person_date on card_lines(person_id, line_date);
 create index if not exists chats_conversation on chats(conversation_id, created_at);
 create index if not exists conversations_caller_person on conversations(caller_id, person_id, updated_at);
+
+-- SAFE: the policy documents and what was read from them (app/safe). Company policies apply to everyone; a user's own
+-- policies only to that user, and a company policy always comes first (a clash is kept in safe_conflicts).
+create table if not exists safe_documents (
+  id          text primary key,
+  title       text not null,
+  short       text not null,                       -- the name a citation uses ("42 CFR 483.10")
+  scope       text not null check (scope in ('company', 'user')),
+  owner_id    text,                                -- the user a 'user' policy belongs to; null for company policies
+  source      text,                                -- where a company policy was published (a link), when known
+  file_name   text not null,
+  media_type  text not null,
+  sha256      text not null,
+  storage_key text not null,                       -- the original file, in SAFE's storage (app/safe/storage.py)
+  status      text not null check (status in ('reading', 'ready', 'failed')),
+  failure     text,                                -- why reading failed, in plain words
+  uploaded_by text not null,
+  uploaded_at text not null,
+  ready_at    text,
+  check ((scope = 'company') = (owner_id is null))
+);
+create unique index if not exists safe_documents_once on safe_documents (scope, coalesce(owner_id, ''), sha256);
+
+create table if not exists safe_sections (        -- one titled part of a document, with where it is
+  id          text primary key,
+  document_id text not null references safe_documents(id) on delete cascade,
+  seq         integer not null,                    -- order in the document
+  ref         text not null,                       -- "(f)(10)(ii)(B)", "Proper Use of Benefits" or "page 3"
+  title       text not null,
+  page        integer,                             -- PDF page, when the document has pages
+  text        text not null,
+  terms       text not null default '[]',          -- JSON list: the things the section names (links in SAFE's graph)
+  vector      bytea                                -- 32-bit floats, unit length, when a model for meaning is set
+);
+create index if not exists safe_sections_document on safe_sections (document_id, seq);
+
+create table if not exists safe_rules (           -- one rule a section states, in the section's own words
+  id          text primary key,
+  document_id text not null references safe_documents(id) on delete cascade,
+  section_id  text not null references safe_sections(id) on delete cascade,
+  topic       text not null,                       -- from SAFE's topic list (app/safe/rules.py)
+  kind        text not null check (kind in ('allowed', 'not_allowed', 'must', 'limit')),
+  statement   text not null,                       -- a sentence from the section, never reworded
+  amount_cents integer                             -- the dollar figure the sentence states, when it states one
+);
+create index if not exists safe_rules_topic on safe_rules (topic);
+
+create table if not exists safe_conflicts (       -- a user's policy that disagrees with a company policy
+  id              text primary key,
+  user_rule_id    text not null references safe_rules(id) on delete cascade,
+  company_rule_id text not null references safe_rules(id) on delete cascade,
+  owner_id        text not null,
+  topic           text not null,
+  why             text not null,                   -- plain words: what disagrees
+  found_at        text not null,
+  unique (user_rule_id, company_rule_id)
+);

@@ -135,10 +135,12 @@ def build() -> MCPServer:
 
 
 class Mount:
-    """The /mcp mount. Each app start builds a new MCP server (its session manager runs once per start)."""
+    """An MCP mount (/mcp, and SAFE's /safe/mcp). Each app start builds a new MCP server (its session manager runs
+    once per start)."""
 
-    def __init__(self):
+    def __init__(self, builder=None):
         self.app = None
+        self.builder = builder or build
 
     async def __call__(self, scope, receive, send):
         if self.app is None:
@@ -148,7 +150,7 @@ class Mount:
 
     @asynccontextmanager
     async def running(self):
-        server = build()
+        server = self.builder()
         self.app = server.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True)
         try:
             async with server.session_manager.run():

@@ -191,12 +191,35 @@ def test_a_dollar_amount_written_on_a_bill_is_not_an_allowed_figure():
     assert answer("What did A pay?", tools, complete=model)["answer"] == guards.CANT_SEE
 
 
-def test_a_limit_the_fund_rules_cite_may_be_quoted():
-    rules = {"sections": [{"page": 3, "title": "Gift cards", "text": "Gift cards up to $25 a month."}]}
-    tools = [Tool("fund_rules", "Rules", OBJECT, lambda **_: rules)]
-    model = scripted(calls(("fund_rules", {})), Reply("Gift cards are allowed up to $25 a month (page 3)."))
-    out = answer("Can the fund pay for gift cards?", tools, complete=model)
-    assert out["figures"] == [2500] and "$25" in out["answer"]
+def test_a_limit_a_policy_states_may_be_quoted():
+    rules = {"sections": [{"cite": "42 CFR 483.10 (f)(10)(ii)(B)", "title": "Deposit of funds",
+                           "text": "The facility must maintain personal funds that do not exceed $50 in petty cash."}]}
+    tools = [Tool("policies", "Policies", OBJECT, lambda **_: rules)]
+    model = scripted(calls(("policies", {})), Reply("Up to $50 may be kept in petty cash (42 CFR 483.10 (f)(10)(ii)(B))."))
+    out = answer("How much petty cash may we keep?", tools, complete=model)
+    assert out["figures"] == [5000] and "$50" in out["answer"]
+
+
+def test_the_policies_step_names_the_section_the_answer_cites_first():
+    from app.summarizer import service
+    step = {"name": "policies", "arguments": {}, "seen": {"sections": [
+        {"cite": "SSA payee guide, Personal Needs Spending"}, {"cite": "42 CFR 483.10 (f)(11)"},
+        {"cite": "42 CFR 483.10 (f)(11)(ii)"}]},
+        "found": {"cites": ["SSA payee guide, Personal Needs Spending", "42 CFR 483.10 (f)(11) Charges",
+                            "42 CFR 483.10 (f)(11)(ii) Items that may be charged"]}}
+    answer = 'Gifts may be bought: "Gifts purchased on behalf of a resident" (42 CFR 483.10 (f)(11)(ii)(G)).'
+    line = service.step_text(service.cited_first(step, answer), {})
+    assert line == "Looked up the policies: 42 CFR 483.10 (f)(11)(ii) Items that may be charged and 2 more sections"
+    assert service.cited_first(step, "No cite.")["found"]["cites"][0].startswith("SSA")  # none cited: as found
+
+
+def test_a_found_policy_names_its_sections_never_their_text():
+    from app.summarizer.turn import found
+    result = {"sections": [{"cite": "42 CFR 483.10 (f)(10)(ii)(B)", "title": "Deposit of funds", "text": "$50 ..."},
+                           {"cite": "SSA payee guide, Proper Use of Benefits", "title": "Proper Use of Benefits",
+                            "text": "..."}], "clashes": [{"why": "x"}]}
+    assert found(result) == {"cites": ["42 CFR 483.10 (f)(10)(ii)(B) Deposit of funds",
+                                       "SSA payee guide, Proper Use of Benefits"], "clashes": 1}
 
 
 # Off-topic: the helper only answers about the resident's money -----------------------------------------------------

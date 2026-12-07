@@ -218,9 +218,9 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
             except (TypeError, ValueError, OverflowError):
                 pass
     text = json.dumps(shown(result, found_cents, found_ids), ensure_ascii=False)[:6000]
-    # The fund-rule pages cite their own limits ($60, $25, ...): those may be quoted. Not for other look-ups, whose
+    # Policy sections state their own limits ($50, $100, ...): those may be quoted. Not for other look-ups, whose
     # text holds words read off bills (an item called "Paid $999" must not make $999 an allowed figure).
-    if tool.name == "fund_rules":
+    if tool.name == "policies":
         found_cents |= set(dollars_in(text))
     cents |= found_cents
     bill_ids.extend(i for i in found_ids if i not in bill_ids)
@@ -236,16 +236,17 @@ def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], use
 
 def found(result) -> dict:
     """How much a look-up found, without any amount: {"refused": text} | {"nothing": True} | {"bills": n} | {"flags": n}
-    | {"pages": [n, ...]}."""
+    | {"cites": ["42 CFR 483.10 (f)(10)(ii)(B) Deposit of funds: ...", ...]}."""
     if not isinstance(result, dict):
         return {}
     if "refused" in result:
         return {"refused": str(result["refused"])}
     if result.get("found") == "nothing":
         return {"nothing": True, **({"other_amounts": True} if result.get("receipts_without_the_amount") else {})}
-    if "sections" in result:
-        pages = sorted({s.get("page") for s in result["sections"] if s.get("page")})
-        return {"pages": pages} if pages else {"nothing": True}
+    if "sections" in result:  # policies: each section's cite and title, never its text (it may state amounts)
+        cites = [f"{s.get('cite')} {s.get('title')}".strip() if s.get("title") and s.get("title") not in
+                 str(s.get("cite")) else str(s.get("cite")) for s in result["sections"] if s.get("cite")]
+        return {"cites": cites, **({"clashes": len(result["clashes"])} if result.get("clashes") else {})}             if cites else {"nothing": True}
     if "items" in result:
         return {"items": result.get("count", 0), "graph": result.get("via") == "graph"}
     if "balance_cents" in result:

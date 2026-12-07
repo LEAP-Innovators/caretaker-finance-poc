@@ -177,6 +177,17 @@ def _amounts(arguments: dict) -> str:
     return (f" of at least {least}" if least else "") + (f" of at most {most}" if most else "")
 
 
+def cited_first(step: dict, answer: str) -> dict:
+    """A policies step names first the section the answer cites (the most exact one), not the first one found."""
+    sections = [s for s in (step.get("seen") or {}).get("sections", []) if s.get("cite")]
+    cites = (step.get("found") or {}).get("cites") or []
+    if step.get("name") != "policies" or len(sections) != len(cites):
+        return step
+    order = sorted(range(len(cites)), key=lambda i: (sections[i]["cite"] not in answer, -len(sections[i]["cite"])
+                                                     if sections[i]["cite"] in answer else 0))
+    return {**step, "found": {**step["found"], "cites": [cites[i] for i in order]}}
+
+
 def step_text(step: dict, names: dict[str, str], picked: str | None = None) -> str:
     """One look-up in plain words, with no ids and no amounts (the answer has those). `picked`: the resident on the
     page, whom every look-up reads when it names no one."""
@@ -239,12 +250,16 @@ def step_text(step: dict, names: dict[str, str], picked: str | None = None) -> s
         return (f"Compared {month_label(arguments.get('month'))} with a usual month for {who}: "
                 + ("nothing far above usual" if not count else "1 spending variance" if count == 1
                    else f"{count} spending variances"))
-    elif step["name"] == "fund_rules":
-        pages = found.get("pages") or []
-        if found.get("nothing") or not pages:
-            return "Looked up the fund rules: no matching section"
-        page = pages[0]
-        return f"Looked up the fund rules: cited page {page}"
+    elif step["name"] == "policies":
+        cites = found.get("cites") or []
+        if found.get("nothing") or not cites:
+            return "Looked up the policies: no section covers this"
+        text = f"Looked up the policies: {cites[0]}"
+        if len(cites) > 1:
+            text += f" and {len(cites) - 1} more {'section' if len(cites) == 2 else 'sections'}"
+        if found.get("clashes"):
+            text += "; your own policy differs, the company policy applies"
+        return text
     elif step["name"] in ("graph_shops", "graph_flags"):
         count = found.get("bills", found.get("flags", 0))
         label = "merchants" if step["name"] == "graph_shops" else "exceptions"
@@ -412,7 +427,8 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
             trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month},
                           "seen": summary})
         else:
-            result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id),
+            result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id,
+                                                         caller=caller if caller.may("safe:read") else None),
                                  person_id=person_id, today=today,
                                  people=[p for p in people if p["id"] == person_id] if person_id else people,
                                  complete=complete or partial(turn.gateway_complete, session=conversation_id),
@@ -421,7 +437,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
             result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
         if result["answer"] == CANT_SEE:
             result["answer"] = no_match(trace, names, person_id) or CANT_SEE
-        steps = [step_text(step, names, person_id) for step in trace]
+        steps = [step_text(cited_first(step, result["answer"]), names, person_id) for step in trace]
         summary = _picture(result, trace, names, person_id, caller)
         with db.session() as conn:
             bills = _bills(conn, result["bill_ids"], caller)
