@@ -1,11 +1,11 @@
 """The real platform: a scan runs as a Temporal workflow, a model call goes through LiteLLM and lands in Langfuse, a
-saved bill flows into matching and the Neo4j graph, and an agent's scan crosses the receipts Nexus endpoint.
+saved bill flows into matching and the graph (Apache AGE in the test database), and an agent's scan crosses the
+receipts Nexus endpoint.
 
 Runs only when docker compose is up on this machine (skipped otherwise). Uses its own namespace and task queue, so a running app is
 never handed this test's work.
 """
 import os
-import shutil
 import socket
 import time
 import uuid
@@ -32,7 +32,6 @@ def up(port: int) -> bool:
 
 temporal_up = pytest.mark.skipif(not up(7233), reason="Temporal is not running (docker compose up -d)")
 gateway_up = pytest.mark.skipif(not (up(4000) and up(3100)), reason="LiteLLM and Langfuse are not running")
-neo4j_up = pytest.mark.skipif(not up(7687), reason="Neo4j is not running")
 
 
 def dotenv(name: str) -> str:
@@ -44,31 +43,14 @@ def dotenv(name: str) -> str:
 
 
 @pytest.fixture
-def live_graph(monkeypatch):
-    """The real Neo4j for the app under test. Ask for it before `live`."""
-    monkeypatch.setenv("NEO4J_URI", "bolt://localhost:7687")
-    monkeypatch.setenv("NEO4J_USER", "neo4j")
-    monkeypatch.setenv("NEO4J_PASSWORD", dotenv("NEO4J_PASSWORD"))
+def live_graph(fresh, monkeypatch):
+    """The graph on, in this test's own schema. Ask for it before `live`."""
+    monkeypatch.setenv("GRAPH_NAME", "caretaker_graph")
     yield
-    graph.forget()
-
-
-def drop_nodes(ids: list[str]) -> None:
-    """Takes a test's own nodes (and their items) out of the graph again."""
-    with graph.driver().session() as session:
-        session.run("""MATCH (n) WHERE n.id IN $ids OPTIONAL MATCH (n)-[:HAS_ITEM]->(i:Item)
-                       DETACH DELETE i, n""", ids=ids).consume()
 
 
 @pytest.fixture
-def live_env(tmp_path, monkeypatch):
-    cache = tmp_path / "drafts"
-    shutil.copytree(ROOT / "seed" / "drafts", cache)
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "poc.db"))
-    monkeypatch.setenv("PHOTO_DIR", str(tmp_path / "photos"))
-    monkeypatch.setenv("DRAFT_CACHE", str(cache))
-    monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
-    monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))
+def live_env(fresh, monkeypatch):
     monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "default")  # test runs stay out of the demo namespace
     prefix = f"test-{uuid.uuid4().hex[:8]}-"
@@ -77,8 +59,6 @@ def live_env(tmp_path, monkeypatch):
                  "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA", "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY",
                  "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS"):
         monkeypatch.delenv(name, raising=False)
-    if "NEO4J_PASSWORD" not in os.environ:  # no live_graph asked for
-        monkeypatch.delenv("NEO4J_URI", raising=False)
     yield
     import asyncio
     asyncio.run(drop_endpoints(prefix))
@@ -176,28 +156,24 @@ def test_a_model_call_goes_through_the_gateway_and_is_traced(monkeypatch, tmp_pa
 
 
 @temporal_up
-@neo4j_up
 def test_a_saved_bill_flows_into_matching_and_the_graph(live_graph, live):
     import asyncio
     line, missing = waiting_line()
     draft = scan(live).json()
     saved = live.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft)).json()
-    try:
-        assert [m["card_line_id"] for m in saved["matched_card_lines"]] == [line]
-        assert saved["graph"] == "synced"
-        status, steps = asyncio.run(history(f"bill-saved-{saved['id']}"))
-        assert status == "COMPLETED" and steps == ["reconcile.rematch_bill", "graph.sync"]
-        found = graph.query("""MATCH (p:Person {id: 'p_a'})-[:PAID]->(l:CardLine {id: $line})-[:MATCHES]->(b:Bill)
-                               -[:AT]->(s:Shop) WHERE $people IS NULL OR p.id IN $people
-                               RETURN b.id AS bill, b.total_cents AS total, s.key AS shop""",
-                            people=frozenset({"p_a"}), line=line)
-        assert found == [{"bill": saved["id"], "total": 5273, "shop": "walmart"}]
-        closed = graph.query("""MATCH (f:Flag {id: $flag})-[:ON]->(:CardLine)<-[:PAID]-(p:Person)
-                                WHERE $people IS NULL OR p.id IN $people RETURN f.status AS status""",
-                             people=None, flag=missing)
-        assert closed == [{"status": "closed"}]
-    finally:
-        drop_nodes([saved["id"], line, missing])
+    assert [m["card_line_id"] for m in saved["matched_card_lines"]] == [line]
+    assert saved["graph"] == "synced"
+    status, steps = asyncio.run(history(f"bill-saved-{saved['id']}"))
+    assert status == "COMPLETED" and steps == ["reconcile.rematch_bill", "graph.sync"]
+    found = graph.query("""MATCH (p:Person {id: 'p_a'})-[:PAID]->(l:CardLine {id: $line})-[:MATCHES]->(b:Bill)
+                           -[:AT]->(s:Shop) WHERE $people IS NULL OR p.id IN $people
+                           RETURN b.id AS bill, b.total_cents AS total, s.key AS shop""",
+                        ("bill", "total", "shop"), people=frozenset({"p_a"}), line=line)
+    assert found == [{"bill": saved["id"], "total": 5273, "shop": "walmart"}]
+    closed = graph.query("""MATCH (f:Flag {id: $flag})-[:ON]->(:CardLine)<-[:PAID]-(p:Person)
+                            WHERE $people IS NULL OR p.id IN $people RETURN f.status AS status""",
+                         ("status",), people=None, flag=missing)
+    assert closed == [{"status": "closed"}]
 
 
 @temporal_up
@@ -241,32 +217,3 @@ def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_en
             return
         time.sleep(1)
     pytest.fail("the chat's model call never reached Langfuse")
-
-
-@neo4j_up
-def test_a_full_sync_removes_what_the_database_no_longer_has(client, live_graph):
-    """After data/ is reset, the graph must not keep old flags, card payments or bills: the chat reads them."""
-    stale = ["b_stale_graph_test", "l_stale_graph_test", "f_stale_graph_test", "i_stale_graph_test"]
-    with graph.driver().session() as session:
-        session.run("""MERGE (p:Person {id: 'p_a'})
-                       MERGE (b:Bill {id: $b}) MERGE (p)-[:HAS_BILL]->(b)
-                       MERGE (i:Item {id: $i}) MERGE (b)-[:HAS_ITEM]->(i)
-                       MERGE (l:CardLine {id: $l}) MERGE (p)-[:PAID]->(l)
-                       MERGE (f:Flag {id: $f}) SET f.status = 'open', f.kind = 'missing_receipt' MERGE (f)-[:ON]->(l)
-                       MERGE (l)-[:MATCHES]->(b)""",
-                    b=stale[0], l=stale[1], f=stale[2], i=stale[3]).consume()
-    try:
-        graph.sync("p_a")  # one resident's sync only adds: it never removes
-        assert len(graph.query("MATCH (n) WHERE n.id IN $ids AND ($people IS NULL OR true) RETURN n.id AS id",
-                               people=None, ids=stale)) == 4
-        written = graph.sync()
-        left = graph.query("MATCH (n) WHERE n.id IN $ids AND ($people IS NULL OR true) RETURN n.id AS id",
-                           people=None, ids=stale)
-        assert left == [] and written["people"] == 10
-        bills = graph.query("""MATCH (p:Person)-[:HAS_BILL]->(b:Bill) WHERE $people IS NULL OR p.id IN $people
-                               RETURN count(b) AS n""", people=None)
-        with db.session() as conn:
-            saved = conn.execute("select count(*) as n from bills where status = 'saved'").fetchone()["n"]
-        assert bills == [{"n": saved}]
-    finally:
-        drop_nodes(stale)

@@ -1217,7 +1217,7 @@ ${row.last}` : row.title },
       ["Answer questions", "Figures from recorded receipts, with the receipts behind them", Boolean(health) && health.model !== "off"],
       ["Resident expense statements", "A month's expenses by category, ready to print or save as PDF", Boolean(health)],
       ["Expenses over time", "Six months side by side, and what moved", Boolean(health)],
-      ["Linked transactions", "Which transaction paid for which receipt", Boolean(health) && health.graph === "neo4j"],
+      ["Linked transactions", "Which transaction paid for which receipt", Boolean(health) && Boolean(health.graph) && health.graph !== "off"],
       ["Search by meaning", "Finds an item when your words differ from the receipt, then follows it to its transaction", Boolean(health) && health.search === "on"],
       ["Funds balance", "The opening balance, money in and the transactions since", Boolean(health)],
     ];

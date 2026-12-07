@@ -252,6 +252,8 @@ def test_local_env_adds_only_what_is_missing(tmp_path):
     added = local_env.fill(path)
     text = path.read_text(encoding="utf-8")
     assert "POSTGRES_PASSWORD" not in added and "POSTGRES_PASSWORD=x1" in text and "AZURE_DI_KEY=mine" in text
-    assert "LANGFUSE_SECRET_KEY" in added and "NEO4J_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
-    assert "NEO4J_URI=bolt://localhost:7687" in text and "EMBED_MODEL=poc-embed" in text
+    assert "LANGFUSE_SECRET_KEY" in added and "APP_DB_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
+    assert "GRAPH_NAME=caretaker_graph" in text and "EMBED_MODEL=poc-embed" in text
+    password = next(l.split("=", 1)[1] for l in text.splitlines() if l.startswith("APP_DB_PASSWORD="))
+    assert f"DATABASE_URL=postgresql://caretaker:{password}@localhost:5433/caretaker" in text
     assert local_env.fill(path) == []

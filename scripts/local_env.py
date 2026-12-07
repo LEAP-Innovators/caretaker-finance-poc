@@ -23,7 +23,7 @@ GENERATED = {
     "LANGFUSE_SECRET_KEY": lambda: "sk-lf-" + secrets.token_hex(16),
     "LANGFUSE_LOGIN_PASSWORD": lambda: secrets.token_urlsafe(12),
     "LITELLM_KEY": lambda: "sk-" + secrets.token_hex(16),
-    "NEO4J_PASSWORD": lambda: secrets.token_urlsafe(24),
+    "APP_DB_PASSWORD": lambda: secrets.token_urlsafe(24),
 }
 
 SETTINGS = {
@@ -32,8 +32,7 @@ SETTINGS = {
     "LITELLM_URL": "http://localhost:4000",
     "MODEL": "poc-model",
     "EMBED_MODEL": "poc-embed",
-    "NEO4J_URI": "bolt://localhost:7687",
-    "NEO4J_USER": "neo4j",
+    "GRAPH_NAME": "caretaker_graph",
 }
 
 
@@ -44,10 +43,21 @@ def present(path: Path) -> set[str]:
             if "=" in line and not line.lstrip().startswith("#")}
 
 
+def _value(path: Path, name: str) -> str:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{name}="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
 def fill(path: Path = ROOT / ".env") -> list[str]:
     have = present(path)
-    lines = [f"{name}={make()}" for name, make in GENERATED.items() if name not in have]
+    made = {name: make() for name, make in GENERATED.items() if name not in have}
+    lines = [f"{name}={value}" for name, value in made.items()]
     lines += [f"{name}={value}" for name, value in SETTINGS.items() if name not in have]
+    if "DATABASE_URL" not in have:  # the app's database in docker compose (app-db), with its password
+        password = made.get("APP_DB_PASSWORD") or _value(path, "APP_DB_PASSWORD")
+        lines.append(f"DATABASE_URL=postgresql://caretaker:{password}@localhost:5433/caretaker")
     if lines:
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         if text and not text.endswith("\n"):
@@ -60,4 +70,3 @@ if __name__ == "__main__":
     added = fill()
     print("Added to .env: " + (", ".join(added) if added else "nothing, all set"))
     print("Langfuse sign-in: admin@caretaker.local with LANGFUSE_LOGIN_PASSWORD from .env")
-    print("Neo4j sign-in (http://localhost:7474): neo4j with NEO4J_PASSWORD from .env")

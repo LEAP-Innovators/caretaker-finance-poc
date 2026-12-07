@@ -283,7 +283,7 @@ def _load_history(conn, conversation_id: str) -> tuple[list[dict], set[int]]:
     """Earlier turns in this conversation (oldest first), capped to HISTORY, plus every figure they used."""
     rows = conn.execute(
         """select question, answer, figures, context from chats where conversation_id = ?
-           order by created_at asc, rowid asc""", (conversation_id,)).fetchall()
+           order by created_at asc, seq asc""", (conversation_id,)).fetchall()
     prior_cents: set[int] = set()
     for row in rows:
         try:
@@ -564,22 +564,22 @@ def list_conversations(caller_id: str, person_id: str | None = None) -> list[dic
                 """select c.id, c.person_id, c.title, c.created_at, c.updated_at,
                           (select count(*) from chats t where t.conversation_id = c.id) as turns,
                           (select t.answer from chats t where t.conversation_id = c.id
-                           order by t.created_at desc, t.rowid desc limit 1) as last
+                           order by t.created_at desc, t.seq desc limit 1) as last
                    from conversations c
                    where c.caller_id = ? and c.person_id = ?
                    order by c.updated_at desc,
-                            (select max(t.rowid) from chats t where t.conversation_id = c.id) desc""",
+                            (select max(t.seq) from chats t where t.conversation_id = c.id) desc""",
                 (caller.id, person_id)).fetchall()
         else:
             rows = conn.execute(
                 """select c.id, c.person_id, c.title, c.created_at, c.updated_at,
                           (select count(*) from chats t where t.conversation_id = c.id) as turns,
                           (select t.answer from chats t where t.conversation_id = c.id
-                           order by t.created_at desc, t.rowid desc limit 1) as last
+                           order by t.created_at desc, t.seq desc limit 1) as last
                    from conversations c
                    where c.caller_id = ? and c.person_id is null
                    order by c.updated_at desc,
-                            (select max(t.rowid) from chats t where t.conversation_id = c.id) desc""",
+                            (select max(t.seq) from chats t where t.conversation_id = c.id) desc""",
                 (caller.id,)).fetchall()
     # turns: questions asked in it; last: its latest answer, cut short (a reminder of where it stopped).
     return [{"conversation_id": r["id"], "person_id": r["person_id"], "title": r["title"],
@@ -600,7 +600,7 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
         if not row or row["caller_id"] != caller.id:
             raise Refused("conversation_not_found", 404)
         turns = conn.execute(
-            """select * from chats where conversation_id = ? order by created_at asc, rowid asc""",
+            """select * from chats where conversation_id = ? order by created_at asc, seq asc""",
             (conversation_id,)).fetchall()
         messages, pending = [], []
         for turn_row in turns:

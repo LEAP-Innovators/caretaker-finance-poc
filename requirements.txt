@@ -6,7 +6,8 @@ python-multipart==0.0.34
 azure-ai-documentintelligence==1.0.2
 Pillow==13.0.0
 temporalio==1.36.1
-neo4j==6.4.1
+psycopg[binary]==3.2.13
+psycopg-pool==3.2.7
 mcp==2.3.0
 pytest
 requests

@@ -15,10 +15,9 @@ import json
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
 
-from evals import reconcile_eval, summarizer_eval
+from evals import database, reconcile_eval, summarizer_eval
 
 ROOT = Path(__file__).resolve().parent.parent
 LABELLED = json.loads((ROOT / "seed" / "labelled.json").read_text(encoding="utf-8"))
@@ -82,25 +81,17 @@ def e3_duplicates() -> tuple[bool, str]:
     from app.receipts import service
     seed = json.loads((ROOT / "seed" / "seed.json").read_text(encoding="utf-8"))
     flagged = 0
-    before = os.environ.get("DB_PATH")
-    with tempfile.TemporaryDirectory() as folder:
-        os.environ["DB_PATH"] = str(Path(folder) / "eval.db")
-        try:
-            db.init()
-            seed_loader.load_if_empty()
-            for bill in seed["bills"][:5]:
-                draft_id = db.new_id("d")
-                with db.session() as conn:
-                    conn.execute("insert into drafts (id, person_id, body, created_at) values (?, ?, '{}', ?)",
-                                 (draft_id, bill["person_id"], db.now()))
-                saved = service.save(draft_id, {key: bill[key] for key in ("shop", "bill_date", "total_cents",
-                                                                            "tax_cents", "items")})
-                flagged += [f["kind"] for f in saved["flags"]] == ["duplicate_bill"]
-        finally:
-            if before is None:
-                os.environ.pop("DB_PATH", None)
-            else:
-                os.environ["DB_PATH"] = before
+    with db.scratch_schema("eval"):
+        db.init()
+        seed_loader.load_if_empty()
+        for bill in seed["bills"][:5]:
+            draft_id = db.new_id("d")
+            with db.session() as conn:
+                conn.execute("insert into drafts (id, person_id, body, created_at) values (?, ?, '{}', ?)",
+                             (draft_id, bill["person_id"], db.now()))
+            saved = service.save(draft_id, {key: bill[key] for key in ("shop", "bill_date", "total_cents",
+                                                                        "tax_cents", "items")})
+            flagged += [f["kind"] for f in saved["flags"]] == ["duplicate_bill"]
     return flagged == 5, f"{flagged}/5 copies flagged"
 
 
@@ -161,6 +152,7 @@ def main(argv: list[str] | None = None, out=print) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--live", action="store_true", help="E1 reads the labelled photos with Azure")
     args = parser.parse_args(argv)
+    database.ensure()  # every eval reads a fresh ledger in a schema of its own
     if args.live:
         from app import env
         env.load()

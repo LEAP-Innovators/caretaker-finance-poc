@@ -12,7 +12,8 @@ def free_bills(conn, person_id):
 
 
 def write_flag(conn, kind, detail, bill_id=None, line_id=None):
-    if not conn.execute("""select 1 from flags where kind=? and bill_id is ? and card_line_id is ?""",
+    if not conn.execute("""select 1 from flags where kind=? and bill_id is not distinct from ?
+                        and card_line_id is not distinct from ?""",
                         (kind, bill_id, line_id)).fetchone():
         conn.execute("""insert into flags (id,kind,bill_id,card_line_id,detail,created_at)
             values (?,?,?,?,?,?)""", (db.new_id("f"), kind, bill_id, line_id, detail, db.now()))
@@ -24,7 +25,7 @@ def read_lines(request: StatementRequest) -> None:
     with tracing.trace("reconcile.read_lines", session=request.statement_id,
                        metadata={"month": request.month, "lines": len(request.rows)}):
         with db.session() as conn:
-            conn.execute("begin immediate")
+            db.write_lock(conn)
             if conn.execute("select 1 from statements where id=?", (request.statement_id,)).fetchone():
                 return
             conn.execute("insert into statements values (?,?,?,?,?)",
@@ -39,7 +40,7 @@ def read_lines(request: StatementRequest) -> None:
 def match(request: StatementRequest) -> None:
     with tracing.trace("reconcile.match", session=request.statement_id, metadata={"month": request.month}):
         with db.session() as conn:
-            conn.execute("begin immediate")
+            db.write_lock(conn)
             lines = conn.execute("""select * from card_lines l where statement_id=?
                 and not exists(select 1 from matches m where m.card_line_id=l.id)
                 and not exists(select 1 from flags f where f.card_line_id=l.id)
@@ -61,7 +62,7 @@ def match(request: StatementRequest) -> None:
 def check_unusual(request: StatementRequest) -> None:
     with tracing.trace("reconcile.check_unusual", session=request.statement_id, metadata={"month": request.month}):
         with db.session() as conn:
-            conn.execute("begin immediate")
+            db.write_lock(conn)
             saved = conn.execute("""select * from bills where person_id=? and status='saved'
                 and duplicate_of is null""", (request.person_id,)).fetchall()
             for bill in saved:

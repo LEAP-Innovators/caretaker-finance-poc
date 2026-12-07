@@ -6,7 +6,7 @@ look-up and fills its fields; it never writes SQL and never sees anything the ca
     list_bills(person_id?, category?, shop?, date_from?, date_to?, limit?)   the bills themselves, newest first
     open_flags(person_id?)                                               what a person still has to look at
     fund_rules(question)                                                 PageIndex over seed/fund_rules.pdf (page cite)
-    graph_shops(person_id) / graph_flags(person_id)                       Neo4j relationships when the graph is on
+    graph_shops(person_id) / graph_flags(person_id)                       graph relationships when the graph is on
 
 Money: a bill's total includes tax. A category total adds up the items in that category, so tax is in no category and
 category totals can add up to less than the bills' totals; the look-ups say so in a note. Amounts are whole cents in
@@ -135,9 +135,9 @@ class Ledger:
             where.append("b.bill_date <= ?")
             args.append(end)
         with db.session() as conn:
-            rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents, b.created_at, b.rowid as save_sequence
+            rows = conn.execute(f"""select b.id, b.person_id, p.name as person, b.shop, b.bill_date, b.total_cents, b.created_at, b.seq as save_sequence
                                     from bills b join people p on p.id = b.person_id where {' and '.join(where)}
-                                    order by b.bill_date desc, b.created_at desc, b.rowid desc""", args).fetchall()
+                                    order by b.bill_date desc, b.created_at desc, b.seq desc""", args).fetchall()
             items = conn.execute(f"""select i.bill_id, i.description, i.category, i.total_cents from bill_items i
                                      join bills b on b.id = i.bill_id where {' and '.join(where)}""", args).fetchall()
         by_bill: dict[str, list[dict]] = {}
@@ -534,11 +534,11 @@ def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | No
     cypher = """
     MATCH (p:Person)-[:HAS_BILL]->(b:Bill)-[:AT]->(s:Shop)
     WHERE ($people IS NULL OR p.id IN $people) AND p.id = $person_id
-    RETURN s.name AS shop, count(b) AS bill_count
-    ORDER BY bill_count DESC, shop
+    WITH s.name AS shop, count(b) AS bill_count
+    RETURN shop, bill_count ORDER BY bill_count DESC, shop
     """
     try:
-        rows = graph.query(cypher, people=people, person_id=person_id)
+        rows = graph.query(cypher, ("shop", "bill_count"), people=people, person_id=person_id)
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
@@ -552,26 +552,24 @@ def _graph_flags(people: frozenset[str] | None, person_id: str | None = None, pi
     people, person_id = ledger.people, ledger._person(person_id)
     if not graph.on():
         return {"found": "nothing", "note": "The graph is not available right now."}
+    # Open exceptions on the resident's receipts, then on their transactions (one query each: AGE has no
+    # alternative relationship types); counted once below when both reach the same exception.
     cypher = """
-    MATCH (p:Person)
-    WHERE ($people IS NULL OR p.id IN $people) AND ($person_id IS NULL OR p.id = $person_id)
-    OPTIONAL MATCH (p)-[:HAS_BILL]->(b:Bill)<-[:ON]-(f:Flag)
-    OPTIONAL MATCH (p)-[:PAID]->(l:CardLine)<-[:ON]-(g:Flag)
-    WITH p, collect(DISTINCT f) + collect(DISTINCT g) AS flags
-    UNWIND flags AS flag
-    WITH p, flag WHERE flag IS NOT NULL AND flag.status = 'open'
+    MATCH (p:Person)-[:RELATION]->(x:LABEL)<-[:ON]-(flag:Flag)
+    WHERE ($people IS NULL OR p.id IN $people) AND ($person_id IS NULL OR p.id = $person_id) AND flag.status = 'open'
     RETURN p.name AS person, flag.id AS id, flag.kind AS kind, flag.detail AS detail
-    ORDER BY person, kind
-    LIMIT 40
     """
     try:
-        rows = graph.query(cypher, people=people, person_id=person_id)
+        rows = [row for relation, label in (("HAS_BILL", "Bill"), ("PAID", "CardLine"))  # vocabulary-ok: graph labels
+                for row in graph.query(cypher.replace("RELATION", relation).replace("LABEL", label),
+                                       ("person", "id", "kind", "detail"), people=people, person_id=person_id)]
+        rows = sorted(rows, key=lambda r: (r["person"] or "", r["kind"] or ""))
     except graph.GraphOff:
         return {"found": "nothing", "note": "The graph is not available right now."}
     if not rows:
         return {"count": 0, "flags": [], "note": "No open exceptions on the graph for this resident."}  # an answer, not "nothing"
     # An exception on both a receipt and its transaction (an amount mismatch) is reached twice: counted once.
-    once = list({r.get("id") or (r["person"], r["kind"], r["detail"]): r for r in rows}.values())
+    once = list({r.get("id") or (r["person"], r["kind"], r["detail"]): r for r in rows}.values())[:40]
     return {"count": len(once), "flags": [{"person": r["person"], "kind": KINDS.get(r["kind"], r["kind"]),
                                           "detail": r["detail"]} for r in once],
             "note": "Exception details from the graph; amounts still come from ledger look-ups if needed."}
@@ -628,10 +626,10 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
              "its amount, its receipt, the transaction that paid it and its open exceptions.",
              _schema({"query": {"type": "string", "description": "What to look for, in a few plain words."}},
                      required=["query"], only=("person_id", "date_from", "date_to")), _safe(ledger.search_items)),
-        Tool("graph_shops", "Which merchants a resident uses, from the Neo4j graph (no dollar totals).",
+        Tool("graph_shops", "Which merchants a resident uses, from the graph (no dollar totals).",
              _schema(required=["person_id"], only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_shops(people, person_id, picked))),
-        Tool("graph_flags", "How open exceptions connect to receipts and transactions in the Neo4j graph. No amounts: "
+        Tool("graph_flags", "How open exceptions connect to receipts and transactions in the graph. No amounts: "
                             "for which exceptions are open and their amounts, use open_flags.",
              _schema(only=("person_id",)),
              _safe(lambda person_id=None, **_: _graph_flags(people, person_id, picked))),

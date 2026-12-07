@@ -109,7 +109,7 @@ def test_the_connections_come_from_the_graph_when_it_answers_and_from_the_ledger
     statement(client)
     asked = []
 
-    def query(cypher, *, people, **params):
+    def query(cypher, columns, *, people, **params):
         asked.append((cypher, people, params))
         if ":MATCHES" in cypher:
             return [{"bill_id": "b_0903", "date": "2026-11-18", "amount_cents": -14999}]
@@ -122,7 +122,7 @@ def test_the_connections_come_from_the_graph_when_it_answers_and_from_the_ledger
     assert len(asked) == 2 and all("$people" in cypher and people == C1_PEOPLE and params == {"ids": ["b_0903"]}
                                    for cypher, people, params in asked)
 
-    def down(cypher, **_):
+    def down(cypher, *_, **__):
         raise graph.GraphOff("graph_unavailable")
     monkeypatch.setattr(graph, "query", down)
     again = lookups.Ledger(C1_PEOPLE).search_items("something to help her bathe safely", "p_a")

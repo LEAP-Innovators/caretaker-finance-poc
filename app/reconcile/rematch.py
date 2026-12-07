@@ -20,7 +20,7 @@ from . import matching
 def bill_saved(bill_id: str) -> dict:
     """{"matched": [card lines now matched to the bill], "flags": [flags opened]}."""
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         bill = conn.execute("select id, person_id from bills where id = ? and status = 'saved'", (bill_id,)).fetchone()
         if not bill or conn.execute("select 1 from matches where bill_id = ?", (bill_id,)).fetchone():
             return {"matched": [], "flags": []}

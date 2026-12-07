@@ -58,7 +58,7 @@ def _tried(bill_id: str, error: str | None) -> None:
     """One more try of a bill's follow-up work: done when there was no error, else the error type is kept."""
     with db.session() as conn:
         conn.execute("""update pending_work set tries = tries + 1, last_error = ?,
-                        done_at = case when ? is null then ? end
+                        done_at = case when cast(? as text) is null then cast(? as text) end
                         where bill_id = ? and kind = 'bill_saved' and done_at is null""",
                      (error, error, db.now(), bill_id))
 

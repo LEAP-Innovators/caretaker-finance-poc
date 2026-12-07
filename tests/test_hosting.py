@@ -38,7 +38,9 @@ def test_the_image_runs_locked_down_and_never_carries_a_key():
     docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert re.search(r"^USER 1654:1654$", docker, re.M) and "EXPOSE 8080" in docker
     assert "COPY --from=test" in docker  # the image is only built after the tests passed
-    for setting in ("DB_PATH=/tmp/", "PHOTO_DIR=/tmp/", "READ_CACHE=/tmp/", "HOME=/tmp"):
+    for setting in ("PHOTO_DIR=/tmp/", "READ_CACHE=/tmp/", "HOME=/tmp"):
         assert setting in docker  # a read-only disk: everything written goes under /tmp
+    assert "DATABASE_URL" not in docker.split("FROM base AS app", 1)[1]  # the database's address is a secret
+    assert "GRAPH_NAME=caretaker_graph" in docker
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
     assert ".env" in ignored and "data/" in ignored

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -52,10 +51,9 @@ def results(live: bool) -> dict:
     from app import db, seed_loader
     from app.summarizer import service
     from app.summarizer.turn import Reply
-    before = {name: os.environ.get(name) for name in ("DB_PATH", "TEMPORAL_ADDRESS")}
+    before = {name: os.environ.get(name) for name in ("TEMPORAL_ADDRESS",)}
     out = {}
-    with tempfile.TemporaryDirectory() as folder:
-        os.environ["DB_PATH"] = str(Path(folder) / "eval.db")
+    with db.scratch_schema("eval"):
         os.environ.pop("TEMPORAL_ADDRESS", None)
         try:
             db.init()
@@ -154,9 +152,8 @@ def follow_up(live: bool = False) -> tuple[bool, str]:
     from app.summarizer import service
     from app.summarizer.turn import Call, Reply
 
-    before = {name: os.environ.get(name) for name in ("DB_PATH", "TEMPORAL_ADDRESS")}
-    with tempfile.TemporaryDirectory() as folder:
-        os.environ["DB_PATH"] = str(Path(folder) / "eval.db")
+    before = {name: os.environ.get(name) for name in ("TEMPORAL_ADDRESS",)}
+    with db.scratch_schema("eval"):
         os.environ.pop("TEMPORAL_ADDRESS", None)
         try:
             db.init()

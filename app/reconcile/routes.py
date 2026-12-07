@@ -93,7 +93,7 @@ class Choice(BaseModel):
 @router.post("/reconcile/flags/{flag_id}/choose")
 def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE)):
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         line = conn.execute("""select l.*, f.status, f.kind from flags f
             join card_lines l on l.id=f.card_line_id where f.id=?""", (flag_id,)).fetchone()
         if not line:
@@ -116,7 +116,7 @@ def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE))
 @router.post("/reconcile/flags/{flag_id}/resolve")
 def resolve(flag_id: str, caller: access.Caller = Depends(WRITE)):
     with db.session() as conn:
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         flag = conn.execute("""select f.*, coalesce(l.person_id,b.person_id) as person_id,
             l.amount_cents,l.line_date,l.description from flags f
             left join card_lines l on l.id=f.card_line_id left join bills b on b.id=f.bill_id
@@ -163,8 +163,10 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
         try:
             links = graph.query("""MATCH (p:Person {id:$person})-[:PAID]->(l:CardLine)-[:MATCHES]->(b:Bill)
                 WHERE ($people IS NULL OR p.id IN $people) AND l.date STARTS WITH $month
-                RETURN l.date AS date, b.shop AS shop, b.id AS bill_id, b.date AS bill_date,
-                       l.amount_cents AS amount_cents ORDER BY date, bill_id""",
+                WITH l.date AS date, b.shop AS shop, b.id AS bill_id, b.date AS bill_date,
+                     l.amount_cents AS amount_cents
+                RETURN date, shop, bill_id, bill_date, amount_cents ORDER BY date, bill_id""",
+                ("date", "shop", "bill_id", "bill_date", "amount_cents"),
                 people=caller.people, person=person_id, month=month)
             graph_state = "available"
         except graph.GraphOff:

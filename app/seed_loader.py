@@ -21,9 +21,10 @@ def load_if_empty() -> int:
     with db.session() as conn:
         if conn.execute("select count(*) as n from people").fetchone()["n"]:
             return 0
-        conn.executemany("insert into caretakers (id, name) values (:id, :name)", data["caretakers"])
-        conn.executemany("insert into people (id, name, caretaker_id, fund_type) values (:id, :name, :caretaker_id, "
-                         ":fund_type)", data["people"])
+        conn.executemany("insert into caretakers (id, name) values (?, ?)",
+                         [(c["id"], c["name"]) for c in data["caretakers"]])
+        conn.executemany("insert into people (id, name, caretaker_id, fund_type) values (?, ?, ?, ?)",
+                         [(p["id"], p["name"], p["caretaker_id"], p["fund_type"]) for p in data["people"]])
         for bill in data["bills"]:
             _insert(conn, bill)
     return len(data["bills"])

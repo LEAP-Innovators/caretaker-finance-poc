@@ -1,17 +1,19 @@
 # Hosting the PoC
 
-One container (`Dockerfile`): the page, the API and the Temporal worker in one process on port 8080. The build runs the
-tests and offline evals first; a failing test stops the build.
+One container (`Dockerfile`): the page, the API and the Temporal worker in one process on port 8080, and one
+PostgreSQL database beside it (its tables, and the graph with Apache AGE). The build runs the tests and offline evals
+first, on a PostgreSQL it starts inside the build; a failing test stops the build.
 
 ## What the host must give it
 
 | Need | Value |
 | --- | --- |
 | Port | 8080 |
-| Health | liveness `GET /health/live`, readiness `GET /health/ready` (the database opens and Temporal answers) |
-| User and disk | Runs as user 1654. The root disk can be read-only; it writes only under `/tmp` (an empty, writable volume) |
-| Replicas | **1**. The database is a file in the pod: a second replica would have different bills |
-| Data | Filled from `seed/` on every start. Bills saved during a demo are gone after a restart |
+| Health | liveness `GET /health/live`, readiness `GET /health/ready` (the database answers and Temporal answers) |
+| User and disk | Runs as user 1654. The root disk can be read-only; it writes only under `/tmp` (an empty, writable volume): uploaded photos and new reads |
+| Database | PostgreSQL 16 or newer with the Apache AGE extension (below). The app makes its tables on first start |
+| Replicas | **1** for now: one worker per deployment keeps the follow-up work in order |
+| Data | Kept in the database across restarts. The seed (`seed/`) is loaded once, into an empty database |
 | Path | Works at `/` or under a gateway path (for example `/qa/caretaker/`); links on the page are relative. Share the address with the final `/` |
 
 ## Settings (environment variables)
@@ -30,6 +32,8 @@ Plain settings:
 | `UPSTREAM_EMBED_MODEL` | `azure/<embedding deployment>`, for GraphRAG search (optional) |
 | `UPSTREAM_API_VERSION` | optional; empty uses the version set in `app/llm.py` |
 | `AZURE_DI_ENDPOINT` | the bill reader (Azure Document Intelligence). Without it only the seed photos read |
+| `GRAPH_NAME` | `caretaker_graph` (the image's default): the graph's name in the database. Empty turns the graph off |
+| `DB_SCHEMA` | optional; the schema the tables live in (default `public`) |
 | `LANGFUSE_HOST` | the Langfuse address, for traces (optional: without it, or without its keys, nothing is traced) |
 | `LANGFUSE_ENVIRONMENT` | optional label on every trace, for example `live` |
 | `LANGFUSE_CONTENT` | optional; `off` keeps questions, answers and model messages out of Langfuse |
@@ -39,6 +43,7 @@ Secrets, from the host's secret store, never in a file or the image:
 | Secret | What |
 | --- | --- |
 | `UPSTREAM_API_KEY` | the Azure OpenAI key |
+| `DATABASE_URL` | `postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/<database>?sslmode=require` |
 | `AZURE_DI_KEY` | the bill reader's key |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | the Langfuse project's keys (only with `LANGFUSE_HOST`) |
 
@@ -52,8 +57,21 @@ grouped by the scan or the statement. Look-ups and scan steps record counts, nev
 Langfuse is down the app carries on and sends nothing. `GET /health` shows `"tracing": "langfuse"` when it is on.
 Through a LiteLLM gateway that also logs to Langfuse, the gateway's entry joins the same trace.
 
-Optional: `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` for the graph. Without them the graph is off; saving, matching and
-the chat still work (the graph step reports "off").
+## The database
+
+Azure Database for PostgreSQL flexible server, PostgreSQL 16 or 17. Apache AGE (the graph) must be allowed once by
+the server's owner, then the app makes the rest:
+
+1. Server parameters: add `AGE` to `azure.extensions` and `age` to `shared_preload_libraries`, then restart the server.
+2. The app's user needs to make tables in its database (the owner of the database is enough). On its first sync the app
+   runs `create extension if not exists age` and makes the graph; if the user may not make the extension, the
+   server's owner runs `create extension age;` in the app's database once.
+
+Without AGE the app still works: saving, matching and the chat read the tables, and the graph step reports "behind".
+`GET /health` shows `"graph": "age"` when `GRAPH_NAME` is set.
+
+Moving the data of an app that ran on the earlier SQLite file: `python -m scripts.copy_sqlite_to_postgres <poc.db>`
+with `DATABASE_URL` set copies every row once, into empty tables (it refuses tables that already hold rows).
 
 ## Check it after a deploy
 

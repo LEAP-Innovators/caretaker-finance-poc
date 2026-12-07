@@ -219,7 +219,7 @@ def save(draft_id: str, body: dict) -> dict:
     values = checked(body)
     with db.session() as conn:
         # Take the write lock before reading the draft: a second save of the same draft waits here, then sees it saved.
-        conn.execute("begin immediate")
+        db.write_lock(conn)
         draft = conn.execute("select * from drafts where id = ?", (draft_id,)).fetchone()
         if not draft:
             raise Refused("draft_not_found", 404)
@@ -306,11 +306,11 @@ def bills(person_id: str | None = None, month: str | None = None, category: str 
         ids = [row["id"] for row in rows]
         items: dict[str, list] = {i: [] for i in ids}
         flags: dict[str, list] = {i: [] for i in ids}
-        for start in range(0, len(ids), 500):  # SQLite takes at most 999 values in one query
+        for start in range(0, len(ids), 500):  # a few hundred values per query keeps each one small
             part = ids[start:start + 500]
             marks = ", ".join("?" * len(part))
             for item in conn.execute(f"""select bill_id, description, quantity, total_cents, category from bill_items
-                                          where bill_id in ({marks}) order by rowid""", part).fetchall():
+                                          where bill_id in ({marks}) order by seq""", part).fetchall():
                 items[item.pop("bill_id")].append(item)
             for flag in conn.execute(f"""select bill_id, id, kind, detail from flags
                                           where status = 'open' and bill_id in ({marks}) order by created_at, id""",

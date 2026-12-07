@@ -165,54 +165,136 @@ def test_the_graph_holds_one_persons_part_with_links(client):
 
 
 def test_no_graph_set_up_means_graph_off(monkeypatch):
-    monkeypatch.delenv("NEO4J_URI", raising=False)
+    monkeypatch.delenv("GRAPH_NAME", raising=False)
     assert not graph.on()
     with pytest.raises(graph.GraphOff) as off:
         graph.sync()
     assert off.value.reason == "graph_off"
 
 
-def test_a_sync_reads_the_database_only_once_it_may_write(client, monkeypatch):
-    seen = []
-    real = graph.rows
-    monkeypatch.setattr(graph, "rows", lambda conn, person_id=None: seen.append(graph._one_sync.locked())
-                        or real(conn, person_id))
+def labels(*names) -> dict:
+    """How many nodes of each label the graph holds."""
+    return {label: graph.query(f"MATCH (n:{label}) WHERE $people IS NULL OR true RETURN count(n) AS n", ("n",),
+                               people=None)[0]["n"] for label in names}
 
-    def down():
-        raise graph.GraphOff("graph_unavailable")
-    monkeypatch.setattr(graph, "driver", down)
-    monkeypatch.setenv("NEO4J_URI", "bolt://localhost:1")
-    with pytest.raises(graph.GraphOff):
-        graph.sync("p_a")
-    assert seen == [True] and not graph._one_sync.locked()
+
+LABELS = ("Caretaker", "Person", "Bill", "Item", "Shop", "Category", "CardLine", "Flag")  # vocabulary-ok: graph labels
+
+
+def test_the_graph_is_written_in_the_database_and_a_second_sync_changes_nothing(with_graph, client):
+    line, _ = waiting_line()
+    saved = save_demo_bill(client)
+    written = graph.sync()
+    assert written["people"] == 10 and written["bills"] >= 70 and written["matches"] == 1
+    first = labels(*LABELS)
+    graph.sync()
+    graph.sync("p_a")
+    assert labels(*LABELS) == first  # MERGE: one node per id, per shop and per category, however often it runs
+    with db.session() as conn:
+        assert first["Shop"] == len(graph.rows(conn)["shops"])  # a shop on bills and card lines is one node
+    paid = graph.query("""MATCH (p:Person)-[:PAID]->(l:CardLine)-[:MATCHES]->(b:Bill)-[:AT]->(s:Shop)
+                          WHERE $people IS NULL OR p.id IN $people RETURN l.id AS line, b.id AS bill, s.key AS shop""",
+                       ("line", "bill", "shop"), people=frozenset({"p_a"}))
+    assert paid == [{"line": line, "bill": saved["id"], "shop": "walmart"}]
+    assert graph.query("""MATCH (p:Person)-[:PAID]->(l:CardLine) WHERE $people IS NULL OR p.id IN $people
+                          RETURN l.id AS line""", ("line",), people=frozenset({"p_b"})) == []  # p_a's stays p_a's
+    opened = graph.query("""MATCH (p:Person)-[:PAID]->(l:CardLine)<-[:ON]-(f:Flag) WHERE $people IS NULL OR p.id IN $people
+                            RETURN f.kind AS kind, f.status AS status""", ("kind", "status"), people=frozenset({"p_a"}))
+    assert opened == [{"kind": "missing_receipt", "status": "closed"}]  # the saved bill closed it
+
+
+def test_a_full_sync_removes_what_the_database_no_longer_has(with_graph, client):
+    """The graph must not keep old flags, card payments or bills the database no longer has: the chat reads them."""
+    stale = ["b_stale_graph_test", "l_stale_graph_test", "f_stale_graph_test", "i_stale_graph_test"]
+    graph.sync()
+    with db.session() as conn:
+        graph._cypher(conn, """MERGE (p:Person {id: 'p_a'})
+                       MERGE (b:Bill {id: $b}) MERGE (p)-[:HAS_BILL]->(b)
+                       MERGE (i:Item {id: $i}) MERGE (b)-[:HAS_ITEM]->(i)
+                       MERGE (l:CardLine {id: $l}) MERGE (p)-[:PAID]->(l)
+                       MERGE (f:Flag {id: $f}) SET f.status = 'open', f.kind = 'missing_receipt' MERGE (f)-[:ON]->(l)
+                       MERGE (l)-[:MATCHES]->(b)""", {"b": stale[0], "l": stale[1], "f": stale[2], "i": stale[3]})
+    find = "MATCH (n) WHERE n.id IN $ids AND ($people IS NULL OR true) RETURN n.id AS id"
+    graph.sync("p_a")  # one resident's sync only adds: it never removes
+    assert len(graph.query(find, ("id",), people=None, ids=stale)) == 4
+    written = graph.sync()
+    assert graph.query(find, ("id",), people=None, ids=stale) == [] and written["people"] == 10
+    bills = graph.query("""MATCH (p:Person)-[:HAS_BILL]->(b:Bill) WHERE $people IS NULL OR p.id IN $people
+                           RETURN count(b) AS n""", ("n",), people=None)
+    with db.session() as conn:
+        saved = conn.execute("select count(*) as n from bills where status = 'saved'").fetchone()["n"]
+    assert bills == [{"n": saved}]
+
+
+def test_every_graph_read_the_app_makes_runs_on_the_graph(with_graph, client):
+    """The page's linked transactions, the chat's graph look-ups and search's connections, on the real graph."""
+    from app.summarizer import lookups, search
+
+    statement = db.ROOT / "seed/statements/p_a_2026-11.csv"
+    assert client.post("/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},
+                       files={"file": (statement.name, statement.read_bytes(), "text/csv")}).status_code == 200
+    graph.sync()
+    workspace = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
+    links = workspace["links"]
+    assert workspace["graph"] == "available" and links
+    assert [(l["date"], l["bill_id"]) for l in links] == sorted((l["date"], l["bill_id"]) for l in links)
+    assert all(l["date"].startswith("2026-11") and l["amount_cents"] < 0 for l in links)
+    shops = lookups._graph_shops(None, "p_a")["shops"]
+    assert shops and [s["bill_count"] for s in shops] == sorted((s["bill_count"] for s in shops), reverse=True)
+    flags = lookups._graph_flags(None, "p_a")
+    with db.session() as conn:
+        open_ = conn.execute("""select count(distinct f.id) as n from flags f left join bills b on b.id = f.bill_id
+                                left join card_lines l on l.id = f.card_line_id where f.status = 'open'
+                                and coalesce(b.person_id, l.person_id) = 'p_a'""").fetchone()["n"]
+        paid, _, via = search._connections(conn, None, [l["bill_id"] for l in links])
+    assert flags["count"] == min(open_, 40) and open_ > 0
+    assert via == "graph" and set(paid) == {l["bill_id"] for l in links}
+
+
+def test_one_sync_at_a_time_and_each_reads_once_it_may_write(with_graph, client):
+    import threading
+    import time
+
+    import psycopg
+
+    graph.sync()
+    done = []
+    with psycopg.connect(db.url()) as other:  # another process holding the graph's lock
+        other.execute("select pg_advisory_xact_lock(hashtext(%s))", (f"graph:{graph.name()}",))
+        worker_ = threading.Thread(target=lambda: done.append(graph.sync("p_a")))
+        worker_.start()
+        time.sleep(1)
+        assert not done  # waits for the lock before it reads anything
+        other.rollback()  # the lock goes with the transaction
+    worker_.join(20)
+    assert done and done[0]["people"] == 1
 
 
 def test_every_graph_query_keeps_to_the_callers_people(monkeypatch):
-    monkeypatch.setenv("NEO4J_URI", "bolt://localhost:1")
+    monkeypatch.setenv("GRAPH_NAME", "caretaker_graph")
     with pytest.raises(ValueError):
-        graph.query("MATCH (b:Bill) RETURN b", people=None)
+        graph.query("MATCH (b:Bill) RETURN b", ("b",), people=None)
 
 
 def test_a_graph_that_did_not_answer_is_not_waited_on_again_for_a_while(monkeypatch):
-    from neo4j.exceptions import ServiceUnavailable
+    import psycopg
 
-    monkeypatch.setenv("NEO4J_URI", "bolt://localhost:1")
+    monkeypatch.setenv("GRAPH_NAME", "caretaker_graph")
     monkeypatch.setattr(graph, "_resting_until", 0.0)
     tried = []
 
-    class Down:
-        def session(self, **_):
-            tried.append(1)
-            raise ServiceUnavailable("no graph")
+    def down():
+        tried.append(1)
+        raise psycopg.OperationalError("no database")
 
-    monkeypatch.setattr(graph, "driver", lambda: Down())
+    monkeypatch.setattr(graph.db, "session", down)
     for _ in range(3):
         with pytest.raises(graph.GraphOff):
-            graph.query("MATCH (p:Person) WHERE p.id IN $people RETURN p", people=frozenset({"p_a"}))
+            graph.query("MATCH (p:Person) WHERE p.id IN $people RETURN p.id AS id", ("id",), people=frozenset({"p_a"}))
     assert tried == [1]  # one wait, then the page's figures come straight back without the graph
     monkeypatch.setattr(graph, "_resting_until", 0.0)
     with pytest.raises(graph.GraphOff):
-        graph.query("MATCH (p:Person) WHERE p.id IN $people RETURN p", people=frozenset({"p_a"}))
+        graph.query("MATCH (p:Person) WHERE p.id IN $people RETURN p.id AS id", ("id",), people=frozenset({"p_a"}))
     assert tried == [1, 1]  # tried again once the rest is over
 
 

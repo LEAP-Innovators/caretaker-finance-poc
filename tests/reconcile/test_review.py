@@ -69,7 +69,8 @@ def test_the_fund_rules_are_read_once_not_on_every_workspace_call(client, monkey
 
 def test_the_tables_read_on_every_page_have_indexes(client):
     with db.session() as conn:
-        found = {row["name"] for row in conn.execute("select name from sqlite_master where type = 'index'")}
+        found = {row["indexname"] for row in conn.execute(
+            "select indexname from pg_indexes where schemaname = current_schema()")}
     assert {"flags_card_line", "flags_bill", "matches_bill", "card_lines_person_date", "chats_conversation",
             "conversations_caller_person"} <= found
 

@@ -2,10 +2,11 @@
 
     .venv/Scripts/python -m uvicorn app.main:app --port 8080     then open http://127.0.0.1:8080
 
-On first start the database is created and filled with the seed data (seed/seed.json), so the demo starts the same way
-every time. Delete data/poc.db to start again. Keys and settings come from .env (copy .env.example).
-With TEMPORAL_ADDRESS set, the Temporal worker for every part starts with the app (app/worker.py), and with NEO4J_URI
-set the whole graph is written again (app/graph.py) as a workflow that the app does not wait for.
+The database is PostgreSQL (DATABASE_URL, app/db.py). On first start its tables are made and filled with the seed
+data (seed/seed.json), so the demo starts the same way every time. Keys and settings come from .env (copy .env.example).
+With TEMPORAL_ADDRESS set, the Temporal worker for every part starts with the app (app/worker.py), and with GRAPH_NAME
+set the whole graph is written again (app/graph.py, Apache AGE in the same database) as a workflow that the app does
+not wait for.
 Agents use the same parts as MCP tools at /mcp/ (app/mcp_server.py).
 """
 from __future__ import annotations
@@ -50,6 +51,7 @@ async def lifespan(_app):
         await asyncio.wait_for(steps, 20)
     temporal.forget()
     graph.forget()
+    db.close()
 
 
 app = FastAPI(title="NDC Assist", lifespan=lifespan)
@@ -75,7 +77,7 @@ def people():
 @app.get("/health")
 def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
-            "model": llm.route(), "graph": "neo4j" if graph.on() else "off",
+            "model": llm.route(), "graph": "age" if graph.on() else "off",
             "search": "on" if llm.embeds() else "off", "tracing": "langfuse" if tracing.on() else "off"}
 
 
