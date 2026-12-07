@@ -221,7 +221,11 @@ class Ledger:
             if row["card_cents"] is not None:
                 flag.update(card_payment_cents=abs(row["card_cents"]), card_date=row["line_date"])
             flags.append(flag)
-        return {"open_flags": flags, "count": len(flags)}
+        # How many of each kind are open, the kinds with none included: "any duplicates?" has its answer as a number,
+        # so a kind that sounds alike (multiple possible receipts) is never taken for another (possible duplicate).
+        by_kind = {name.split(":")[0]: sum(1 for row in rows if row["kind"] == kind) for kind, name in KINDS.items()}
+        return {"open_flags": flags, "count": len(flags), "by_kind": by_kind,
+                "note": "by_kind counts every kind of exception; 0 means none of that kind is open."}
 
     def reconciliation_status(self, person_id, month):
         if not self._person(person_id):

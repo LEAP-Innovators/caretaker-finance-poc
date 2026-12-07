@@ -42,7 +42,8 @@ Rules:
 9. "This month", or a question about what is on the screen that names no month, means month_on_page in the
    context when it is given, not today's month.
 10. Name only what the look-ups returned, in the words they use. Never mention a kind of exception that was not
-   returned. If the kind asked about is not among them, say there is none open.
+   returned. If the kind asked about is not among them, or its count is 0, say there is none open. Each kind is its
+   own thing: "multiple possible receipts" is not a "possible duplicate".
 11. VOCABULARY_EXAMPLE""".replace("VOCABULARY_NOTE", vocabulary.model_note()).replace(
     "VOCABULARY_EXAMPLE", vocabulary.model_example())
 

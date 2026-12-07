@@ -104,3 +104,12 @@ def test_comparing_two_months_shows_both_months():
     assert picture["title"] == "Agnes Ellis"  # not one month's name over both
     one = visual.build([step("2026-11", 43074, 12)], {"p_a": "Agnes Ellis"})
     assert one["tiles"][0] == {"label": "Expenses", "value": "$430.74"}  # one month: as before
+
+
+def test_open_exceptions_are_counted_by_kind_with_the_kinds_that_have_none(client):
+    statement(client)
+    found = lookups.Ledger(C1_PEOPLE).open_flags("p_a")
+    assert found["by_kind"] == {"possible duplicate": 0, "missing receipt": 2, "amount mismatch": 1, "unusual amount": 1,
+                                "multiple possible receipts for one transaction": 2, "unclear receipt": 0}
+    assert sum(found["by_kind"].values()) == found["count"] == len(found["open_flags"])
+    assert lookups.Ledger(C1_PEOPLE).open_flags("p_d")["by_kind"]["possible duplicate"] == 0  # nothing open: all zero
