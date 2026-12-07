@@ -128,7 +128,9 @@ def test_one_bill_starts_open_and_says_bill(client):
     assert by_id["bills_box"]["@metadata"]["disclosure"] == {"title": "The receipt behind this answer", "open": True}
     assert message["createSurface"]["dataModel"]["bills"][0] | {} == {
         "bill_id": "b_1", "person_id": "p_a", "bill_date": "2026-11-03", "when": "Nov 3", "shop": "Kroger",
-        "amount": "$5.49"}
+        "amount": "$5.49", "total_cents": 549}
+    context = by_id["bill_open"]["action"]["event"]["context"]  # See receipt shows the photo, named by merchant and total
+    assert context["shop"] == {"@path": "shop"} and context["total_cents"] == {"@path": "total_cents"}
     assert "steps_box" not in by_id
     json.dumps(message)  # plain JSON, nothing else
 
@@ -238,3 +240,16 @@ def test_waiting_items_offer_the_bills_to_match_and_a_read_only_caller_gets_revi
     items, more = visual.tasks([{**old, "id": f"f_{n}", "bill_date": "2026-11-03"} for n in range(6)], "2026-11", True)
     assert len(items) == visual.MAX_FLAGS and more == "and 2 more in Reconciliation"
     assert items[0]["actions"][0] == {**visual.ACTION, "label": "Mark as reviewed", "do": "resolve", "flag_id": "f_0"}
+
+
+def test_open_receipt_names_the_merchant_and_total_for_the_photo_it_shows():
+    from app.summarizer import visual
+    row = {"id": "f_1", "kind": "unusual_amount", "bill_id": "b_0005", "person_id": "p_a", "bill_date": "2026-11-18",
+           "shop": "Millbrook Medical Supply", "bill_total_cents": 14999, "detail": "First receipt from it"}
+    items, _ = visual.tasks([row], "2026-11", writable=False)
+    opened = next(a for a in items[0]["actions"] if a["do"] == "open")
+    assert (opened["shop"], opened["total_cents"], opened["bill_date"]) == ("Millbrook Medical Supply", 14999, "2026-11-18")
+    components = []
+    a2ui._summary({"flags": items}, components)
+    context = next(c for c in components if c["id"] == "flag_act")["action"]["event"]["context"]
+    assert context["shop"] == {"@path": "shop"} and context["total_cents"] == {"@path": "total_cents"}

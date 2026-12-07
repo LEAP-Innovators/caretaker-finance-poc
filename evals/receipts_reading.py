@@ -11,7 +11,6 @@ the output names fields, never their values.
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import re
@@ -19,6 +18,7 @@ import sys
 from pathlib import Path
 
 from app.receipts import reading
+from app.receipts.printed import photo  # the live cases are drawn the same way as the seed
 
 CASES = json.loads((Path(__file__).parent / "receipts_cases.json").read_text(encoding="utf-8"))
 #: What a photo read live is compared on. Confidence flags depend on the reader, so they are left to the offline set.
@@ -38,20 +38,6 @@ def offline(case: dict) -> list[tuple[str, bool]]:
     if "places" in want:  # where each value sits on the photo, for the cases that give the reader's boxes
         got["places"] = draft["places"]
     return [(key, key in want and key in got and got[key] == want[key]) for key in sorted(set(got) | set(want))]
-
-
-def photo(lines: list[str]) -> bytes:
-    """A plain receipt photo: black text on white, one printed line per row."""
-    from PIL import Image, ImageDraw, ImageFont
-
-    font = ImageFont.load_default(size=30)
-    image = Image.new("RGB", (900, 80 + 44 * len(lines)), "white")
-    draw = ImageDraw.Draw(image)
-    for row, text in enumerate(lines):
-        draw.text((60, 40 + 44 * row), text, fill="black", font=font)
-    buffer = io.BytesIO()
-    image.save(buffer, "JPEG", quality=92)
-    return buffer.getvalue()
 
 
 def same(key: str, got, want) -> bool:

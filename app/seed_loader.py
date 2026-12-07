@@ -1,8 +1,10 @@
-"""Fills an empty database with the seed data (seed/seed.json), and adds the earlier months (seed/history.json)."""
+"""Fills an empty database with the seed data (seed/seed.json), and adds the earlier months (seed/history.json).
+A demo receipt gets its original photo when first opened (demo_photo)."""
 from __future__ import annotations
 
 import json
 import os
+import re
 
 from . import db
 
@@ -79,3 +81,31 @@ def load_balances() -> int:
                              (person_id, cents, data["opening_date"]))
                 added += 1
     return added
+
+
+def demo_bill(bill_id: str) -> dict | None:
+    """The demo receipt with this id as the seed printed it (seed/seed.json or seed/history.json), or None."""
+    for file in (seed_file(), history_file()):
+        if file.exists():
+            for bill in json.loads(file.read_text(encoding="utf-8"))["bills"]:
+                if bill["id"] == bill_id:
+                    return bill
+    return None
+
+
+def demo_photo(bill_id: str) -> bytes | None:
+    """The original photo of a demo receipt: the seed's own photo of it when there is one (the labelled photos the
+    reader evals read), else its printed lines drawn the same way. None for any receipt that is not a demo one: a
+    scanned receipt keeps the photo it was scanned from, and no photo is ever made up for it."""
+    bill = demo_bill(bill_id)
+    if bill is None:
+        return None
+    # The file name comes from the seed's own id, never from the request, and only in the seed's shape (b_0001).
+    own = bill["id"]
+    if re.fullmatch(r"b_\d{4}", own):
+        folder = db.path("SEED_PHOTOS", "seed/photos").resolve()
+        kept = (folder / f"labelled_{own}.jpg").resolve()
+        if kept.parent == folder and kept.exists():
+            return kept.read_bytes()
+    from .receipts.printed import lines, photo
+    return photo(lines(bill))

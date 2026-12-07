@@ -306,14 +306,14 @@
   }
 
   // An answer arrives as an A2UI surface (app/summarizer/a2ui.py); A2UI.render draws it with this page's look.
-  // "See bill" comes back as an A2UI action, and opens that bill on the Receipts tab.
+  // "See receipt" comes back as an A2UI action, and shows that receipt's original photo.
   function surface(reply, animate) {
     if (!reply.a2ui || !window.A2UI) return null;
     return window.A2UI.render(reply.a2ui, {
       text: (node, value, meta) => { if (meta.role === "answer" && animate) reveal(node, value); else node.textContent = value; },
       fold: folded,
       onAction: ({ action }, node) => {
-        if (action.name === "open_bill") app.showBill(action.context);
+        if (action.name === "open_bill") app.showPhoto(action.context);
         else if (action.name === "open_page" && action.context.page === "print") printAnswer(node);
         else if (action.name === "open_page") app.open(action.context.page, action.context.month);
         else if (action.name === "flag_action") flagAction(action.context, node);
@@ -329,7 +329,10 @@
   async function flagAction(act, node) {
     if (act.do === "review") { app.open("reconcile", act.month); return; }
     if (act.do === "bills") { app.open("receipts", act.month); return; }
-    if (act.do === "open") { app.showBill({ bill_id: act.bill_id, person_id: act.person_id, bill_date: act.bill_date }); return; }
+    if (act.do === "open") {
+      app.showPhoto({ bill_id: act.bill_id, person_id: act.person_id, bill_date: act.bill_date, shop: act.shop, total_cents: act.total_cents });
+      return;
+    }
     if (act.do === "scan") {
       app.uploadFor({ person_id: act.person_id, line_date: act.line_date, amount_cents: act.amount_cents, description: act.description });
       return;
@@ -1314,7 +1317,8 @@ ${row.last}` : row.title },
 
   // Wiring ---------------------------------------------------------------------------------------------------------
 
-  // The chats list: docked at the left on a wide NDC Assist screen; otherwise a drawer from the menu button. The drawer
+  // The chats list: hidden until the chats icon is pressed. On a wide NDC Assist screen it then docks at the left until
+  // its hide icon is pressed (remembered on this browser); otherwise it is a drawer from the same icon. The drawer
   // is a scroll-snap strip (sheet | empty stop): a swipe, x, a tap outside or Esc slides it away, and it is closed once
   // the sheet has left the screen (IntersectionObserver), so every way out ends the same.
   const side = (() => {
@@ -1323,6 +1327,15 @@ ${row.last}` : row.title },
     const sheet = node.querySelector(".side-sheet");
     const opener = $("side-open");
     const wide = matchMedia("(min-width: 900px)");
+    const KEPT = "ndc-assist-chats-shown";
+    let shownDocked = false;
+    try { shownDocked = localStorage.getItem(KEPT) === "1"; } catch { /* storage off: hidden by default */ }
+    const wideAssist = () => document.body.dataset.view === "assist" && wide.matches;
+    function keepShown(shown) {
+      shownDocked = shown;
+      try { localStorage.setItem(KEPT, shown ? "1" : "0"); } catch { /* storage off: for this visit only */ }
+      place();
+    }
     const behind = () => [$("chat"), document.querySelector(".top-bar"), document.querySelector("main.page")].filter(Boolean);
     const isOpen = () => node.hasAttribute("aria-modal");
     function closed() {
@@ -1359,18 +1372,27 @@ ${row.last}` : row.title },
         node.style.setProperty("--side-dim", String(Math.max(0, 1 - scroller.scrollLeft / Math.max(sheet.offsetWidth, 1))));
       });
     }
-    // Docked on NDC Assist's own wide screen; a drawer on a phone or over a page.
+    // Docked on NDC Assist's own wide screen when shown; a drawer on a phone or over a page.
     function place() {
-      const dock = document.body.dataset.view === "assist" && wide.matches;
+      const dock = wideAssist() && shownDocked;
       if (dock) { closed(); node.removeAttribute("role"); } else node.setAttribute("role", "dialog");
       node.classList.toggle("docked", dock);
       opener.hidden = dock;
+      $("side-close").setAttribute("aria-label", dock ? "Hide chats" : "Close chats");
     }
     wide.addEventListener("change", place);
     new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
     place();
-    opener.addEventListener("click", open);
-    $("side-close").addEventListener("click", close);
+    opener.addEventListener("click", () => {
+      if (!wideAssist()) { open(); return; }
+      keepShown(true);
+      $("side-close").focus({ preventScroll: true });
+    });
+    $("side-close").addEventListener("click", () => {
+      if (!node.classList.contains("docked")) { close(); return; }
+      keepShown(false);
+      opener.focus({ preventScroll: true });
+    });
     node.addEventListener("click", (event) => { if (!sheet.contains(event.target)) close(); });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && isOpen()) { event.preventDefault(); close(); }
