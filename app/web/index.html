@@ -9,7 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F2544'/%3E%3Cpath d='M11 9h10M11 14h10M11 19h6' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <!-- Links on this page are relative, so it works under a gateway path too; that needs the address to end in / -->
   <script>if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search + location.hash);</script>
-  <link rel="stylesheet" href="web/app.css?v=assist-29">
+  <link rel="stylesheet" href="web/app.css?v=assist-30">
 </head>
 <body data-view="assist">
   <!-- NDC Assist is the first screen, on a phone or a computer. Receipts and Reconciliation are full pages opened from
@@ -209,13 +209,13 @@
       </div>
     </section>
 
-    <!-- Policies (SAFE, app/safe): ask the policies with cited answers, add a policy, see where one's own policy
-         differs from company policy (/web/safe.js). -->
+    <!-- Policies (SAFE, app/safe): ask the company's policies with cited answers, add and remove them
+         (/web/safe.js). -->
     <section id="panel-policies" role="tabpanel" aria-labelledby="tab-policies" hidden>
       <header class="page-head">
         <p class="eyebrow">SAFE · Admin</p>
         <h1 class="headline">Policies</h1>
-        <p class="subtitle">The company's policies in one place. Staff ask them in NDC Assist; every answer shows the section it comes from, and company policy always comes first.</p>
+        <p class="subtitle">The company's policies in one place. Staff ask them in NDC Assist; every answer shows the section it comes from. Each policy applies to everyone.</p>
       </header>
       <div id="policies-root" class="stack"></div>
     </section>
@@ -374,13 +374,13 @@
     </footer>
   </dialog>
 
-  <script src="web/shell.js?v=assist-29"></script>
-  <script src="web/receipts.js?v=assist-29"></script>
-  <script src="web/reconcile.js?v=assist-29"></script>
-  <script src="web/safe.js?v=assist-29"></script>
-  <script src="web/a2ui.js?v=assist-29"></script>
-  <script src="web/changes.js?v=assist-29"></script>
-  <script src="web/cards.js?v=assist-29"></script>
-  <script src="web/chat.js?v=assist-29"></script>
+  <script src="web/shell.js?v=assist-30"></script>
+  <script src="web/receipts.js?v=assist-30"></script>
+  <script src="web/reconcile.js?v=assist-30"></script>
+  <script src="web/safe.js?v=assist-30"></script>
+  <script src="web/a2ui.js?v=assist-30"></script>
+  <script src="web/changes.js?v=assist-30"></script>
+  <script src="web/cards.js?v=assist-30"></script>
+  <script src="web/chat.js?v=assist-30"></script>
 </body>
 </html>

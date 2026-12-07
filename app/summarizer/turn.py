@@ -246,7 +246,7 @@ def found(result) -> dict:
     if "sections" in result:  # policies: each section's cite and title, never its text (it may state amounts)
         cites = [f"{s.get('cite')} {s.get('title')}".strip() if s.get("title") and s.get("title") not in
                  str(s.get("cite")) else str(s.get("cite")) for s in result["sections"] if s.get("cite")]
-        return {"cites": cites, **({"clashes": len(result["clashes"])} if result.get("clashes") else {})}             if cites else {"nothing": True}
+        return {"cites": cites} if cites else {"nothing": True}
     if "items" in result:
         return {"items": result.get("count", 0), "graph": result.get("via") == "graph"}
     if "balance_cents" in result:

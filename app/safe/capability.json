@@ -1,22 +1,17 @@
 {
   "id": "safe",
   "name": "SAFE",
-  "summary": "Policy documents in one place: uploaded, read into a knowledge graph, and asked with cited answers. An internal admin tool: who has SAFE access adds and removes policies; everyone's answers use them.",
+  "summary": "The company's policy documents in one place: uploaded, read into a knowledge graph, and asked with cited answers. An internal admin tool: who manages SAFE adds and removes policies; every answer uses them.",
   "owner": "Pushkar",
   "permissions": [
     {
       "key": "safe:read",
       "name": "Read policies",
-      "description": "Ask the policies (the chat does, for staff): the company's policies and one's own."
-    },
-    {
-      "key": "safe:write",
-      "name": "Add own policies",
-      "description": "Add one's own policies (they apply only to oneself; company policy comes first)."
+      "description": "Ask the company's policies (the chat does, for staff)."
     },
     {
       "key": "safe:manage",
-      "name": "Manage company policies",
+      "name": "Manage policies",
       "description": "Upload and remove the company's policies, which apply to everyone."
     }
   ]

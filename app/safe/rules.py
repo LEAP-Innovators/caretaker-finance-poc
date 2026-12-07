@@ -1,8 +1,7 @@
-"""The rules a policy section states, the things it names, and where a user's policy disagrees with the company's.
+"""The rules a policy section states and the things it names.
 
     find(section) -> [{"topic", "kind", "statement", "amount_cents"}]   every rule sentence, in the section's own words
     terms(text)   -> ["Medicaid", "petty cash", ...]                  the things a section names (links in the graph)
-    clash(user_rule, company_rules) -> (company_rule, why) | None
 
 A rule is a sentence that allows, forbids, requires or limits something (kind: allowed, not_allowed, must, limit).
 With a model set (app/llm.py) the model picks the rule sentences and their topics; every sentence it gives must be
@@ -207,41 +206,3 @@ def find(section: dict) -> tuple[list[dict], list[str]]:
 def terms(text: str) -> list[str]:
     low = text.casefold()
     return [t for t in TERMS if re.search(rf"(?<![a-z]){re.escape(t.casefold())}(?![a-z])", low)]
-
-
-STRENGTH = {"not_allowed": 0, "must": 1, "limit": 2, "allowed": 3}
-
-
-# Words every policy sentence about resident funds has; two sentences that share only these are not about one thing.
-PLAIN = {"must", "shall", "should", "may", "not", "never", "with", "from", "that", "this", "their", "them", "they",
-         "each", "every", "any", "for", "and", "the", "our", "your", "you", "resident", "residents", "facility",
-         "personal", "funds", "fund", "money", "policy", "account", "accounts", "beneficiary", "payee", "which",
-         "will", "have", "has", "been", "are", "can", "all", "other", "such", "when", "into", "also", "its"}
-
-
-def _about(statement: str) -> set[str]:
-    return {w[:-1] if w.endswith("s") and len(w) > 4 else w
-            for w in re.findall(r"[a-z]{3,}", statement.casefold()) if w not in PLAIN}
-
-
-def clash(user_rule: dict, company_rules: list[dict]) -> tuple[dict, str] | None:
-    """The company rule a user's rule disagrees with, and why in plain words; None when they agree. Only rules on
-    the same topic are compared. A user's rule that is stricter than the company's is not a clash."""
-    if user_rule["topic"] == "general":
-        return None
-    same = sorted((r for r in company_rules if r["topic"] == user_rule["topic"]),
-                  key=lambda r: (STRENGTH[r["kind"]], r.get("amount_cents") or 0))
-    mine, amount = user_rule["kind"], user_rule.get("amount_cents")
-    for rule in same:
-        theirs = rule["kind"]
-        if mine == "allowed" and theirs == "not_allowed":
-            return rule, "Your policy allows something a company policy does not allow."
-        if mine == "not_allowed" and theirs == "must" and _about(user_rule["statement"]) & _about(rule["statement"]):
-            # a duty on the same topic is often about something else ("consider residents' food preferences" is no
-            # duty to buy snacks): it is a clash only when the two sentences name the same thing
-            return rule, "Your policy forbids something a company policy requires."
-        if mine == "limit" and theirs == "limit" and amount and rule.get("amount_cents") \
-                and amount > rule["amount_cents"]:
-            return rule, (f"Your policy's limit (${amount / 100:,.2f}) is above the company policy's "
-                          f"(${rule['amount_cents'] / 100:,.2f}).")
-    return None

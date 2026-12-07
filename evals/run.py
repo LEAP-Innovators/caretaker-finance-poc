@@ -3,10 +3,10 @@
     .venv/Scripts/python -m evals.run          offline: the reader's saved answers, no Azure, no model
     .venv/Scripts/python -m evals.run --live   E1 reads the 30 labelled photos with Azure (AZURE_DI_ENDPOINT, AZURE_DI_KEY),
                                                and E9-E12 and E14 ask the real model behind the gateway (evals/summarizer_eval.py),
-                                               and E15-E16 let it read and answer the policies (evals/safe_eval.py)
+                                               and E15 lets it read and answer the policies (evals/safe_eval.py)
 
 Each part adds its cases to CHECKS: Receipts E1-E4 and E13 (Pushkar), Reconciliation E5-E8 (Tanuj), Summarizer E9-E12
-(Pranathi), SAFE E15-E16 (Pushkar). A check returns (passed, detail). Expected answers come from seed/labelled.json and seed/statements/planted.json,
+(Pranathi), SAFE E15 (Pushkar). A check returns (passed, detail). Expected answers come from seed/labelled.json and seed/statements/planted.json,
 written before the code, never from the app's own output.
 """
 from __future__ import annotations
@@ -145,10 +145,9 @@ CHECKS = [
     ("E13", "Pushkar", "M8", True, e13_repo_scan),
     ("E14", "Pushkar", "M7", True, summarizer_eval.e14),
     ("E15", "Pushkar", "M9", True, safe_eval.e15),
-    ("E16", "Pushkar", "M9", True, safe_eval.e16),
 ]
 LIVE = {"E1": e1_reading, "E9": summarizer_eval.e9, "E10": summarizer_eval.e10, "E11": summarizer_eval.e11,
-        "E12": summarizer_eval.e12, "E14": summarizer_eval.e14, "E15": safe_eval.e15, "E16": safe_eval.e16}
+        "E12": summarizer_eval.e12, "E14": summarizer_eval.e14, "E15": safe_eval.e15}
 
 
 def main(argv: list[str] | None = None, out=print) -> int:

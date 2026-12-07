@@ -86,7 +86,7 @@ groceries in November 2026?". The runs show on the Temporal screen in namespace 
 starting `hosted-`. `GET /health` shows `"policies"`: the published policies (42 CFR 483.10 and the SSA payee guide)
 are read once at the first start; ask "Can we charge a resident for a haircut?" and the answer cites 42 CFR 483.10
 (f)(11)(i). Other MCP clients reach SAFE at `/safe/mcp` (tools `ask_policy`, `search_policies`, `list_policies`,
-`list_conflicts`, `add_policy`).
+`add_policy`).
 
 ## Before people outside the team use it
 

@@ -1,4 +1,5 @@
-"""SAFE: policy documents in one place, read into rules and a graph, asked with cited answers; company policy first."""
+"""SAFE: the company's policy documents in one place, read into rules and a graph, asked with cited answers. Policies
+apply to everyone; no user owns one."""
 import io
 import json
 
@@ -48,10 +49,10 @@ def text_pdf(pages: list[list[str]]) -> bytes:
     return out.getvalue()
 
 
-def upload(client, data, name="house-rules.md", caller="s_1", scope="user", title=""):
+def upload(client, data, name="house-rules.md", caller="s_1", title=""):
     """SAFE is an internal admin tool: the admin (s_1) adds policies; staff only ask them."""
     return client.post("/safe/documents", files={"file": (name, data, "text/markdown")},
-                       data={"scope": scope, "title": title}, headers={"X-Caller": caller})
+                       data={"title": title}, headers={"X-Caller": caller})
 
 
 # Reading ---------------------------------------------------------------------------------------------------------------
@@ -92,7 +93,7 @@ def test_only_pdf_markdown_and_text_files_are_taken():
         reading.media_type("rules.docx", "application/pdf")  # the name decides, not the browser's claim
 
 
-# Rules and clashes ------------------------------------------------------------------------------------------------------
+# Rules ---------------------------------------------------------------------------------------------------------------
 
 def test_a_dollar_cap_is_a_limit_even_when_the_sentence_says_not():
     assert rules.kind_of("The facility must maintain personal funds that do not exceed $50 in petty cash.") == "limit"
@@ -107,27 +108,6 @@ def test_a_list_takes_the_kind_of_its_lead_and_keeps_it_in_front():
     assert found and found[0]["kind"] == "not_allowed"
     assert found[0]["statement"].startswith("Being a payee does not give you authority to: Lend")
     assert found[0]["topic"] == "loans and debts"
-
-
-def test_a_user_rule_clashes_only_when_it_allows_more_than_company_policy():
-    company = [{"id": "k1", "topic": "grooming and hygiene", "kind": "not_allowed", "statement": "no", "amount_cents": None},
-               {"id": "k2", "topic": "cash and withdrawals", "kind": "limit", "statement": "$50", "amount_cents": 5000}]
-
-    def user(kind, topic, cents=None):
-        return {"topic": topic, "kind": kind, "statement": "mine", "amount_cents": cents}
-
-    assert rules.clash(user("allowed", "grooming and hygiene"), company)[0]["id"] == "k1"
-    assert rules.clash(user("limit", "cash and withdrawals", 20000), company)[0]["id"] == "k2"
-    assert rules.clash(user("limit", "cash and withdrawals", 3000), company) is None   # stricter: no clash
-    assert rules.clash(user("not_allowed", "grooming and hygiene"), company) is None   # stricter: no clash
-    assert rules.clash(user("allowed", "general"), company) is None
-    duty = [{"id": "k3", "topic": "food and meals", "kind": "must", "amount_cents": None,
-             "statement": "When preparing foods and meals, a facility must take into consideration residents' needs."}]
-    snacks = {"topic": "food and meals", "kind": "not_allowed", "amount_cents": None,
-              "statement": "Snacks must not be bought with a resident's funds."}
-    meals = {**snacks, "statement": "Meals must not be prepared for residents."}
-    assert rules.clash(snacks, duty) is None  # one topic, two different things: no clash
-    assert rules.clash(meals, duty)[0]["id"] == "k3"
 
 
 def test_the_model_picks_rules_but_only_its_word_for_word_sentences_are_kept(monkeypatch):
@@ -154,8 +134,9 @@ def test_without_the_model_the_words_still_find_the_rules(monkeypatch):
 
 def test_safe_starts_with_the_real_company_policies_read_in(policies, client):
     docs = client.get("/safe/documents", headers={"X-Caller": "c_1"}).json()
-    company = [d for d in docs["documents"] if d["scope"] == "company"]
-    assert docs["may"] == {"upload_own": False, "upload_company": False}  # staff ask the policies, they add none
+    company = docs["documents"]
+    assert docs["may"] == {"manage": False}  # staff ask the policies, they add none
+    assert not any("scope" in d or "owner_id" in d for d in company)  # no policy belongs to one user
     assert {d["short"] for d in company} == {"42 CFR 483.10", "SSA payee guide"}
     assert all(d["status"] == "ready" and d["sections"] > 10 and d["rules"] > 20 for d in company)
     assert all(d["source"].startswith(("https://www.ecfr.gov/", "https://www.ssa.gov/")) for d in company)
@@ -187,37 +168,23 @@ def test_a_question_no_policy_covers_says_so(policies, client):
     assert body["answer"].startswith("The policies do not say") and body["sources"] == []
 
 
-def test_an_own_policy_that_allows_more_is_flagged_and_the_company_policy_applies(policies, client):
+def test_an_added_policy_applies_to_everyone_and_only_who_manages_safe_removes_it(policies, client):
     added = upload(client, HOUSE_RULES, title="House rules").json()
-    assert added["status"] == "ready" and added["scope"] == "user" and added["conflicts"] == 2
-    clashes = client.get("/safe/conflicts", headers={"X-Caller": "s_1"}).json()["conflicts"]
-    assert {(c["user_statement"], c["company_document"]) for c in clashes} == {
-        ("We may keep up to $200 in petty cash for each resident.", "42 CFR 483.10"),
-        ("Haircuts can be paid from the resident's personal funds.", "42 CFR 483.10")}
-    assert not any("Snacks" in c["user_statement"] for c in clashes)  # stricter than company policy: no clash
-    body = client.post("/safe/ask", json={"question": "How much petty cash can we keep?"},
-                       headers={"X-Caller": "s_1"}).json()
-    assert body["sources"][0]["scope"] == "company"  # company policy first
-    assert "the company policy applies" in body["answer"]
-
-
-def test_an_own_policy_is_seen_and_used_only_by_its_owner(policies, client):
-    added = upload(client, HOUSE_RULES).json()
+    assert added["status"] == "ready" and added["sections"] == 3 and "scope" not in added and "conflicts" not in added
     other = client.get("/safe/documents", headers={"X-Caller": "c_2"}).json()["documents"]
-    assert added["id"] not in {d["id"] for d in other}
-    assert client.get(f"/safe/documents/{added['id']}", headers={"X-Caller": "c_2"}).status_code == 404
-    assert client.get("/safe/conflicts", headers={"X-Caller": "c_2"}).json()["conflicts"] == []
-    found = client.get("/safe/search", params={"q": "petty cash"}, headers={"X-Caller": "c_2"}).json()
-    assert all(s["scope"] == "company" for s in found["sources"])
+    assert added["id"] in {d["id"] for d in other}
+    assert client.get(f"/safe/documents/{added['id']}", headers={"X-Caller": "c_2"}).status_code == 200
+    found = client.get("/safe/search", params={"q": "snacks"}, headers={"X-Caller": "c_2"}).json()
+    assert found == {"sources": found["sources"]} and added["id"] in {s["document_id"] for s in found["sources"]}
+    assert client.get("/safe/conflicts", headers={"X-Caller": "s_1"}).status_code == 404  # no clash list any more
     assert client.delete(f"/safe/documents/{added['id']}", headers={"X-Caller": "c_2"}).status_code == 403
 
 
-def test_only_who_has_safe_access_adds_policies_staff_and_fund_officers_ask_them(client):
+def test_only_who_manages_safe_adds_policies_staff_and_fund_officers_ask_them(client):
     for caller in ("c_1", "o_1"):
-        for scope in ("company", "user"):
-            assert upload(client, b"# Rule\n\nGifts may be bought.", caller=caller, scope=scope).status_code == 403
-    added = upload(client, b"# Rule\n\nGifts may be bought.", caller="s_1", scope="company")
-    assert added.status_code == 200 and added.json()["scope"] == "company"
+        assert upload(client, b"# Rule\n\nGifts may be bought.", caller=caller).status_code == 403
+    added = upload(client, b"# Rule\n\nGifts may be bought.", caller="s_1")
+    assert added.status_code == 200
     seen = client.get("/safe/documents", headers={"X-Caller": "c_3"}).json()["documents"]
     assert added.json()["id"] in {d["id"] for d in seen}
 
@@ -237,7 +204,7 @@ def test_a_pdf_that_cannot_be_read_is_marked_and_says_why(client):
     assert failed["status"] == "failed" and "could not be opened" in failed["failure"]
 
 
-def test_removing_an_own_policy_takes_its_file_and_clashes_with_it(policies, client, fresh):
+def test_removing_a_policy_takes_its_file_and_its_sections(policies, client, fresh):
     added = upload(client, HOUSE_RULES).json()
     with db.session() as conn:
         key = conn.execute("select storage_key from safe_documents where id = ?", (added["id"],)).fetchone()
@@ -246,7 +213,9 @@ def test_removing_an_own_policy_takes_its_file_and_clashes_with_it(policies, cli
     assert kept.content == HOUSE_RULES and kept.headers["x-content-type-options"] == "nosniff"
     assert client.delete(f"/safe/documents/{added['id']}").status_code == 200
     assert not (fresh / "safe" / key["storage_key"]).exists()
-    assert client.get("/safe/conflicts").json()["conflicts"] == []
+    assert client.get(f"/safe/documents/{added['id']}").status_code == 404
+    found = client.get("/safe/search", params={"q": "snacks"}).json()["sources"]
+    assert added["id"] not in {s["document_id"] for s in found}
 
 
 def test_a_model_answer_without_a_cite_or_with_a_figure_no_policy_states_is_not_shown(policies, client, monkeypatch):
@@ -286,34 +255,32 @@ def test_the_graph_links_a_found_section_to_others_on_the_same_topic(with_graph,
                   $$MATCH (n:{label}) RETURN n$$) as (n ag_catalog.agtype)""").fetchone()["n"]
                   for label in ("Document", "Section", "Rule", "Topic", "Term")}
     assert counts["Document"] == 2 and counts["Section"] > 20 and counts["Rule"] > 50 and counts["Topic"] > 5
-    linked = kgraph.related([medicaid], "c_1")
+    linked = kgraph.related([medicaid])
     assert linked and medicaid not in linked
     assert any("deposits and accounts" in links for links in linked.values())
     found = service.search(access.caller("c_1"), "petty cash for Medicaid residents")
     assert any(s["found"] == "linked" and s["links"] for s in found["sources"])
 
 
-def test_an_own_policy_in_the_graph_is_linked_only_for_its_owner(with_graph, policies, client):
+def test_an_added_policy_joins_the_graph_for_everyone_and_leaves_it_when_removed(with_graph, policies, client):
     added = upload(client, HOUSE_RULES).json()
     with db.session() as conn:
-        mine = conn.execute("select id from safe_sections where document_id = ?", (added["id"],)).fetchall()
+        rows = conn.execute("select id from safe_sections where document_id = ?", (added["id"],)).fetchall()
         medicaid = conn.execute("select id from safe_sections where ref = '(f)(10)(ii)(B)'").fetchone()["id"]
-    own = {s["id"] for s in mine}
-    assert own & set(kgraph.related([medicaid], "s_1"))
-    assert not own & set(kgraph.related([medicaid], "c_2"))
+    sections = {s["id"] for s in rows}
+    assert sections & set(kgraph.related([medicaid]))  # petty cash links it to the Medicaid section
     client.delete(f"/safe/documents/{added['id']}")
-    assert not own & set(kgraph.related([medicaid], "s_1"))
+    assert not sections & set(kgraph.related([medicaid]))
 
 
 # Permissions -----------------------------------------------------------------------------------------------------------
 
 def test_safe_declares_its_permissions_and_the_roles_grant_them():
-    assert {"safe:read", "safe:write", "safe:manage"} <= set(access.permissions())
+    assert sorted(p for p in access.permissions() if p.startswith("safe:")) == ["safe:manage", "safe:read"]
     roles = access.roles()["roles"]
-    assert {"safe:read", "safe:write", "safe:manage"} <= set(roles["admin"]["permissions"])
+    assert {"safe:read", "safe:manage"} <= set(roles["admin"]["permissions"])
     assert [p for p in roles["caretaker"]["permissions"] if p.startswith("safe:")] == ["safe:read"]
-    assert roles["fund_officer"]["permissions"].count("safe:read") == 1
-    assert "safe:write" not in roles["fund_officer"]["permissions"]
+    assert [p for p in roles["fund_officer"]["permissions"] if p.startswith("safe:")] == ["safe:read"]
 
 
 def test_no_stray_control_bytes_in_the_code_or_the_policies():
@@ -336,16 +303,15 @@ def test_safe_has_its_own_mcp_with_the_same_permissions(policies, fresh):
     with running_app() as url:
         safe_url = url.replace("/mcp/", "/safe/mcp/")
         for _ in range(100):  # the seed's policies are read in just after the app starts
-            if all(d["status"] == "ready" for d in service.documents(access.caller("s_1"))):
+            if all(d["status"] == "ready" for d in service.documents()):
                 break
             time.sleep(0.1)
-        assert sorted(call(safe_url, "c_1", None)) == ["add_policy", "ask_policy", "list_conflicts",
-                                                        "list_policies", "search_policies"]
+        assert sorted(call(safe_url, "c_1", None)) == ["add_policy", "ask_policy", "list_policies",
+                                                        "search_policies"]
         answered = call(safe_url, "c_1", "ask_policy", question="How much petty cash for a Medicaid resident?")
         assert answered.structured_content["sources"][0]["cite"] == "42 CFR 483.10 (f)(10)(ii)(B)"
         refused = call(safe_url, "c_1", "add_policy", file_name="rules.md", text="# R\n\nGifts may be bought.")
         assert refusal(refused) == "not_allowed"
-        added = call(safe_url, "s_1", "add_policy", file_name="rules.md", text="# R\n\nGifts may be bought.",
-                     scope="company")
-        assert added.structured_content["status"] == "ready" and added.structured_content["scope"] == "company"
+        added = call(safe_url, "s_1", "add_policy", file_name="rules.md", text="# R\n\nGifts may be bought.")
+        assert added.structured_content["status"] == "ready" and "scope" not in added.structured_content
         assert refusal(call(safe_url, None, "list_policies")) == "caller_needed"

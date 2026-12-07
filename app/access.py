@@ -1,7 +1,7 @@
 """Permissions, one set per part: each part declares its own, and roles grant them.
 
     app/<part>/capability.json   the part's permissions (receipts:read, receipts:write, reconcile:..., summarizer:ask,
-                                 safe:read, safe:write, safe:manage)
+                                 safe:read, safe:manage)
     app/access.json              roles (which permissions, own people or all) and who holds which role
 
 The PoC has no sign-in: the caller's id comes in the X-Caller header (the page sends the picked person's caretaker).

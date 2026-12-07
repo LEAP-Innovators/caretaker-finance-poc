@@ -257,8 +257,6 @@ def step_text(step: dict, names: dict[str, str], picked: str | None = None) -> s
         text = f"Looked up the policies: {cites[0]}"
         if len(cites) > 1:
             text += f" and {len(cites) - 1} more {'section' if len(cites) == 2 else 'sections'}"
-        if found.get("clashes"):
-            text += "; your own policy differs, the company policy applies"
         return text
     elif step["name"] in ("graph_shops", "graph_flags"):
         count = found.get("bills", found.get("flags", 0))

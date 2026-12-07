@@ -186,4 +186,4 @@ def policy_sections(caller: access.Caller) -> list[dict]:
         return []
     found = safe.search(caller, EVIDENCE_QUESTION, meaning=False)
     return [{"cite": safe.cite(s), "title": s["title"], "text": s["text"], "document_id": s["document_id"]}
-            for s in found["sources"] if s["scope"] == "company"]
+            for s in found["sources"]]

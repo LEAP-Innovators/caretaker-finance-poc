@@ -4,8 +4,6 @@
              section states; a question no policy covers says so. Offline: the words alone pick the section.
              --live: the real model writes the answer; its cites must include the right section and every figure
              it gives must be in a cited section.
-    E16  M9  company policy first: an own policy that allows more than company policy is flagged against the right
-             section, and a stricter one is not.
 """
 from __future__ import annotations
 
@@ -45,10 +43,6 @@ def results(live: bool) -> dict:
             admin = access.caller("s_1")
             for case in GOLDEN["cases"] + GOLDEN["uncovered"]:
                 out[case["id"]] = service.ask(admin, case["question"])
-            own = GOLDEN["own_policy"]
-            added = service.add(admin, own["text"].encode("utf-8"), own["file"], title="House rules")
-            service.ingest(added["id"])
-            out["clashes"] = service.conflicts(admin)
         finally:
             for name, value in before.items():
                 if value is None:
@@ -84,15 +78,3 @@ def e15(live: bool = False) -> tuple[bool, str]:
                     + (f"; wrong: {', '.join(wrong)}" if wrong else "")
                     + (f"; answered what no policy covers: {', '.join(silent)}" if silent else
                        f"; {len(GOLDEN['uncovered'])}/{len(GOLDEN['uncovered'])} uncovered questions say so"))
-
-
-def e16(live: bool = False) -> tuple[bool, str]:
-    own = GOLDEN["own_policy"]
-    clashes = results(live)["clashes"]
-    flagged = [c for c in clashes if c["user_statement"] == own["clash_statement"]]
-    right = any(f"{c['company_document']} {c['company_ref']}" == own["clashes_with"] for c in flagged)
-    stricter = [c for c in clashes if c["user_statement"] == own["no_clash_statement"]]
-    passed = right and not stricter
-    return passed, ("own policy above the company limit flagged against " + own["clashes_with"]
-                    if right else "the clash with company policy was not flagged") + (
-        "; a stricter own policy was wrongly flagged" if stricter else "; a stricter one is not")

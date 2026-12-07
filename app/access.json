@@ -32,7 +32,6 @@
         "reconcile:write",
         "summarizer:ask",
         "safe:read",
-        "safe:write",
         "safe:manage"
       ]
     }

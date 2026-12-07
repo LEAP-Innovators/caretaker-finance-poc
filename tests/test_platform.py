@@ -16,7 +16,7 @@ from .conftest import MODEL_DIRECT, scan
 
 def test_every_role_names_real_permissions():
     assert set(access.permissions()) == {"receipts:read", "receipts:write", "reconcile:read", "reconcile:write",
-                                         "summarizer:ask", "safe:read", "safe:write", "safe:manage"}
+                                         "summarizer:ask", "safe:read", "safe:manage"}
     assert access.roles()["callers"]["o_1"] == "fund_officer"
 
 

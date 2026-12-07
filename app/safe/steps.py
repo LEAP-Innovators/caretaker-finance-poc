@@ -26,11 +26,6 @@ def index_sections(document_id: str) -> int:
     return service.index_sections(document_id)
 
 
-@activity.defn(name="safe.check_conflicts")
-def check_conflicts(document_id: str) -> int:
-    return service.check_conflicts(document_id)
-
-
 @activity.defn(name="safe.write_graph")
 def write_graph(document_id: str) -> str:
     return service.write_graph(document_id)
@@ -41,5 +36,5 @@ def finish(document_id: str) -> dict:
     return service.finish(document_id)
 
 
-ACTIVITIES = [read_sections, find_rules, index_sections, check_conflicts, write_graph, finish]
+ACTIVITIES = [read_sections, find_rules, index_sections, write_graph, finish]
 __all__ = ["TASK_QUEUE", "WORKFLOWS", "ACTIVITIES"]

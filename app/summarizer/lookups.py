@@ -14,7 +14,7 @@ keys ending _cents (turn.py shows them to the model as dollars) and every result
 so the answer can link to them. Policy answers cite the section SAFE found; they never invent a dollar figure.
 
 `tools(people, picked=..., caller=...)` gives the look-ups for one caller: `people` is the caller's people (None:
-everyone); `caller` (app/access.py) adds the policies look-up, which reads the company's policies and the caller's own. A
+everyone); `caller` (app/access.py) adds the policies look-up, which reads the company's policies. A
 person the caller does not look after is answered with a refusal, never with their numbers. With a resident picked on
 the page, the look-ups read only that resident: no resident named means the picked one, any other is refused.
 """
@@ -481,8 +481,8 @@ POLICY_TEXT = 1000
 
 
 def policies(caller, question: str = "") -> dict:
-    """The policy sections SAFE finds for the question (app/safe): company policy first, each with its citation and
-    rules in their own words, and any clash between the caller's own policy and the company's."""
+    """The company policy sections SAFE finds for the question (app/safe), each with its citation and its own
+    words."""
     from ..safe import service as safe
 
     if not " ".join(str(question or "").split()):
@@ -495,15 +495,10 @@ def policies(caller, question: str = "") -> dict:
         return {"found": "nothing", "note": "No policy in SAFE covers that. Say the policies do not say."}
     # The sections' own words (their rules are sentences in them); short enough that the look-up's whole answer
     # reaches the model (turn.py passes at most 6,000 characters).
-    return {"sections": [{"cite": safe.cite(s), "policy": "company" if s["scope"] == "company" else "the caller's own",
-                          "title": s["title"], "text": s["text"][:POLICY_TEXT]}
+    return {"sections": [{"cite": safe.cite(s), "title": s["title"], "text": s["text"][:POLICY_TEXT]}
                          for s in found["sources"][:MAX_POLICY_SOURCES]],
-            "clashes": [{"own_policy": c["user_statement"][:300], "company_policy": c["company_statement"][:300],
-                         "company_cite": f"{c['company_document']} {c['company_ref']}", "why": c["why"]}
-                        for c in found["conflicts"][:3]],
-            "note": "Quote the rule and give its cite exactly as written. Company policy comes first: where the "
-                    "caller's own policy clashes with it, say the company policy applies. Never add up or invent "
-                    "dollar figures from the policies."}
+            "note": "Quote the rule and give its cite exactly as written. Never add up or invent dollar figures from "
+                    "the policies."}
 
 
 def _graph_shops(people: frozenset[str] | None, person_id: str, picked: str | None = None) -> dict:
@@ -598,7 +593,7 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
 *([Tool("policies",
                 "Look up the facility's policies in SAFE (resident funds, deposits, what may be charged to a "
                 "resident's funds, gifts, grooming, records, payee duties). Returns the matching sections with the "
-                "cite to give, company policy first, and any clash with the caller's own policy.",
+                "cite to give.",
                 {"type": "object",
                  "properties": {"question": {"type": "string",
                                              "description": "The policy question in plain words."}},

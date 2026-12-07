@@ -171,15 +171,13 @@ create index if not exists card_lines_person_date on card_lines(person_id, line_
 create index if not exists chats_conversation on chats(conversation_id, created_at);
 create index if not exists conversations_caller_person on conversations(caller_id, person_id, updated_at);
 
--- SAFE: the policy documents and what was read from them (app/safe). Company policies apply to everyone; a user's own
--- policies only to that user, and a company policy always comes first (a clash is kept in safe_conflicts).
+-- SAFE: the company's policy documents and what was read from them (app/safe). Policies apply to everyone; no user
+-- owns one.
 create table if not exists safe_documents (
   id          text primary key,
   title       text not null,
   short       text not null,                       -- the name a citation uses ("42 CFR 483.10")
-  scope       text not null check (scope in ('company', 'user')),
-  owner_id    text,                                -- the user a 'user' policy belongs to; null for company policies
-  source      text,                                -- where a company policy was published (a link), when known
+  source      text,                                -- where the policy was published (a link), when known
   file_name   text not null,
   media_type  text not null,
   sha256      text not null,
@@ -188,10 +186,9 @@ create table if not exists safe_documents (
   failure     text,                                -- why reading failed, in plain words
   uploaded_by text not null,
   uploaded_at text not null,
-  ready_at    text,
-  check ((scope = 'company') = (owner_id is null))
+  ready_at    text
 );
-create unique index if not exists safe_documents_once on safe_documents (scope, coalesce(owner_id, ''), sha256);
+create unique index if not exists safe_documents_file_once on safe_documents (sha256);
 
 create table if not exists safe_sections (        -- one titled part of a document, with where it is
   id          text primary key,
@@ -216,14 +213,3 @@ create table if not exists safe_rules (           -- one rule a section states, 
   amount_cents integer                             -- the dollar figure the sentence states, when it states one
 );
 create index if not exists safe_rules_topic on safe_rules (topic);
-
-create table if not exists safe_conflicts (       -- a user's policy that disagrees with a company policy
-  id              text primary key,
-  user_rule_id    text not null references safe_rules(id) on delete cascade,
-  company_rule_id text not null references safe_rules(id) on delete cascade,
-  owner_id        text not null,
-  topic           text not null,
-  why             text not null,                   -- plain words: what disagrees
-  found_at        text not null,
-  unique (user_rule_id, company_rule_id)
-);

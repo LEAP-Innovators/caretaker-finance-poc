@@ -217,9 +217,10 @@ def test_a_found_policy_names_its_sections_never_their_text():
     from app.summarizer.turn import found
     result = {"sections": [{"cite": "42 CFR 483.10 (f)(10)(ii)(B)", "title": "Deposit of funds", "text": "$50 ..."},
                            {"cite": "SSA payee guide, Proper Use of Benefits", "title": "Proper Use of Benefits",
-                            "text": "..."}], "clashes": [{"why": "x"}]}
+                            "text": "..."}]}
     assert found(result) == {"cites": ["42 CFR 483.10 (f)(10)(ii)(B) Deposit of funds",
-                                       "SSA payee guide, Proper Use of Benefits"], "clashes": 1}
+                                       "SSA payee guide, Proper Use of Benefits"]}
+    assert found({"sections": []}) == {"nothing": True}
 
 
 # Off-topic: the helper only answers about the resident's money -----------------------------------------------------

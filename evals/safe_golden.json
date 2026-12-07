@@ -15,12 +15,5 @@
   "uncovered": [
     {"id": "U1", "question": "What is the capital of France?"},
     {"id": "U2", "question": "Write me a poem about the ocean."}
-  ],
-  "own_policy": {
-    "file": "house-rules.md",
-    "text": "# Petty cash\n\nWe may keep up to $200 in petty cash for each resident.\n\n# Snacks\n\nSnacks must not be bought with a resident's funds.\n",
-    "clashes_with": "42 CFR 483.10 (f)(10)(ii)(B)",
-    "clash_statement": "We may keep up to $200 in petty cash for each resident.",
-    "no_clash_statement": "Snacks must not be bought with a resident's funds."
-  }
+  ]
 }

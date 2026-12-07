@@ -1,5 +1,5 @@
-// SAFE: the Policies page. Ask the policies (a short answer that cites its sections), add a policy (company policy
-// for those who manage it, else one's own), see where one's own policy differs from company policy, and the list.
+// SAFE: the Policies page. Ask the company's policies (a short answer that cites its sections), add or remove a
+// policy (those who manage SAFE), and the list. Policies are the company's and apply to everyone; no user owns one.
 // Every call goes through app.api as the picked resident's staff member (app/access.py), like every page.
 (() => {
   // SAFE is an internal admin tool: anyone with SAFE access adds policies for everyone. Until the app has its own
@@ -39,9 +39,8 @@
   askForm.noValidate = true;
 
   function sourceItem(source) {
-    const scope = source.scope === "company" ? node("span", "badge accent", "Company policy") : node("span", "badge info", "Your own policy");
     const quote = node("details", "policy-source",
-      node("summary", "", node("span", "policy-cite", `[${source.n}] ${source.cite}`), scope),
+      node("summary", "", node("span", "policy-cite", `[${source.n}] ${source.cite}`)),
       node("p", "body-sm", source.quote),
       node("p", "body-sm secondary", source.title !== source.ref ? source.title : "",
         source.found === "linked" && source.links?.length ? ` · Linked through: ${source.links.filter(l => l !== "general").slice(0, 3).join(", ")}` : ""));
@@ -50,15 +49,6 @@
     open.onclick = () => openFile(source.document_id, open);
     quote.append(open);
     return quote;
-  }
-
-  function clashItem(clash) {
-    return node("div", "card warm notice policy-clash",
-      node("span", "badge warning dot", "Differs from company policy"),
-      node("div", "policy-clash-text",
-        node("p", "body-sm", node("strong", "", "Your policy: "), `“${clash.user_statement}” (${clash.user_document})`),
-        node("p", "body-sm", node("strong", "", `Company policy, ${clash.company_document} ${clash.company_ref}: `), `“${clash.company_statement}”`),
-        node("p", "body-sm secondary", `${clash.why} The company policy applies.`)));
   }
 
   askForm.onsubmit = async event => {
@@ -72,7 +62,6 @@
         body: JSON.stringify({question: text})});
       const parts = [node("p", "policy-answer-text", body.answer)];
       if (body.sources.length) parts.push(node("div", "policy-sources", ...body.sources.map(sourceItem)));
-      parts.push(...body.conflicts.map(clashItem));
       answer.replaceChildren(...parts);
     } catch (error) {
       answer.replaceChildren(node("p", "body-sm", said(error, "Could not answer right now. Try again.")));
@@ -88,18 +77,16 @@
     file, node("span", "drop-icon", el("span", {ariaHidden: "true", textContent: "+"})),
     node("span", "drop-text", fileName, node("span", "body-sm secondary", "PDF, Markdown or text, up to 10 MB.")));
   const title = el("input", {type: "text", className: "control", id: "policy-title", maxLength: 160, placeholder: "For example: Our petty cash rules"});
-  const scope = el("select", {className: "control", id: "policy-scope"});
   const addButton = node("button", "btn primary", "Add policy");
   addButton.type = "submit";
   const addStatus = node("p", "body-sm status");
   addStatus.setAttribute("role", "status");
   const titleField = node("label", "field", "Name (optional)", title);
-  const scopeField = node("label", "field", "Applies to", scope);
   const addForm = node("form", "card policy-add",
     node("div", "section-head", node("p", "eyebrow", "Add a policy"),
       node("h2", "title", "Upload a policy document"),
-      node("p", "subtitle", "SAFE reads it, finds its rules and checks your own policies against company policy.")),
-    drop, node("div", "policy-add-row", titleField, scopeField), node("div", "card-foot", addStatus, addButton));
+      node("p", "subtitle", "SAFE reads it and finds its rules.")),
+    drop, node("div", "policy-add-row", titleField), node("div", "card-foot", addStatus, addButton));
   addForm.noValidate = true;
   file.onchange = () => { fileName.textContent = file.files[0]?.name || "Choose a policy file"; addStatus.textContent = ""; };
 
@@ -110,16 +97,14 @@
     const data = new FormData();
     data.append("file", chosen);
     data.append("title", title.value.trim());
-    data.append("scope", scope.value);
     addButton.disabled = true;
-    addStatus.textContent = "Reading the policy: finding its rules and checking it against company policy…";
+    addStatus.textContent = "Reading the policy and finding its rules…";
     try {
       const doc = await api("/safe/documents", {method: "POST", body: data});
       if (doc.status === "failed") addStatus.textContent = `Could not read “${doc.title}”: ${doc.failure}`;
       else if (doc.status === "reading") addStatus.textContent = messages.workflow_too_slow;
       else addStatus.textContent = (doc.again ? `“${doc.title}” is already here: ` : `Added “${doc.title}”: `)
-        + `${doc.sections} ${doc.sections === 1 ? "section" : "sections"}, ${doc.rules} ${doc.rules === 1 ? "rule" : "rules"}`
-        + (doc.conflicts ? `. ${doc.conflicts} ${doc.conflicts === 1 ? "differs" : "differ"} from company policy (shown below).` : ".");
+        + `${doc.sections} ${doc.sections === 1 ? "section" : "sections"}, ${doc.rules} ${doc.rules === 1 ? "rule" : "rules"}.`;
       addForm.reset();
       fileName.textContent = "Choose a policy file";
       await load();
@@ -131,7 +116,6 @@
   };
 
   // ---- Lists
-  const clashes = node("section", "stack policy-clashes");
   const list = node("div", "policy-list");
   const listCard = node("section", "card",
     node("div", "card-head", node("div", "section-head", node("p", "eyebrow", "In SAFE"), node("h2", "title", "Policies"))), list);
@@ -156,14 +140,13 @@
     return node("span", "badge negative", "Could not read");
   }
 
-  function row(doc, mine) {
+  function row(doc, canRemove) {
     const sections = node("div", "policy-sections");
     const details = node("details", "policy-row",
       node("summary", "",
         node("span", "policy-row-title", node("span", "title", doc.title),
           node("span", "body-sm secondary",
-            `${doc.scope === "company" ? "Company policy" : "Your own policy"} · ${doc.sections} sections · ${doc.rules} rules`
-            + (doc.conflicts ? ` · ${doc.conflicts} ${doc.conflicts === 1 ? "differs" : "differ"} from company policy` : "") + ` · added ${when(doc.uploaded_at)}`)),
+            `${doc.sections} ${doc.sections === 1 ? "section" : "sections"} · ${doc.rules} ${doc.rules === 1 ? "rule" : "rules"} · added ${when(doc.uploaded_at)}`)),
         statusBadge(doc)),
       sections);
     let loaded = false;
@@ -188,7 +171,7 @@
     open.type = "button";
     open.onclick = () => openFile(doc.id, open);
     actions.append(open);
-    if (mine) {
+    if (canRemove) {
       const remove = node("button", "btn ghost sm", "Remove");
       remove.type = "button";
       let armed = null;
@@ -214,23 +197,17 @@
     const id = ++version;
     list.replaceChildren(node("p", "body-sm secondary", "Loading policies…"));
     try {
-      const [docs, found] = await Promise.all([api("/safe/documents"), api("/safe/conflicts")]);
+      const docs = await api("/safe/documents");
       if (id !== version) return;
-      const me = ADMIN;
-      scope.replaceChildren(
-        ...(docs.may.upload_company ? [el("option", {value: "company", textContent: "Everyone (company policy)"})] : []),
-        ...(docs.may.upload_own ? [el("option", {value: "user", textContent: "Only me (my own policy)"})] : []));
-      addForm.hidden = !docs.may.upload_own && !docs.may.upload_company;
-      list.replaceChildren(...docs.documents.map(doc => row(doc, (doc.scope === "user" && doc.owner_id === me) || docs.may.upload_company)));
+      addForm.hidden = !docs.may.manage;
+      list.replaceChildren(...docs.documents.map(doc => row(doc, docs.may.manage)));
       if (!docs.documents.length) list.append(node("p", "body-sm secondary", "No policies yet."));
-      clashes.replaceChildren(...(found.conflicts.length
-        ? [node("h2", "title", "Where your policies differ"), ...found.conflicts.map(clashItem)] : []));
     } catch (error) {
       if (id === version) list.replaceChildren(node("p", "body-sm", said(error, "Could not load the policies.")));
     }
   }
 
-  root.replaceChildren(askForm, addForm, clashes, listCard);
+  root.replaceChildren(askForm, addForm, listCard);
   const shown = () => window.app.shown("policies");
   document.addEventListener("tabshown", event => { if (event.detail === "policies") load(); });
   // The policies are the same whichever resident is picked: a new resident changes nothing here.
