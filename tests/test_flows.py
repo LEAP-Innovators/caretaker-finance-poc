@@ -259,7 +259,7 @@ def test_one_sync_at_a_time_and_each_reads_once_it_may_write(with_graph, client)
 
     graph.sync()
     done = []
-    with psycopg.connect(db.url()) as other:  # another process holding the graph's lock
+    with psycopg.connect(db.url(), **db.password()) as other:  # another process holding the graph's lock
         other.execute("select pg_advisory_xact_lock(hashtext(%s))", (f"graph:{graph.name()}",))
         worker_ = threading.Thread(target=lambda: done.append(graph.sync("p_a")))
         worker_.start()

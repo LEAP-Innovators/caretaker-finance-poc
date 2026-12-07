@@ -255,6 +255,32 @@ def test_local_env_adds_only_what_is_missing(tmp_path):
     assert "POSTGRES_PASSWORD" not in added and "POSTGRES_PASSWORD=x1" in text and "AZURE_DI_KEY=mine" in text
     assert "LANGFUSE_SECRET_KEY" in added and "APP_DB_PASSWORD" in added and "TEMPORAL_ADDRESS=localhost:7233" in text
     assert "GRAPH_NAME=caretaker_graph" in text and "EMBED_MODEL=poc-embed" in text
-    password = next(l.split("=", 1)[1] for l in text.splitlines() if l.startswith("APP_DB_PASSWORD="))
-    assert f"DATABASE_URL=postgresql://caretaker:{password}@localhost:5433/caretaker" in text
+    # The address has no password: it is kept once, in APP_DB_PASSWORD, and added when the app connects.
+    assert "DATABASE_URL=postgresql://caretaker@localhost:5433/caretaker" in text
+    assert added == [line.split("=", 1)[0] for line in text.splitlines()[2:]]  # the names, in the order written
     assert local_env.fill(path) == []
+
+
+def test_the_password_kept_apart_is_added_only_to_an_address_without_one(monkeypatch):
+    from app import db
+    monkeypatch.setenv("APP_DB_PASSWORD", "pw-1")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://caretaker@localhost:5433/caretaker")
+    assert db.password() == {"password": "pw-1"}
+    monkeypatch.setenv("DATABASE_URL", "postgresql://caretaker:in-the-address@db.example:5432/caretaker")
+    assert db.password() == {}
+    monkeypatch.delenv("APP_DB_PASSWORD")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://caretaker@localhost:5433/caretaker")
+    assert db.password() == {}
+
+
+def test_the_tests_take_the_password_from_env_only_with_the_address_from_env(tmp_path, monkeypatch):
+    from evals import database
+    lines = ["DATABASE_URL=postgresql://caretaker@localhost:5433/caretaker", "APP_DB_PASSWORD=" + "pw-1"]
+    (tmp_path / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(database, "ROOT", tmp_path)
+    for name in ("TEST_DATABASE_URL", "DATABASE_URL", "APP_DB_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    assert database.settings() == {"DATABASE_URL": "postgresql://caretaker@localhost:5433/caretaker",
+                                   "APP_DB_PASSWORD": "pw-1"}
+    monkeypatch.setenv("TEST_DATABASE_URL", "postgresql://postgres@localhost:5432/postgres")
+    assert database.settings() == {"DATABASE_URL": "postgresql://postgres@localhost:5432/postgres"}

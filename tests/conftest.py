@@ -45,10 +45,11 @@ def database(monkeypatch):
     """A schema of this test's own in the test database, dropped after the test (with its graph)."""
     from app import db
 
-    found = test_database.url()
-    if not found:
+    chosen = test_database.settings()
+    if not chosen:
         pytest.fail(test_database.MISSING)
-    monkeypatch.setenv("DATABASE_URL", found)
+    for name, value in chosen.items():
+        monkeypatch.setenv(name, value)
     with db.scratch_schema("test") as name:
         yield name
 

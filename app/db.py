@@ -1,7 +1,8 @@
 """The one PostgreSQL database all the parts share. The graph lives in it too, with Apache AGE (app/graph.py).
 
-DATABASE_URL  postgresql://<user>:<password>@<host>:5432/<database> (a secret: it holds the password). Local:
-              docker compose starts one (scripts.local_env writes the address into .env)
+DATABASE_URL  postgresql://<user>:<password>@<host>:5432/<database> (a secret when it holds the password). Local:
+              docker compose starts one; scripts.local_env writes the address into .env without the password
+APP_DB_PASSWORD  the password, when DATABASE_URL leaves it out (local: kept once, under its own name)
 DB_SCHEMA     the schema the tables live in: public when not set. The tests and evals each make one of their own
               (scratch_schema), so they never touch the real tables
 DB_POOL_SIZE  the most connections the app keeps open (default 10)
@@ -24,6 +25,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Iterator
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -64,6 +66,13 @@ def url() -> str:
     if not value:
         raise NoDatabase("DATABASE_URL is not set")
     return value
+
+
+def password() -> dict:
+    """{"password": APP_DB_PASSWORD} when DATABASE_URL leaves the password out and APP_DB_PASSWORD is set, else {}:
+    what each connection adds to the address."""
+    secret = os.environ.get("APP_DB_PASSWORD", "")
+    return {"password": secret} if secret and urlsplit(url()).password is None else {}
 
 
 def schema() -> str:
@@ -145,7 +154,7 @@ def _pool():
                 _pools.pop(old).close()
             size = max(1, int(os.environ.get("DB_POOL_SIZE") or 10))
             pool = ConnectionPool(key[0], min_size=1, max_size=size, timeout=15, open=True,
-                                  kwargs={"row_factory": dict_row, "connect_timeout": 10},
+                                  kwargs={"row_factory": dict_row, "connect_timeout": 10, **password()},
                                   configure=_configure(key[1]), name=f"caretaker-{key[1]}")
             _pools[key] = pool
     return pool
@@ -231,7 +240,7 @@ def drop_schema(name: str) -> None:
             pool = _pools.pop(key, None)
         if pool is not None:
             pool.close()
-    with psycopg.connect(url(), autocommit=True, connect_timeout=10) as raw:
+    with psycopg.connect(url(), autocommit=True, connect_timeout=10, **password()) as raw:
         raw.execute(f'drop schema if exists "{name}" cascade')
         # Its own graphs (app/graph.py names them <schema>_graph, and SAFE's <schema>_graph_safe), when the database
         # has the graph extension.
