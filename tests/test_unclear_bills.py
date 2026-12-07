@@ -17,12 +17,11 @@ class Reader:
     """A faded receipt: the shop is read well, the total and the date only with doubt."""
 
     def analyze(self, photo):
-        return {"content": "", "pages": [], "documents": [{"fields": {
-            "MerchantName": {"valueString": "Corner Market", "confidence": 0.97},
-            "TransactionDate": {"valueDate": "2026-11-20", "confidence": 0.55},
-            "Total": {"valueCurrency": {"amount": 18.40, "currencyCode": "USD"}, "confidence": 0.61},
-            "Items": {"valueArray": [{"valueObject": {"Description": {"valueString": "Whole Milk 1 gal"},
-                                                      "TotalPrice": {"valueCurrency": {"amount": 18.40}}}}]}}}]}
+        return {"width": 300, "height": 400, "picked": None, "lines": [
+            {"text": "Corner Market", "box": [20, 20, 200, 40], "confidence": 0.97},
+            {"text": "11/20/2026", "box": [20, 50, 160, 70], "confidence": 0.55},
+            {"text": "Whole Milk 1 gal  18.40", "box": [20, 100, 280, 120], "confidence": 0.97},
+            {"text": "TOTAL  18.40", "box": [20, 140, 280, 160], "confidence": 0.61}]}
 
 
 def faded_draft(colour="white"):
@@ -109,9 +108,9 @@ class Faded:
     merchant garbled and the total ten times too big, both read with confidence; the date and the items not read."""
 
     def analyze(self, photo):
-        return {"content": "", "pages": [], "documents": [{"fields": {
-            "MerchantName": {"valueString": "TPS PHAREIAL Y", "confidence": 0.93},
-            "Total": {"valueCurrency": {"amount": 116.00, "currencyCode": "USD"}, "confidence": 0.95}}}]}
+        return {"width": 300, "height": 400, "picked": None, "lines": [
+            {"text": "TPS PHAREIAL Y", "box": [20, 20, 200, 40], "confidence": 0.93},
+            {"text": "TOTAL  116.00", "box": [20, 140, 280, 160], "confidence": 0.95}]}
 
 
 def faded(colour):

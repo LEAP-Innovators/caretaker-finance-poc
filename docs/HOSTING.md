@@ -29,7 +29,6 @@ Plain settings:
 | `UPSTREAM_MODEL` | `azure/<chat deployment>`: the model for answers and categories |
 | `UPSTREAM_EMBED_MODEL` | `azure/<embedding deployment>`, for GraphRAG search (optional) |
 | `UPSTREAM_API_VERSION` | optional; empty uses the version set in `app/llm.py` |
-| `AZURE_DI_ENDPOINT` | the bill reader (Azure Document Intelligence). Without it only the seed photos read |
 | `LANGFUSE_HOST` | the Langfuse address, for traces (optional: without it, or without its keys, nothing is traced) |
 | `LANGFUSE_ENVIRONMENT` | optional label on every trace, for example `live` |
 | `LANGFUSE_CONTENT` | optional; `off` keeps questions, answers and model messages out of Langfuse |
@@ -39,11 +38,16 @@ Secrets, from the host's secret store, never in a file or the image:
 | Secret | What |
 | --- | --- |
 | `UPSTREAM_API_KEY` | the Azure OpenAI key |
-| `AZURE_DI_KEY` | the bill reader's key |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | the Langfuse project's keys (only with `LANGFUSE_HOST`) |
 
 The app calls Azure OpenAI itself (no `LITELLM_URL`): no model gateway is needed beside it. `GET /health` shows
 `"model": "azure"` when these are set.
+
+Receipt photos are read inside the app, on the pod's CPU (PP-OCRv6 small through RapidOCR and ONNX Runtime): no reader
+service, key or GPU. The models (31 MB) come inside the image (the `rapidocr` package), so nothing is downloaded at run
+time. Measured on a laptop CPU: a photo reads in 0.4 to 1 second (the first one after a start also loads the models:
+2 to 3 seconds), and the app grows from about 105 MB to about 215 MB once it has read, with peaks near 350 MB while
+reading. Give the pod 512 MB of memory or more.
 
 Traces: with the three Langfuse settings the app sends its own traces (`app/tracing.py`), whichever way model calls go.
 Each question in the chat is one trace (the conversation is its session, the caller its user) with a span per look-up

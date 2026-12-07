@@ -155,11 +155,20 @@ def test_every_saved_field_is_checked_again(client, change, reason):
             "saved_bill_id"] is None
 
 
-def test_a_new_photo_needs_the_reader(client):
+def test_a_new_photo_needs_the_reader(client, monkeypatch):
+    from app.receipts import reading
+    image = io.BytesIO()
+    Image.new("RGB", (300, 400), "white").save(image, "PNG")
+    monkeypatch.setattr(reading, "reader_from_env", lambda: None)  # the reading package is not installed
+    reply = scan(client, image.getvalue())
+    assert (reply.status_code, reply.json()["detail"]) == (503, "reader_off")
+
+
+def test_a_photo_with_no_print_on_it_is_unreadable(client):
     image = io.BytesIO()
     Image.new("RGB", (300, 400), "white").save(image, "PNG")
     reply = scan(client, image.getvalue())
-    assert (reply.status_code, reply.json()["detail"]) == (503, "reader_off")
+    assert (reply.status_code, reply.json()["detail"]) == (400, "receipt_unreadable")
 
 
 def test_a_file_that_is_not_a_photo_is_refused(client):
@@ -181,11 +190,10 @@ def test_a_photo_is_sent_to_the_reader_once_and_then_answered_from_the_cache(cli
     class Reader:
         def analyze(self, photo):
             seen.append(photo)
-            return {"content": "", "pages": [], "documents": [{"fields": {
-                "MerchantName": {"valueString": "Kroger", "confidence": 0.9},
-                "Total": {"valueCurrency": {"amount": 3.49, "currencyCode": "USD"}, "confidence": 0.9},
-                "Items": {"valueArray": [{"valueObject": {"Description": {"valueString": "Whole Milk 1 gal"},
-                                                          "TotalPrice": {"valueCurrency": {"amount": 3.49}}}}]}}}]}
+            return {"width": 300, "height": 400, "picked": None, "lines": [
+                {"text": "KROGER", "box": [20, 20, 140, 40], "confidence": 0.9},
+                {"text": "Whole Milk 1 gal  3.49", "box": [20, 80, 280, 100], "confidence": 0.9},
+                {"text": "TOTAL  3.49", "box": [20, 120, 280, 140], "confidence": 0.9}]}
 
     first = service.scan(image.getvalue(), "p_c", reader=Reader())
     second = service.scan(image.getvalue(), "p_c", reader=Reader())
@@ -202,8 +210,8 @@ def test_a_new_reading_is_kept_outside_the_repo_and_the_seed_answers_stay_as_the
 
     class Reader:
         def analyze(self, photo):
-            return {"content": "", "pages": [], "documents": [{"fields": {
-                "MerchantName": {"valueString": "Kroger", "confidence": 0.9}}}]}
+            return {"width": 320, "height": 420, "picked": None,
+                    "lines": [{"text": "KROGER", "box": [20, 20, 140, 40], "confidence": 0.9}]}
 
     service.scan(image.getvalue(), "p_c", reader=Reader())
     assert sorted(p.name for p in db.draft_cache().iterdir()) == seed_answers  # nothing new next to the seed answers

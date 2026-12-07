@@ -1,85 +1,88 @@
 {
- "content": "SHELL\nMillbrook\n11/14/2026  10:42\n\nUnleaded Fuel   38.00\n\nSUBTOTAL   38.00\nTAX   0.00\nTOTAL   38.00\nVISA ending in 4417",
- "pages": [
+ "reader": "PP-OCRv6 small (RapidOCR, ONNX Runtime)",
+ "width": 900,
+ "height": 520,
+ "lines": [
   {
-   "pageNumber": 1,
-   "width": 900,
-   "height": 520,
-   "lines": []
+   "text": "SHELL",
+   "box": [
+    58,
+    45,
+    157,
+    75
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "Millbrook",
+   "box": [
+    58,
+    89,
+    191,
+    118
+   ],
+   "confidence": 0.98
+  },
+  {
+   "text": "11/14/202610:42",
+   "box": [
+    58,
+    132,
+    304,
+    164
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "Unleaded Fuel38.00",
+   "box": [
+    57,
+    219,
+    352,
+    251
+   ],
+   "confidence": 1.0
+  },
+  {
+   "text": "SUBTOTAL 38.00",
+   "box": [
+    57,
+    307,
+    308,
+    339
+   ],
+   "confidence": 0.971
+  },
+  {
+   "text": "TAX 0.00",
+   "box": [
+    57,
+    353,
+    194,
+    382
+   ],
+   "confidence": 0.96
+  },
+  {
+   "text": "TOTAL 38.00",
+   "box": [
+    57,
+    395,
+    250,
+    428
+   ],
+   "confidence": 0.975
+  },
+  {
+   "text": "VISA ending in 4417",
+   "box": [
+    56,
+    441,
+    335,
+    474
+   ],
+   "confidence": 0.992
   }
  ],
- "documents": [
-  {
-   "docType": "receipt.retailMeal",
-   "fields": {
-    "MerchantName": {
-     "type": "string",
-     "valueString": "Shell",
-     "confidence": 0.97
-    },
-    "TransactionDate": {
-     "type": "date",
-     "valueDate": "2026-11-14",
-     "confidence": 0.96
-    },
-    "Total": {
-     "type": "currency",
-     "valueCurrency": {
-      "amount": 38.0,
-      "currencyCode": "USD"
-     },
-     "confidence": 0.97
-    },
-    "TotalTax": {
-     "type": "currency",
-     "valueCurrency": {
-      "amount": 0.0,
-      "currencyCode": "USD"
-     },
-     "confidence": 0.97
-    },
-    "Payments": {
-     "type": "array",
-     "valueArray": [
-      {
-       "type": "object",
-       "valueObject": {
-        "Method": {
-         "type": "string",
-         "valueString": "Visa"
-        }
-       }
-      }
-     ]
-    },
-    "Items": {
-     "type": "array",
-     "valueArray": [
-      {
-       "type": "object",
-       "valueObject": {
-        "Description": {
-         "type": "string",
-         "valueString": "Unleaded Fuel",
-         "confidence": 0.95
-        },
-        "Quantity": {
-         "type": "number",
-         "valueNumber": 1,
-         "confidence": 0.93
-        },
-        "TotalPrice": {
-         "type": "currency",
-         "valueCurrency": {
-          "amount": 38.0
-         },
-         "confidence": 0.95
-        }
-       }
-      }
-     ]
-    }
-   }
-  }
- ]
+ "picked": null
 }

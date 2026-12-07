@@ -36,7 +36,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DRAFT_CACHE", str(cache))
     monkeypatch.setenv("READ_CACHE", str(tmp_path / "reads"))
     monkeypatch.setenv("ENV_FILE", str(tmp_path / "no.env"))  # a developer's own .env never reaches the tests
-    for name in ("AZURE_DI_ENDPOINT", "AZURE_DI_KEY", "MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
+    for name in ("MODEL", "SKIP_SEED", "LITELLM_URL", "LITELLM_KEY",
                  *MODEL_DIRECT, "TEMPORAL_ADDRESS", "NEO4J_URI", "TEMPORAL_API_KEY", "TEMPORAL_TLS", "TEMPORAL_TLS_CA",
                  "TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY", "TEMPORAL_TLS_SERVER_NAME", "TEMPORAL_MAKE_ENDPOINTS",
                  "TEMPORAL_QUEUE_PREFIX"):

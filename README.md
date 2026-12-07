@@ -53,9 +53,13 @@ docker compose up -d
 Open http://127.0.0.1:8080. The first start fills the database from `seed/`, so every run starts the same.
 Delete the `data` folder to start again.
 
-The demo bill is `seed/photos/demo_walmart_person_a.jpg`. It reads without Azure: the reader's answers for the seed
-photos are saved in `seed/drafts`. A new photo read with Azure is kept in `data/drafts` (git-ignored), so a
-real bill's text never goes into the repo.
+Bill photos are read on this machine (`app/receipts/reading.py`): PaddleOCR's PP-OCRv6 small models, run by RapidOCR
+on ONNX Runtime, on the CPU (no GPU, no key, no charge per photo; the models come inside the `rapidocr` package). With a
+model set, the model picks the shop, date, total, tax and items from the printed lines, and a value is kept only when it
+is on the line it names; without one, or for what the model left out, the words pick them. A shop the person already
+has saved bills from keeps the name those bills use ("WALMART #5521" is their "Walmart"). The demo bill is
+`seed/photos/demo_walmart_person_a.jpg`; the reader's answers for the seed photos are saved in `seed/drafts`. A new
+photo's answer is kept in `data/drafts` (git-ignored), so a real bill's text never goes into the repo.
 
 ## The platform
 
@@ -132,7 +136,7 @@ same checks, so an agent never sees or does more than the person it acts for.
 .venv\Scripts\python -m evals.run --live
 ```
 
-The plain eval run needs no Azure and no model: E9 to E12 and E14 (the chat's guardrails: off-topic questions get one fixed line, and with a resident picked only their data is read) use a scripted model that makes each golden question's look-up. `--live` reads the labelled photos with Azure and asks the golden questions to the real model behind the gateway (keys in `.env`).
+The plain eval run needs no key and no model: E1 reads the 30 labelled photos on this machine and the words pick their fields; E9 to E12 and E14 (the chat's guardrails: off-topic questions get one fixed line, and with a resident picked only their data is read) use a scripted model that makes each golden question's look-up. `--live` also has the real model pick the labelled photos' fields and asks it the golden questions (keys in `.env`).
 `tests/test_platform_live.py` runs a scan through Temporal, a call through LiteLLM into Langfuse, a saved bill through
 matching into Neo4j, and an agent's scan across the Nexus endpoint when `docker compose` is up; it is skipped otherwise.
 Add your eval cases to `CHECKS` in `evals/run.py`; every Must has to pass before you merge.
