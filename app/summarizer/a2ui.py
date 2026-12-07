@@ -15,8 +15,8 @@ get the same message from the ask tool), and the renderer decides how it looks.
       bills_box (Column) > bills (List)     one Row per bill from /bills: date, shop, amount, a "See bill" Button
                                             (inside the summary Card when there is one)
 
-The Button's action is an event, `open_bill`, whose context carries the bill's id, resident and date. The renderer sends
-it back as an A2UI `action` message; the page opens that bill on the Receipts tab.
+The Button's action is an event, `open_bill`, whose context carries the bill's id, resident, date, merchant and total. The
+renderer sends it back as an A2UI `action` message; the page shows that receipt's original photo.
 
 `@metadata` hints are optional (other renderers may ignore them): role "answer" (the reply text), tone "muted" (an
 answer with no figure), disclosure {"title", "open"} (a section that can fold), ordered (a numbered list) and
@@ -54,7 +54,8 @@ def answer_surface(chat_id: str, answer: str, bills: list[dict], steps: list[str
         "answer": answer,
         "steps": [{"text": step} for step in steps],
         "bills": [{"bill_id": b["bill_id"], "person_id": b["person_id"], "bill_date": b["bill_date"],
-                   "when": _day(b["bill_date"]), "shop": b["shop"], "amount": _money(b.get("total_cents"))}
+                   "when": _day(b["bill_date"]), "shop": b["shop"], "amount": _money(b.get("total_cents")),
+                   "total_cents": b.get("total_cents")}
                   for b in bills],
     }
     answer_meta = {"role": "answer", **({"tone": "muted"} if not figures and not bills else {})}
@@ -90,7 +91,8 @@ def answer_surface(chat_id: str, answer: str, bills: list[dict], steps: list[str
             {"id": "bill_open", "component": "Button", "variant": "borderless", "child": "bill_open_label",
              "action": {"event": {"name": "open_bill", "context": {
                  "bill_id": {"@path": "bill_id"}, "person_id": {"@path": "person_id"},
-                 "bill_date": {"@path": "bill_date"}}}}},
+                 "bill_date": {"@path": "bill_date"}, "shop": {"@path": "shop"},
+                 "total_cents": {"@path": "total_cents"}}}}},
         ]
     if card is not None:
         if summary.get("links"):
@@ -174,7 +176,7 @@ def _summary(summary: dict, components: list[dict]) -> list[str]:
             {"id": "flag_act", "component": "Button", "child": "flag_act_label", "action": {"event": {
                 "name": "flag_action", "context": {key: {"@path": key} for key in (
                     "do", "flag_id", "bill_id", "person_id", "line_date", "amount_cents", "description", "month",
-                    "bill_date")}}}},
+                    "bill_date", "shop", "total_cents")}}}},
         ]
     if summary.get("links"):
         components += [

@@ -8,7 +8,8 @@
 // Moving between parts (one tab opens another at the right place):
 //   app.uploadFor({ person_id, line_date, amount_cents, description })   NDC Assist, ready to scan the bill for a card line
 //   app.showBill({ bill_id, person_id, bill_date })                      Receipts, the bill's row picked out
-//   app.billLink(bill, text)                                             a link that does showBill, for answers and flags
+//   app.showPhoto({ bill_id, person_id, bill_date, shop?, total_cents? }) the original receipt photo, over any page
+//   app.billLink(bill, text)                                             a link that does showPhoto, for answers and flags
 //   app.open(page, month)                                                a page from a link in the chat, at that month
 (() => {
   const picker = document.getElementById("person");
@@ -82,14 +83,81 @@
       document.dispatchEvent(new CustomEvent("scanfor", { detail: line }));
     },
     showBill: (bill) => openReceipts(bill.person_id, "showbill", bill),
+    showPhoto: (bill) => showPhoto(bill),
     // A bill read in the chat: Receipts shows it at the check step, where a person checks and saves it.
     checkDraft: (detail) => openReceipts(detail.person_id, "checkdraft", detail),
     billLink: (bill, text) => {
       const link = app.el("button", { type: "button", className: "btn ghost sm", textContent: text });
-      link.addEventListener("click", () => app.showBill(bill));
+      link.addEventListener("click", () => app.showPhoto(bill));
       return link;
     },
   };
+
+  // The original receipt: the photo it was saved from, in a dialog over whatever is open. Read as the resident's own
+  // caretaker; a photo that comes back after another one was asked for is dropped.
+  const viewer = document.getElementById("receipt-view");
+  const shortDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  let viewing = null;
+  let asked = 0;
+  function viewState(state, text = "") {
+    const img = document.getElementById("receipt-view-img");
+    document.getElementById("receipt-view-wait").hidden = state !== "loading";
+    document.getElementById("receipt-view-body").setAttribute("aria-busy", String(state === "loading"));
+    img.hidden = state !== "shown";
+    document.getElementById("receipt-view-state").textContent = text;
+  }
+  async function showPhoto(bill) {
+    const ask = ++asked;
+    viewing = bill;
+    const total = bill.total_cents ?? bill.bill_total_cents;
+    const when = /^\d{4}-\d{2}-\d{2}$/.test(bill.bill_date ?? "") ? shortDay.format(new Date(`${bill.bill_date}T00:00:00Z`)) : "";
+    const about = [bill.shop, when, total == null ? "" : app.money(total)].filter(Boolean);
+    document.getElementById("receipt-view-sub").textContent = about.join(" · ");
+    const img = document.getElementById("receipt-view-img");
+    const merchant = bill.shop ?? "";
+    img.alt = `Receipt${merchant ? ` from ${merchant}` : ""}${when ? `, ${when}` : ""}`;
+    document.getElementById("receipt-view-open").hidden = app.shown("receipts");
+    viewState("loading");
+    if (!viewer.open) viewer.showModal();
+    const caller = people.find((p) => p.id === bill.person_id)?.caretaker_id
+      ?? people.find((p) => p.id === picker.value)?.caretaker_id;
+    try {
+      const response = await fetch(new URL(`bills/${encodeURIComponent(bill.bill_id)}/photo`, document.baseURI),
+        { headers: caller ? { "X-Caller": caller } : {} });
+      if (ask !== asked) return;
+      if (response.status === 404) { viewState("none", "No photo was kept for this receipt."); return; }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const url = URL.createObjectURL(await response.blob());
+      if (ask !== asked) { URL.revokeObjectURL(url); return; }
+      if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+      img.src = url;
+      await img.decode().catch(() => {});
+      if (ask === asked) viewState("shown");
+    } catch {
+      if (ask === asked) viewState("failed", "The receipt photo could not be loaded. Close and try again.");
+    }
+  }
+  viewer.addEventListener("close", () => {
+    asked++;
+    const img = document.getElementById("receipt-view-img");
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+    img.removeAttribute("src");
+    viewState("none");
+  });
+  document.getElementById("receipt-view-open").addEventListener("click", () => {
+    const bill = viewing;
+    viewer.close();
+    if (bill) app.showBill(bill);
+  });
+  if (!("closedBy" in HTMLDialogElement.prototype)) {  // a tap outside closes it where closedby="any" is not known yet
+    const outside = (event) => {
+      const box = viewer.getBoundingClientRect();
+      return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+    };
+    let pressedOutside = false;
+    viewer.addEventListener("pointerdown", (event) => { pressedOutside = outside(event); });
+    viewer.addEventListener("pointerup", (event) => { if (pressedOutside && outside(event)) viewer.close(); });
+  }
 
   // Another tab sends the person to Receipts: the picker follows the person first, then Receipts gets the detail.
   function follow(personId) {

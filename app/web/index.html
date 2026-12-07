@@ -9,7 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F2544'/%3E%3Cpath d='M11 9h10M11 14h10M11 19h6' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <!-- Links on this page are relative, so it works under a gateway path too; that needs the address to end in / -->
   <script>if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search + location.hash);</script>
-  <link rel="stylesheet" href="web/app.css?v=assist-24">
+  <link rel="stylesheet" href="web/app.css?v=assist-25">
 </head>
 <body data-view="assist">
   <!-- NDC Assist is the first screen, on a phone or a computer. Receipts and Reconciliation are full pages opened from
@@ -169,7 +169,7 @@
           <div id="bills-body">
             <div class="table-wrap" id="bills-table">
               <table class="table">
-                <thead><tr><th>Date</th><th>Merchant</th><th>Expense categories</th><th class="num">Total</th></tr></thead>
+                <thead><tr><th>Date</th><th>Merchant</th><th>Expense categories</th><th class="num">Total</th><th><span class="visually-hidden">Receipt photo</span></th></tr></thead>
                 <tbody id="bills"></tbody>
               </table>
             </div>
@@ -223,8 +223,9 @@
         <nav class="side-sheet" aria-label="Chats">
           <div class="side-top">
             <p class="side-brand">NDC Assist</p>
-            <button type="button" id="side-close" class="btn ghost icon side-close" aria-label="Close chats" autofocus>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            <button type="button" id="side-close" class="btn ghost icon side-close" aria-label="Close chats" title="Hide chats" autofocus>
+              <svg class="when-drawer" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              <span class="when-docked"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></span>
             </button>
           </div>
           <button type="button" id="side-new" class="btn outline side-new"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>New chat</span></button>
@@ -235,8 +236,8 @@
     </div>
     <div id="chat" class="assist" tabindex="-1" data-facility="Sunrise Care Center" data-facility-id="NDC #40213">
       <header class="assist-head">
-        <button type="button" id="side-open" class="btn ghost icon side-open" aria-label="Chats" aria-expanded="false" aria-controls="chat-side">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <button type="button" id="side-open" class="btn ghost icon side-open" aria-label="Show chats" title="Show chats" aria-expanded="false" aria-controls="chat-side">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
         </button>
         <button type="button" id="assist-back" class="btn ghost icon assist-back" aria-label="Back to home" hidden>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -336,12 +337,36 @@
   </dialog>
 
 
-  <script src="web/shell.js?v=assist-24"></script>
-  <script src="web/receipts.js?v=assist-24"></script>
-  <script src="web/reconcile.js?v=assist-24"></script>
-  <script src="web/a2ui.js?v=assist-24"></script>
-  <script src="web/changes.js?v=assist-24"></script>
-  <script src="web/cards.js?v=assist-24"></script>
-  <script src="web/chat.js?v=assist-24"></script>
+  <!-- The original receipt: the photo it was saved from, opened from "Open receipt" anywhere (app.showPhoto in
+       /web/shell.js). Closes with x, Esc, the back gesture or a tap outside. -->
+  <dialog id="receipt-view" class="receipt-view" closedby="any" aria-labelledby="receipt-view-title">
+    <header class="receipt-view-head">
+      <div class="receipt-view-text">
+        <h1 class="receipt-view-title" id="receipt-view-title">Original receipt</h1>
+        <p class="receipt-view-sub" id="receipt-view-sub"></p>
+      </div>
+      <form method="dialog">
+        <button class="btn ghost icon" aria-label="Close" autofocus>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </header>
+    <div class="receipt-view-body" id="receipt-view-body" aria-busy="false">
+      <span class="skeleton receipt-view-wait" id="receipt-view-wait" hidden></span>
+      <img id="receipt-view-img" alt="" hidden>
+      <p class="receipt-view-state" id="receipt-view-state" role="status"></p>
+    </div>
+    <footer class="receipt-view-foot">
+      <button type="button" id="receipt-view-open" class="btn outline">Show in Receipts</button>
+    </footer>
+  </dialog>
+
+  <script src="web/shell.js?v=assist-25"></script>
+  <script src="web/receipts.js?v=assist-25"></script>
+  <script src="web/reconcile.js?v=assist-25"></script>
+  <script src="web/a2ui.js?v=assist-25"></script>
+  <script src="web/changes.js?v=assist-25"></script>
+  <script src="web/cards.js?v=assist-25"></script>
+  <script src="web/chat.js?v=assist-25"></script>
 </body>
 </html>

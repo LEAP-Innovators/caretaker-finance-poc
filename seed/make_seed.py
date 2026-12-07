@@ -22,7 +22,7 @@ import shutil
 from datetime import date, timedelta
 from pathlib import Path
 
-from evals.receipts_reading import photo
+from app.receipts.printed import lines as printed_lines, photo
 
 HERE = Path(__file__).resolve().parent
 MONTH = "2026-11"
@@ -96,17 +96,7 @@ def card_name(shop: str) -> str:
 
 
 def printed(bill: dict, card_last_four: str = "4417") -> list[str]:
-    day = date.fromisoformat(bill["bill_date"])
-    lines = [bill["shop"].upper(), "Millbrook", f"{day:%m/%d/%Y}  10:42", ""]
-    for item in bill["items"]:
-        quantity = int(item["quantity"])
-        unit = item["total_cents"] // quantity
-        middle = f"  {quantity} x {money(unit)}" if quantity > 1 else ""
-        lines.append(f"{item['description']}{middle}   {money(item['total_cents'])}")
-    subtotal = bill["total_cents"] - bill["tax_cents"]
-    lines += ["", f"SUBTOTAL   {money(subtotal)}", f"TAX   {money(bill['tax_cents'])}",
-              f"TOTAL   {money(bill['total_cents'])}", f"VISA ending in {card_last_four}"]
-    return lines
+    return printed_lines(bill, card_last_four)
 
 
 def reader_answer(bill: dict, lines: list[str]) -> dict:

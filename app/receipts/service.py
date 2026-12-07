@@ -322,8 +322,19 @@ def bills(person_id: str | None = None, month: str | None = None, category: str 
 
 
 def photo(bill_id: str) -> bytes:
+    """The receipt's original photo. A demo receipt saved without one gets the seed's photo of it, stored the first
+    time it is asked for (seed_loader.demo_photo); any other receipt without a photo has none."""
     with db.session() as conn:
         row = conn.execute("select photo_path from bills where id = ?", (bill_id,)).fetchone()
+    if row and not row["photo_path"]:
+        from .. import seed_loader
+        image = seed_loader.demo_photo(bill_id)
+        if image is not None:
+            key = f"seed_{bill_id}"
+            images().put(key, image)
+            with db.session() as conn:
+                conn.execute("update bills set photo_path = ? where id = ? and photo_path is null", (key, bill_id))
+            return image
     if not row or not row["photo_path"]:
         raise Refused("photo_not_found", 404)
     try:

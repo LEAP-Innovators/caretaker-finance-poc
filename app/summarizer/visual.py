@@ -234,7 +234,7 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
 # it as checked), scan (scan the missing bill in the chat, the card payment named), open (open the bill it is about),
 # not_copy (a possible copy that is its own bill: it counts again; app/anomalies.py).
 ACTION = {"label": "", "do": "", "flag_id": "", "bill_id": "", "person_id": "", "line_date": "", "amount_cents": 0,
-          "description": "", "month": "", "bill_date": ""}
+          "description": "", "month": "", "bill_date": "", "shop": "", "total_cents": None}
 LINE_KINDS = {"missing_receipt", "amount_mismatch", "choose_match"}  # about a card payment: Review opens its page
 MAX_OPTIONS = 3
 
@@ -280,7 +280,8 @@ def tasks(rows: list[dict], month: str | None, writable: bool, limit: int = MAX_
                 acts.append(action("Mark as reviewed", "resolve", **flag))
         if row.get("bill_id") and kind != "choose_match":
             acts.append(action("Open receipt", "open", bill_id=row["bill_id"], person_id=row.get("person_id"),
-                               bill_date=row.get("bill_date"), month=(row.get("bill_date") or "")[:7] or None))
+                               bill_date=row.get("bill_date"), month=(row.get("bill_date") or "")[:7] or None,
+                               shop=row.get("shop"), total_cents=row.get("bill_total_cents")))
         if kind in LINE_KINDS or kind not in KINDS:
             acts.append(action("Review", "review", month=review_month))
         items.append({"what": what, "detail": row.get("detail") or "", "bill_id": row.get("bill_id"),

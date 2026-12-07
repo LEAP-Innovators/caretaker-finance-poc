@@ -293,7 +293,7 @@
   }
 
   function skeletonRows() {
-    const widths = [["40%", "70%", "55%", "50%"], ["35%", "60%", "40%", "45%"], ["45%", "50%", "60%", "55%"]];
+    const widths = [["40%", "70%", "55%", "50%", "60%"], ["35%", "60%", "40%", "45%", "60%"], ["45%", "50%", "60%", "55%", "60%"]];
     return widths.map((row) => el("tr", { ariaHidden: "true" }, ...row.map((w, n) => {
       const bar = el("span", { className: "skeleton" });
       bar.style.width = w;
@@ -352,7 +352,9 @@
       cell("cell-main lead", "Merchant", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", FLAG[f.kind] ?? "Exception", f.detail)]).flat()),
       cell("", "Expense categories", el("span", { className: "badges" },
         ...[...new Set(bill.items.map((i) => i.category))].map((c) => badge("neutral", c[0].toUpperCase() + c.slice(1))))),
-      cell("num lead-figure", "Total", money(bill.total_cents)))));
+      cell("num lead-figure", "Total", money(bill.total_cents)),
+      cell("receipt-cell", "Receipt", app.billLink({ bill_id: bill.id, person_id: bill.person_id ?? person(), bill_date: bill.bill_date,
+        shop: bill.shop, total_cents: bill.total_cents }, "View")))));
     const row = reveal && savedId ? document.getElementById(`bill-${savedId}`) : null;
     if (row) {
       row.tabIndex = -1;
