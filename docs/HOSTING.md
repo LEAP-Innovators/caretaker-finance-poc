@@ -30,6 +30,9 @@ Plain settings:
 | `UPSTREAM_EMBED_MODEL` | `azure/<embedding deployment>`, for GraphRAG search (optional) |
 | `UPSTREAM_API_VERSION` | optional; empty uses the version set in `app/llm.py` |
 | `AZURE_DI_ENDPOINT` | the bill reader (Azure Document Intelligence). Without it only the seed photos read |
+| `LANGFUSE_HOST` | the Langfuse address, for traces (optional: without it, or without its keys, nothing is traced) |
+| `LANGFUSE_ENVIRONMENT` | optional label on every trace, for example `live` |
+| `LANGFUSE_CONTENT` | optional; `off` keeps questions, answers and model messages out of Langfuse |
 
 Secrets, from the host's secret store, never in a file or the image:
 
@@ -37,9 +40,17 @@ Secrets, from the host's secret store, never in a file or the image:
 | --- | --- |
 | `UPSTREAM_API_KEY` | the Azure OpenAI key |
 | `AZURE_DI_KEY` | the bill reader's key |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | the Langfuse project's keys (only with `LANGFUSE_HOST`) |
 
-The app calls Azure OpenAI itself (no `LITELLM_URL`): no model gateway or tracing service is needed beside it, and
-model calls are not traced. `GET /health` shows `"model": "azure"` when these are set.
+The app calls Azure OpenAI itself (no `LITELLM_URL`): no model gateway is needed beside it. `GET /health` shows
+`"model": "azure"` when these are set.
+
+Traces: with the three Langfuse settings the app sends its own traces (`app/tracing.py`), whichever way model calls go.
+Each question in the chat is one trace (the conversation is its session, the caller its user) with a span per look-up
+and a generation per model call (model and tokens); each receipt scan step and card statement step is a trace too,
+grouped by the scan or the statement. Look-ups and scan steps record counts, never amounts or receipt text. If
+Langfuse is down the app carries on and sends nothing. `GET /health` shows `"tracing": "langfuse"` when it is on.
+Through a LiteLLM gateway that also logs to Langfuse, the gateway's entry joins the same trace.
 
 Optional: `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` for the graph. Without them the graph is off; saving, matching and
 the chat still work (the graph step reports "off").

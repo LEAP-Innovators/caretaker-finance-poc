@@ -4,7 +4,7 @@ from __future__ import annotations
 import nexusrpc.handler
 from temporalio import activity, nexus
 
-from .. import db
+from .. import db, tracing
 from ..temporal import refuse, scope
 from . import reading, service
 from .workflows import NEXUS_ENDPOINT, TASK_QUEUE, WORKFLOWS, ReceiptsService, ScanBill, ScanRequest
@@ -17,20 +17,34 @@ def _refused(error: Exception):
     return refuse(error.reason, 503 if down else 400, retry=error.reason == "receipt_reader_unavailable")
 
 
+def _session(upload_key: str) -> str:
+    """The Langfuse session of one scan: both its steps, under the photo they read."""
+    return f"receipt-scan-{str(upload_key)[:16]}"
+
+
 @activity.defn(name="receipts.read_photo")
 def read_photo(upload_key: str) -> None:
-    try:
-        service.read_upload(upload_key)
-    except (service.Refused, reading.ScanFailure) as error:
-        raise _refused(error) from None
+    with tracing.trace("receipts.read_photo", session=_session(upload_key)) as step:
+        try:
+            service.read_upload(upload_key)
+        except (service.Refused, reading.ScanFailure) as error:
+            step.update(level="WARNING", status=error.reason)
+            raise _refused(error) from None
 
 
 @activity.defn(name="receipts.make_draft")
 def make_draft(request: ScanRequest) -> dict:
-    try:
-        return service.scan_upload(request.upload_key, request.person_id, request.draft_id)
-    except (service.Refused, reading.ScanFailure) as error:
-        raise _refused(error) from None
+    with tracing.trace("receipts.make_draft", session=_session(request.upload_key),
+                       metadata={"draft": request.draft_id}) as step:
+        try:
+            draft = service.scan_upload(request.upload_key, request.person_id, request.draft_id)
+        except (service.Refused, reading.ScanFailure) as error:
+            step.update(level="WARNING", status=error.reason)
+            raise _refused(error) from None
+        # What the draft holds, as counts: the receipt's own words and amounts stay out of Langfuse.
+        step.update(metadata={"items": len(draft.get("items") or []), "to_check": len(draft.get("needs_check") or []),
+                              "possible_copy": bool(draft.get("possible_duplicate_of"))})
+        return draft
 
 
 ACTIVITIES = [read_photo, make_draft]

@@ -115,7 +115,7 @@ def e4_reader_regressions() -> tuple[bool, str]:
 SECRET = re.compile(r"\b(AZURE_DI_KEY|LITELLM_KEY|[A-Z_]*(?:API_KEY|SECRET_KEY|PASSWORD|_SECRET|_SALT|ENCRYPTION_KEY))"
                     r"[\"']?[ \t]*[=:][ \t]*(?![$\"'{])\S{8,}"
                     r"|sk-[A-Za-z0-9]{20,}|(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])")
-SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts"}
+SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts", ".worktrees"}  # .worktrees: local copies of the repo
 
 
 def e13_repo_scan() -> tuple[bool, str]:

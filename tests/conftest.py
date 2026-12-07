@@ -11,6 +11,22 @@ DEMO_PHOTO = ROOT / "seed" / "photos" / "demo_walmart_person_a.jpg"
 MODEL_DIRECT = ("UPSTREAM_MODEL", "UPSTREAM_EMBED_MODEL", "UPSTREAM_API_BASE", "UPSTREAM_API_KEY", "EMBED_MODEL")
 
 
+LANGFUSE = ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_HOST", "LANGFUSE_BASE_URL", "LANGFUSE_CONTENT",
+            "LANGFUSE_ENVIRONMENT")
+
+
+@pytest.fixture(autouse=True)
+def no_langfuse(monkeypatch):
+    """No test sends traces: a developer's own Langfuse keys are cleared, and so is any client a test set up."""
+    from app import tracing
+
+    for name in LANGFUSE:
+        monkeypatch.delenv(name, raising=False)
+    tracing.use(None)
+    yield
+    tracing.use(None)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     cache = tmp_path / "drafts"
