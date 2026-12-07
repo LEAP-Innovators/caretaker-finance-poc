@@ -189,7 +189,7 @@ def test_a_month_review_shows_a_meter_what_waits_and_a_link_to_that_month(client
     assert {"label": "Card statements", "page": "reconcile", "month": "2026-11"} in summary["links"]
     assert summary["meter"]["share"] == 0 and summary["tiles"] == [{"label": "To check", "value": "1"}]
     [flag] = summary["flags"]
-    assert (flag["what"], flag["month"]) == ("Card payment with no bill", "2026-11")
+    assert (flag["what"], flag["month"]) == ("Missing bill", "2026-11")
     # What can be done about it in the chat: scan the bill (the card payment named), close it, or Review.
     assert [(a["label"], a["do"]) for a in flag["actions"]] == [
         ("Scan the bill", "scan"), ("Close without a bill", "resolve"), ("Review", "review")]

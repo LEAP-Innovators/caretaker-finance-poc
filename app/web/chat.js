@@ -889,9 +889,9 @@ ${row.last}` : row.title },
       el("span", { className: "money-track" }, fill));
   }
 
-  // The Anomaly Detector in the money card: one bar in three colours (saved bill, anomaly, no bill saved) and a key
+  // The Anomaly Detector in the money card: one bar in two colours (saved bill, anomaly: nothing goes into the books without a bill, so a payment with none is an anomaly too) and a key
   // that says what each colour holds. GET /anomalies puts every payment in exactly one group, so the parts add up.
-  const DETECTOR = { saved: "good", anomaly: "warn", no_bill: "bad" };
+  const DETECTOR = { saved: "good", anomaly: "warn" };
 
   function detector(found) {
     const unit = found.over === "card" ? ["payment", "payments"] : ["bill", "bills"];
@@ -1029,8 +1029,8 @@ ${row.last}` : row.title },
       chip.textContent = `${space.matched}/${space.lines} matched`;
       chip.hidden = false;
       $("money-rows").replaceChildren(...(found?.over === "card" ? [detector(found)] : [
-        moneyRow("Backed by a bill", space.matched_cents, space.card_cents, "good"),
-        moneyRow("No bill yet", space.card_cents - space.matched_cents, space.card_cents, "bad")]));
+        moneyRow("Matched to a bill", space.matched_cents, space.card_cents, "good"),
+        moneyRow("Missing bill", space.card_cents - space.matched_cents, space.card_cents, "warn")]));
     } else {
       $("money-figure").textContent = money(billsTotal);
       $("money-caption").textContent = `Spent on ${counted.length} saved ${counted.length === 1 ? "bill" : "bills"}`;
@@ -1087,7 +1087,8 @@ ${row.last}` : row.title },
     const checks = [
       ["Possible copies", "The same bill saved twice is never counted twice"],
       ["Unusual amounts", "A first big bill from a shop, or a spike above what is usual there"],
-      ["Missing bills", "A card payment with no saved bill behind it"],
+      ["Missing bills", "A card payment with no saved bill: it cannot go into the books without one"],
+      ["Unclear bills", "A bill read with low confidence (blurry, torn or faded): a person checks it against the photo"],
       ["Payment and bill differ", "A tip or tax that makes the card payment and the bill a little different"],
       ["Spending spikes", "A category that cost far more than in a usual month"],
     ];
@@ -1096,7 +1097,7 @@ ${row.last}` : row.title },
         el("div", { className: "helper-name" }, el("p", { className: "helper-title", textContent: "Anomaly Detector" }),
           el("p", { className: "helper-sub", textContent: "Works with the Business Office Helper" })),
         state(Boolean(health))),
-      el("p", { className: "helper-text", textContent: "Watches every payment and bill and flags what looks off before it reaches the books. The home screen shows each month in three colours: saved bill, anomaly, and no bill saved." }),
+      el("p", { className: "helper-text", textContent: "Watches every payment and bill and flags what looks off before it reaches the books. The home screen shows each month in two colours: saved bill and anomaly. A payment with no bill, or a bill that was hard to read, stays an anomaly until a person checks it." }),
       el("ul", { className: "helper-skills" }, ...checks.map(([name, what]) =>
         el("li", {}, el("span", { className: "skill-text" }, el("span", { className: "skill-name", textContent: name }),
           el("span", { className: "skill-what", textContent: what })), state(Boolean(health))))));

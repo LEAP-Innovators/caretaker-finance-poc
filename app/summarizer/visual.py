@@ -6,8 +6,8 @@ It is kept with the chat (chats.visual), so a reopened chat shows the same pictu
     {"title": "November 2026 · Agnes Ellis",
      "tiles": [{"label": "Spent", "value": "$123.45"}, {"label": "Bills", "value": "4"}],
      "bars":  {"title": "By shop", "rows": [{"name": "Walmart", "value": "$52.73", "note": "2 bills", "share": 1.0}]},
-     "meter": {"label": "Card payments backed by a bill", "value": "8 of 13", "share": 0.62},
-     "flags": [{"what": "Card payment with no bill", "detail": "...", "bill_id": "b_1" | None, "month": "2026-11",
+     "meter": {"label": "Card payments matched to a bill", "value": "8 of 13", "share": 0.62},
+     "flags": [{"what": "Missing bill", "detail": "...", "bill_id": "b_1" | None, "month": "2026-11",
                 "actions": [{"label": "Review", "do": "review", ...}]}],   (see ACTION and tasks())
      "links": [{"label": "All bills", "page": "receipts", "month": "2026-11"}]}
 
@@ -105,7 +105,7 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
         elif name == "reconciliation_status":
             lines, matched = seen.get("lines", 0), seen.get("matched", 0)
             if lines:
-                meter = {"label": "Card payments backed by a bill", "value": f"{matched} of {lines}",
+                meter = {"label": "Card payments matched to a bill", "value": f"{matched} of {lines}",
                          "share": round(matched / lines, 3)}
             tile("To check", str(seen.get("open_flag_count", 0)))
             flags += [{"what": f["kind"][:1].upper() + f["kind"][1:], "detail": f.get("detail") or "",
@@ -198,6 +198,7 @@ def tasks(rows: list[dict], month: str | None, writable: bool, limit: int = MAX_
     return items, more
 
 
-KINDS = {"duplicate_bill": "Possible copy of another bill", "missing_receipt": "Card payment with no bill",
+KINDS = {"duplicate_bill": "Possible copy of another bill", "missing_receipt": "Missing bill",
          "amount_mismatch": "Card payment and bill differ a little", "unusual_amount": "Unusual amount",
-         "choose_match": "Card payment that could be one of several bills"}
+         "choose_match": "Card payment that could be one of several bills",
+         "unclear_bill": "Unclear bill, needs a person to check"}

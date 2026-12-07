@@ -127,7 +127,7 @@ def family(person_id: str, month: str) -> dict:
     total = sum(b["total_cents"] or 0 for b in bills)
     tiles = [{"label": "Spent", "value": _money(total)}, {"label": "Bills", "value": str(len(bills))}]
     if card["lines"]:
-        tiles.append({"label": "Card payments with a bill", "value": f"{card['matched']} of {card['lines']}"})
+        tiles.append({"label": "Card payments matched to a bill", "value": f"{card['matched']} of {card['lines']}"})
     ordered = sorted(cats.items(), key=lambda kv: -kv[1])
     top = max([c for _, c in ordered] + [1])
     summary: dict = {"title": f"Family statement · {_month_name(month)} · {who}", "tiles": tiles,
