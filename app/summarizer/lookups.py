@@ -45,7 +45,8 @@ NOTHING = ("No saved bills match these filters, so there is no figure to give. A
            "and suggest another person, month or shop.")
 KINDS = {"duplicate_bill": "possible copy of another bill", "missing_receipt": "card payment with no bill",
          "amount_mismatch": "card payment and bill differ a little", "unusual_amount": "unusual amount",
-         "choose_match": "card payment that could be one of several bills"}
+         "choose_match": "card payment that could be one of several bills",
+         "unclear_bill": "unclear bill: read with low confidence, a person must check it against the photo"}
 
 
 class Refusal(Exception):

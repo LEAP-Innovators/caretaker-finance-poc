@@ -91,7 +91,7 @@ def test_a_statement_card_offers_review_and_a_question():
     assert {c["component"] for c in components.values()} <= BASIC
     assert data["figure"] == "8 of 13" and data["tag"] == {"text": "6 to check", "tone": "warning"}
     assert {f["name"]: f["value"] for f in data["fields"]} == {
-        "Resident": "Agnes Ellis", "Month": "November 2026", "Paid by card": "$455.84", "Backed by a bill": "$296.39"}
+        "Resident": "Agnes Ellis", "Month": "November 2026", "Paid by card": "$455.84", "Matched to a bill": "$296.39"}
     assert components["review"]["action"]["event"] == {"name": "open_page", "context": {"page": "reconcile"}}
     assert components["ask"]["action"]["event"]["name"] == "ask"
     # Flags are gone through in the chat first; the page is the second choice.

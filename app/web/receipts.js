@@ -25,7 +25,8 @@
   const say = (error) => MESSAGES[error.reason] ?? "The bill service did not answer. Try again.";
   app.receiptMessage = say;  // the chat scans bills too, and says the same words when it fails
   const METHOD = { words: "From words", history: "Learned", shop: "From shop", model: "Suggested" };
-  const FLAG = { duplicate_bill: "Possible copy", amount_mismatch: "Amount differs", unusual_amount: "Unusual amount" };
+  const FLAG = { duplicate_bill: "Possible copy", amount_mismatch: "Amount differs", unusual_amount: "Unusual amount",
+    unclear_bill: "Unclear bill" };
   const ERROR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
   const dayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });

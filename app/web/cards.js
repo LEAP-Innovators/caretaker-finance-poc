@@ -110,7 +110,7 @@
     const open = space ? space.flags.length : null;
     const fields = [{ name: "Resident", value: resident }, { name: "Month", value: month ? monthFormat.format(utc(`${month}-01`)) : "" }];
     if (space) fields.push({ name: "Paid by card", value: money(space.card_cents), mono: true },
-      { name: "Backed by a bill", value: money(space.matched_cents), mono: true });
+      { name: "Matched to a bill", value: money(space.matched_cents), mono: true });
     const data = { eyebrow: "Card statement", figure: `${result.matched} of ${result.lines}`, fields,
       tag: open ? { text: `${open} to check`, tone: "warning" } : { text: "All matched", tone: "accent", mark: "check" },
       month };

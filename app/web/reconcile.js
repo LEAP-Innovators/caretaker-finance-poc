@@ -36,8 +36,8 @@
   };
   const review = node("section","recon-review",node("header","recon-head",node("h2","title","Review queue"),count,ask),queue);
   root.replaceChildren(stats,node("div","recon-layout",review,node("aside","recon-side",form,evidence)));
-  const types = {choose_match:"Choose a bill",duplicate_bill:"Possible copy",missing_receipt:"Missing receipt",
-    amount_mismatch:"Amount differs",unusual_amount:"Unusual amount"};
+  const types = {choose_match:"Choose a bill",duplicate_bill:"Possible copy",missing_receipt:"Missing bill",
+    amount_mismatch:"Amount differs",unusual_amount:"Unusual amount",unclear_bill:"Unclear bill"};
   let version = 0;
   function item(flag) {
     const title = flag.shop || flag.description || types[flag.kind];

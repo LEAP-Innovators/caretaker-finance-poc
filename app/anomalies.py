@@ -1,15 +1,14 @@
 """Anomaly Detector: every payment of one resident's month, sorted by whether it can go into the books as it is.
 
-It reads what the checks already found (open flags: possible copies, unusual amounts, card payments and bills that
-differ, payments that could be one of several bills, payments with no bill) and writes nothing. Each card payment goes
-in exactly one group, so the three amounts add up to the card total:
+It reads what the checks already found (open flags: possible copies, unusual amounts, unclear bills, card payments and
+bills that differ, payments that could be one of several bills, payments with no bill) and writes nothing. Nothing goes
+into the books without a bill, so a payment with no bill is an anomaly too. Each card payment goes in exactly one group,
+so the two amounts add up to the card total:
 
     saved     a saved bill backs it and nothing about it looks off
-    anomaly   something looks off: an open flag on the payment (other than "no bill"), or on the bill that backs it
-    no_bill   no saved bill backs it yet
+    anomaly   something looks off: no bill backs it, an open flag on the payment, or one on the bill that backs it
 
-With no card statement for the month, the saved bills are sorted instead (saved / anomaly; a bill is its own record,
-so there is no no_bill group). `other_bills` counts the month's saved bills that look off but back no card payment of
+With no card statement for the month, the saved bills are sorted the same way. `other_bills` counts the month's saved bills that look off but back no card payment of
 the month (a possible copy, say), so nothing flagged is left out of the picture. Without a statement a possible copy
 is left out of the amounts (never counted twice, as on the home screen) and counted in `other_bills` instead.
 
@@ -21,12 +20,12 @@ is left out of the amounts (never counted twice, as on the home screen) and coun
      "spikes": [{"category": "medical", "label": "Medical", "cents": 17499, "usual_cents": 2500}]}
 
 "open" in a group: how many of its payments still wait for a person (an open flag). A payment closed without a bill
-stays in no_bill (there is still no bill) but no longer waits.
+stays an anomaly (there is still no bill) but no longer waits.
 
 Reviewing them by hand (the home screen opens this in the chat):
 
     GET  /anomalies/review?person_id=p_a&month=2026-11&show=all|anomaly|no_bill
-         the waiting items as an answer card (A2UI, like a chat answer), each with what can be done: Open bill,
+         (anomaly is everything waiting, as all; no_bill only the payments with no bill) the waiting items as an answer card (A2UI, like a chat answer), each with what can be done: Open bill,
          Review, match, clear it (the Card statements calls), or Not a copy
     POST /anomalies/spikes/clear {"person_id", "month", "category"}
          a spending spike checked and found right: it is no longer shown for that month, with who checked it
@@ -50,7 +49,7 @@ COPY_WRITE = access.require("receipts:write")
 MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 MAX_REVIEW = 20
 
-LABELS = {"saved": "Saved bill", "anomaly": "Anomaly", "no_bill": "No bill saved"}
+LABELS = {"saved": "Saved bill", "anomaly": "Anomaly"}
 
 
 def _group(key: str, rows: list[dict]) -> dict:
@@ -111,12 +110,11 @@ def _payments(conn, person_id: str, month: str) -> dict:
                          (person_id, month)).fetchall()
 
     if lines:
-        groups: dict[str, list] = {"saved": [], "anomaly": [], "no_bill": []}
+        groups: dict[str, list] = {"saved": [], "anomaly": []}
         for line in lines:
             kinds_here = [k for k in (line["line_flags"] or "").split(",") if k]
-            off = [k for k in kinds_here if k != "missing_receipt"] or bool(line["bill_flags"])
-            groups["anomaly" if off else "saved" if line["bill_id"] else "no_bill"].append(
-                {**line, "waiting": bool(off) or "missing_receipt" in kinds_here})
+            off = bool(kinds_here) or bool(line["bill_flags"])
+            groups["anomaly" if off or not line["bill_id"] else "saved"].append({**line, "waiting": off})
         # Bills already in the bar: those backing a payment, and those named by a payment's own flag (a bill that
         # differs a little from the payment, say).
         ids = {line["id"] for line in lines}
@@ -141,7 +139,7 @@ def anomalies(person_id: str, month_: str = Query(..., alias="month", pattern=MO
         return month(conn, person_id, month_)
 
 
-SHOW = {"all": None, "anomaly": lambda kind: kind != "missing_receipt", "no_bill": lambda kind: kind == "missing_receipt"}
+SHOW = {"all": None, "anomaly": None, "no_bill": lambda kind: kind == "missing_receipt"}  # no_bill: chats kept before
 
 
 def _money(cents: int) -> str:
@@ -185,8 +183,9 @@ def review_for(caller: access.Caller, person_id: str, month_: str, show: str = "
     when = date.fromisoformat(month_ + "-01").strftime("%B %Y")
     counts = {g["key"]: g for g in picture["groups"]}
     tiles = [{"label": "Anomaly", "value": str(counts["anomaly"]["count"])}]
-    if "no_bill" in counts:
-        tiles.append({"label": "No bill saved", "value": str(counts["no_bill"]["count"])})
+    missing = picture["kinds"].get("missing_receipt", 0)
+    if missing:
+        tiles.append({"label": "Missing bill", "value": str(missing)})
     if picture["spikes"] and show != "no_bill":
         tiles.append({"label": "Spending up", "value": str(len(picture["spikes"]))})
     what = {"all": "to check", "anomaly": "that look off", "no_bill": "with no bill saved"}[show]

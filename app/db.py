@@ -106,7 +106,34 @@ def _ensure_summarizer(conn: sqlite3.Connection) -> None:
         conn.execute("alter table chats add column context text not null default ''")
 
 
+def _widen_flag_kinds() -> None:
+    """flags.kind gained unclear_bill (a bill read with doubt that a person must check). SQLite cannot change a check,
+    so a database made before it gets its flags table again, every row kept; nothing else changes. Done once."""
+    file = db_path()
+    if not file.exists():
+        return
+    conn = sqlite3.connect(file, timeout=10, isolation_level=None)
+    try:
+        row = conn.execute("select sql from sqlite_master where type = 'table' and name = 'flags'").fetchone()
+        if not row or "'unclear_bill'" in row[0]:  # the allowed value itself, not a comment that names it
+            return
+        schema = SCHEMA.read_text(encoding="utf-8")
+        start = schema.index("create table if not exists flags (")
+        create = schema[start:schema.index("\n);", start) + 3]
+        conn.execute("pragma foreign_keys = off")  # flag_reviews points at flags while it is swapped
+        conn.execute("begin immediate")
+        conn.execute(create.replace("create table if not exists flags", "create table flags_new", 1))
+        conn.execute("""insert into flags_new (id, kind, bill_id, card_line_id, detail, status, created_at)
+                        select id, kind, bill_id, card_line_id, detail, status, created_at from flags""")
+        conn.execute("drop table flags")
+        conn.execute("alter table flags_new rename to flags")
+        conn.execute("commit")
+    finally:
+        conn.close()
+
+
 def init() -> None:
+    _widen_flag_kinds()  # before the schema runs, so its indexes are made again on the new table
     with session() as conn:
         conn.executescript(SCHEMA.read_text(encoding="utf-8"))
         _ensure_summarizer(conn)

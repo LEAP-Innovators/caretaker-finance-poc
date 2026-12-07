@@ -31,15 +31,17 @@ def test_every_card_payment_is_in_exactly_one_group_and_they_add_up_to_the_card_
     data = client.get(URL).json()
     space = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
     by_key = groups(data)
-    assert data["over"] == "card" and [g["key"] for g in data["groups"]] == ["saved", "anomaly", "no_bill"]
+    assert data["over"] == "card" and [g["key"] for g in data["groups"]] == ["saved", "anomaly"]
     assert data["total_cents"] == space["card_cents"] == sum(g["cents"] for g in data["groups"])
     assert data["count"] == space["lines"] == sum(g["count"] for g in data["groups"])
     assert by_key["saved"]["cents"] <= space["matched_cents"]  # a backed payment that looks off is an anomaly
     kinds = {f["kind"] for f in space["flags"]}
-    assert "missing_receipt" in kinds and by_key["no_bill"]["count"] >= 1
+    # Nothing goes into the books without a bill: every payment with no bill is in the anomaly colour.
+    unbacked = space["card_cents"] - space["matched_cents"]
+    assert "missing_receipt" in kinds and by_key["anomaly"]["cents"] >= unbacked > 0
     assert {"choose_match", "amount_mismatch"} & kinds and by_key["anomaly"]["count"] >= 1
     assert data["kinds"] == {k: sum(1 for f in space["flags"] if f["kind"] == k) for k in kinds}
-    assert [g["label"] for g in data["groups"]] == ["Saved bill", "Anomaly", "No bill saved"]
+    assert [g["label"] for g in data["groups"]] == ["Saved bill", "Anomaly"]
 
 
 def test_a_payment_backed_by_a_bill_that_looks_off_is_an_anomaly(client):
@@ -119,7 +121,7 @@ def test_the_review_lists_each_waiting_item_with_open_and_clear(client):
     by_what = {i["what"]: [(a["label"], a["do"]) for a in i["actions"]] for i in items(body)}
     assert by_what["Possible copy of another bill"] == [
         ("It is a copy, clear it", "resolve"), ("Not a copy, count it", "not_copy"), ("Open bill", "open")]
-    assert by_what["Card payment with no bill"] == [
+    assert by_what["Missing bill"] == [
         ("Scan the bill", "scan"), ("Close without a bill", "resolve"), ("Review", "review")]
     assert ("Open bill", "open") in by_what["Card payment and bill differ a little"]
     copy = next(i for i in items(body) if i["what"] == "Possible copy of another bill")
@@ -127,13 +129,16 @@ def test_the_review_lists_each_waiting_item_with_open_and_clear(client):
     assert opener["bill_id"] and opener["person_id"] == "p_a" and opener["bill_date"].startswith("2026-11")
 
 
-def test_the_review_shows_one_colour_at_a_time(client):
+def test_the_anomaly_colour_lists_missing_bills_too(client):
     statement(client)
     url = "/anomalies/review?person_id=p_a&month=2026-11&show="
-    no_bill = items(client.get(url + "no_bill").json())
-    assert no_bill and {i["what"] for i in no_bill} == {"Card payment with no bill"}
     off = items(client.get(url + "anomaly").json())
-    assert off and "Card payment with no bill" not in {i["what"] for i in off}
+    assert "Missing bill" in {i["what"] for i in off} and off == items(client.get(url + "all").json())
+    tiles = {t["label"]: t["value"] for t in client.get(url + "anomaly").json()["summary"]["tiles"]}
+    assert tiles["Missing bill"] == str(sum(1 for i in off if i["what"] == "Missing bill"))
+    # A list kept before the two colours (show=no_bill) still opens, with the missing bills only.
+    no_bill = items(client.get(url + "no_bill").json())
+    assert no_bill and {i["what"] for i in no_bill} == {"Missing bill"}
     assert client.get(url + "everything").status_code == 422
 
 
@@ -149,10 +154,10 @@ def test_clearing_takes_the_item_off_the_list_and_off_the_count(client):
     statement(client)
     space = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
     missing = next(f for f in space["flags"] if f["kind"] == "missing_receipt")
-    before = groups(client.get(URL).json())["no_bill"]
-    assert before["open"] == before["count"] >= 1
+    before = groups(client.get(URL).json())["anomaly"]
+    assert before["open"] >= 1
     assert client.post(f"/reconcile/flags/{missing['id']}/resolve").status_code == 200
-    after = groups(client.get(URL).json())["no_bill"]
+    after = groups(client.get(URL).json())["anomaly"]
     assert after["count"] == before["count"] and after["open"] == before["open"] - 1  # still no bill, not waiting
     left = items(client.get("/anomalies/review?person_id=p_a&month=2026-11&show=no_bill").json())
     assert all(a["flag_id"] != missing["id"] for i in left for a in i["actions"])

@@ -1,6 +1,7 @@
 """Receipt Scanning: photo in, draft out; a person checks the draft; saving writes the bill and its items.
 
-Reading never saves. Saving checks every field again, and a possible copy raises a duplicate_bill flag without blocking.
+Reading never saves. Saving checks every field again, and a possible copy raises a duplicate_bill flag without blocking;
+a value read with doubt and saved unchanged raises an unclear_bill flag, for a person to check against the photo.
 """
 from __future__ import annotations
 
@@ -180,6 +181,25 @@ def _follow_up(conn, bill_id: str, person_id: str) -> None:
                     values (?, 'bill_saved', ?, ?, 0, ?)""", (db.new_id("w"), bill_id, person_id, db.now()))
 
 
+# A bill the reader read with doubt (a blurry, torn or faded receipt: confidence under 0.85, reading.py) and saved with
+# that doubtful value unchanged is an unclear bill: a person checks it against the photo before it counts as clean.
+# A value the person corrected was looked at already, so it raises nothing.
+UNCLEAR = {"shop": "shop name", "bill_date": "date", "total_cents": "total", "tax_cents": "tax"}
+
+
+def _unclear(draft: dict, values: dict) -> str | None:
+    """The unclear_bill flag's words, or None when every doubtful value was corrected (or nothing was doubtful)."""
+    doubtful = [key for key in UNCLEAR if key in (draft.get("needs_check") or [])
+                and draft.get(key) is not None and values.get(key) == draft.get(key)]
+    if not doubtful:
+        return None
+    names = [UNCLEAR[key] for key in doubtful]
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    verb = "was" if len(names) == 1 else "were"
+    return (f"The {said} {verb} hard to read on this bill. Check {'it' if len(names) == 1 else 'them'} against the "
+            "photo, then mark it checked.")
+
+
 def save(draft_id: str, body: dict) -> dict:
     values = checked(body)
     with db.session() as conn:
@@ -213,6 +233,12 @@ def save(draft_id: str, body: dict) -> dict:
             flag = {"id": db.new_id("f"), "kind": "duplicate_bill", "bill_id": bill_id, "detail": detail}
             conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
                             values (?, 'duplicate_bill', ?, ?, 'open', ?)""", (flag["id"], bill_id, detail, db.now()))
+            flags.append(flag)
+        unclear = _unclear(json.loads(draft["body"]), values)
+        if unclear:
+            flag = {"id": db.new_id("f"), "kind": "unclear_bill", "bill_id": bill_id, "detail": unclear}
+            conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
+                            values (?, 'unclear_bill', ?, ?, 'open', ?)""", (flag["id"], bill_id, unclear, db.now()))
             flags.append(flag)
         _follow_up(conn, bill_id, owner["id"])
         conn.execute("update drafts set saved_bill_id = ? where id = ?", (bill_id, draft_id))

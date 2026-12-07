@@ -73,10 +73,10 @@ create table if not exists matches (             -- Reconciliation
   matched_at   text not null
 );
 
-create table if not exists flags (               -- Reconciliation; Receipts writes duplicate_bill only
+create table if not exists flags (               -- Reconciliation; Receipts writes duplicate_bill and unclear_bill
   id           text primary key,
   kind         text not null check (kind in ('duplicate_bill', 'missing_receipt', 'amount_mismatch', 'unusual_amount',
-                                             'choose_match')),
+                                             'choose_match', 'unclear_bill')),
   bill_id      text references bills(id),
   card_line_id text references card_lines(id),
   detail       text not null,

@@ -539,6 +539,7 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
 .money-fill { display: block; height: 100%; border-radius: inherit; transition: width var(--slow) var(--smooth); }
 .money-fill.good { background: var(--positive); }
 .money-fill.bad { background: var(--negative); }
+.money-fill.warn { background: var(--warning); }
 .money-hint { font-size: 12px; color: var(--text-secondary); }
 /* Anomaly Detector (chat.js detector()): one bar in three colours, and a key that names each colour. */
 .detector { display: grid; gap: 10px; }
