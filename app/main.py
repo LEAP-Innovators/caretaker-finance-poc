@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db, env, graph, llm, mcp_server, seed_loader, temporal, vocabulary, worker
 from .anomalies import router as anomalies_router
+from .balances import router as balances_router
 from .feedback import router as feedback_router
 from .reports import router as reports_router
 from .flows import service as flows
@@ -36,6 +37,7 @@ async def lifespan(_app):
     db.init()
     seed_loader.load_if_empty()
     seed_loader.load_history()
+    seed_loader.load_balances()
     stop = asyncio.Event()
     steps = asyncio.create_task(worker.serve(stop)) if worker.in_app() else None
     await flows.sync_graph_at_start()
@@ -59,6 +61,7 @@ app.include_router(summarizer_router)
 app.include_router(anomalies_router)
 app.include_router(reports_router)
 app.include_router(feedback_router)
+app.include_router(balances_router)
 app.include_router(vocabulary.router)
 
 
@@ -72,7 +75,8 @@ def people():
 @app.get("/health")
 def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
-            "model": llm.route(), "graph": "neo4j" if graph.on() else "off"}
+            "model": llm.route(), "graph": "neo4j" if graph.on() else "off",
+            "search": "on" if llm.embeds() else "off"}
 
 
 @app.get("/health/live")

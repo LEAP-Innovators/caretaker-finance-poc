@@ -221,6 +221,10 @@ def found(result) -> dict:
     if "sections" in result:
         pages = sorted({s.get("page") for s in result["sections"] if s.get("page")})
         return {"pages": pages} if pages else {"nothing": True}
+    if "items" in result:
+        return {"items": result.get("count", 0), "graph": result.get("via") == "graph"}
+    if "balance_cents" in result:
+        return {"lines": result.get("transactions", 0)}
     if "shops" in result:
         return {"bills": len(result["shops"])}
     if "count" in result:

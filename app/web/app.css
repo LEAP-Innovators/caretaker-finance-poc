@@ -579,6 +579,16 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
   text-decoration: underline; text-underline-offset: 2px;
 }
 
+/* What is left in the resident's funds, under the month's figure on the home card (chat.js). */
+.money-balance { margin-top: 6px; font-size: 13px; color: var(--text-secondary); }
+.money-balance strong { color: var(--text-primary); font-weight: 600; }
+.money-balance-link {
+  padding: 2px 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left;
+  border-radius: var(--r-sm, 4px);
+}
+.money-balance-link:hover span:last-child { color: var(--primary); }
+.money-balance-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
 /* Feedback under an answer: thumbs up or down, then an optional note (chat.js feedbackRow). */
 .fb { margin-top: var(--sm); display: grid; gap: 8px; }
 .fb-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-secondary); }
@@ -592,8 +602,25 @@ body:has(.assist-sheet:popover-open) .assist-orb { opacity: 0; pointer-events: n
 .fb-thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .fb-thumb[aria-pressed="true"] { color: var(--primary); border-color: var(--primary); background: var(--surface-sunken); }
 .fb-said { margin-left: 4px; }
-.fb-form { display: flex; gap: 8px; max-width: 520px; }
-.fb-form[hidden] { display: none; }
+.fb-more { display: grid; gap: 8px; max-width: 520px; }
+.fb-more[hidden] { display: none; }
+.fb-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-reason {
+  min-height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--text-primary); font: inherit; font-size: 12.5px; cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.fb-reason:hover { background: var(--surface-sunken); }
+.fb-reason:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.fb-reason[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); background: var(--surface-sunken); font-weight: 600; }
+.fb-loop { font-size: 12px; color: var(--text-secondary); }
+.fb-form { display: flex; gap: 8px; }
+.loop-steps { list-style: none; padding: 0; }
+.loop-number {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px;
+  background: var(--surface-sunken); color: var(--text-secondary); font-size: 12px; font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) { .fb-reason { transition: none; } }
 .fb-note { flex: 1; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .fb-thumb { transition: none; } }
 @media print { .fb { display: none; } }

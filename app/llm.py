@@ -120,11 +120,16 @@ def chat(messages: list[dict], *, purpose: str, tools: list[dict] | None = None,
 MAX_EMBED_TEXTS = 256
 
 
+def embeds() -> bool:
+    """Whether a model for turning text into vectors is set (search by meaning needs one)."""
+    return bool(_env("EMBED_MODEL") if gateway() else direct() and _deployment("UPSTREAM_EMBED_MODEL"))
+
+
 def embed(texts: list[str], *, purpose: str, timeout: float = 60, session: str | None = None,
           transport: httpx.BaseTransport | None = None) -> list[list[float]]:
     """One vector per text, in the same order: the gateway's EMBED_MODEL (traced like chat), or on Azure the
     UPSTREAM_EMBED_MODEL deployment."""
-    if not (_env("EMBED_MODEL") if gateway() else direct() and _deployment("UPSTREAM_EMBED_MODEL")):
+    if not embeds():
         raise ModelOff()
     if not texts or len(texts) > MAX_EMBED_TEXTS or not all(isinstance(t, str) and t.strip() for t in texts):
         raise ValueError(f"1 to {MAX_EMBED_TEXTS} texts, none empty")

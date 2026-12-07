@@ -1,0 +1,16 @@
+{
+  "note": "Demo figures (fictional): each resident's funds balance on the opening day, as a facility ledger would give it.",
+  "opening_date": "2026-11-01",
+  "people": {
+    "p_a": 125000,
+    "p_b": 84250,
+    "p_c": 61075,
+    "p_d": 47830,
+    "p_e": 93500,
+    "p_f": 72010,
+    "p_g": 38965,
+    "p_h": 110440,
+    "p_i": 56320,
+    "p_j": 99105
+  }
+}

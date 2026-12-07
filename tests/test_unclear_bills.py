@@ -102,3 +102,43 @@ def test_a_database_made_before_unclear_bill_gets_its_flags_widened(tmp_path, mo
                                                                                              "flags_card_line"}
         assert conn.execute("pragma foreign_key_check").fetchall() == []
         assert conn.execute("select reviewer from flag_reviews where flag_id = 'f_9'").fetchone()["reviewer"] == "s_1"
+
+
+class Faded:
+    """A receipt so faded that the reader got it wrong while sure of itself (seen with the real reader, 7 Dec): the
+    merchant garbled and the total ten times too big, both read with confidence; the date and the items not read."""
+
+    def analyze(self, photo):
+        return {"content": "", "pages": [], "documents": [{"fields": {
+            "MerchantName": {"valueString": "TPS PHAREIAL Y", "confidence": 0.93},
+            "Total": {"valueCurrency": {"amount": 116.00, "currencyCode": "USD"}, "confidence": 0.95}}}]}
+
+
+def faded(colour):
+    image = io.BytesIO()
+    Image.new("RGB", (300, 400), colour).save(image, "PNG")
+    return service.scan(image.getvalue(), "p_c", reader=Faded())
+
+
+ITEM = {"description": "Vitamins", "quantity": "1", "total_cents": 11600, "category": "pharmacy"}
+
+
+def test_a_receipt_partly_unreadable_is_unclear_even_where_the_reader_was_sure(client):
+    draft = faded("ivory")
+    assert draft["bill_date"] is None and draft["items"] == [] and "shop" not in draft["needs_check"]
+    body = {"shop": draft["shop"], "bill_date": "2026-11-22", "total_cents": draft["total_cents"], "tax_cents": None,
+            "items": [ITEM]}
+    saved = client.post(f"/receipts/{draft['draft_id']}/save", json=body).json()
+    [flag] = [f for f in saved["flags"] if f["kind"] == "unclear_bill"]
+    assert flag["detail"] == ("Part of this receipt could not be read (the date and items). Check the merchant name and "
+                              "total against the photo, then mark them as reviewed.")
+    # The person corrected the merchant and the total themselves: they looked, so nothing is raised.
+    again = faded("linen")
+    fixed = client.post(f"/receipts/{again['draft_id']}/save", json={
+        **body, "shop": "CVS Pharmacy", "total_cents": 1216, "items": [{**ITEM, "total_cents": 1216}]}).json()
+    assert [f for f in fixed["flags"] if f["kind"] == "unclear_bill"] == []
+    # Only the total kept as read: that is what is checked.
+    third = faded("beige")
+    kept = client.post(f"/receipts/{third['draft_id']}/save", json={**body, "shop": "CVS Pharmacy"}).json()
+    [flag] = [f for f in kept["flags"] if f["kind"] == "unclear_bill"]
+    assert flag["detail"].endswith("Check the total against the photo, then mark it as reviewed.")

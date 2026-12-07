@@ -169,7 +169,21 @@ def test_no_data_says_i_cant_see_that_yet(client, scripted):
                               answer="Agnes Ellis did not have any recorded spending in December.")
     body = client.post("/chat", json={"question": "How much did Agnes Ellis spend in December?",
                                       "person_id": "p_a"}).json()
-    assert body["answer"] == CANT_SEE and body["figures"] == [] and body["bills"] == []
+    # Said by code from the look-up's own filters, never the model's words, and still no figure (E12).
+    assert body["answer"] == "I can't see that yet: there are no recorded receipts for Agnes Ellis in December 2026."
+    assert body["figures"] == [] and body["bills"] == [] and body["summary"] is None
+
+
+def test_a_merchant_with_no_receipts_is_named_in_the_answer(client, scripted):
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", "shop": "Walgreens"}), answer="Nothing there.")
+    body = client.post("/chat", json={"question": "What did she spend at Walgreens?", "person_id": "p_a"}).json()
+    assert body["answer"] == "I can't see that yet: there are no recorded receipts from Walgreens for Agnes Ellis."
+    scripted["model"] = model(("spend_total", {"person_id": "p_a", "category": "clothing", **NOV}), answer="None.")
+    body = client.post("/chat", json={"question": "Clothes in November?", "person_id": "p_a"}).json()
+    assert body["answer"] == ("I can't see that yet: there are no recorded clothing receipts for Agnes Ellis "
+                              "in November 2026.")
+    # Not a receipt look-up: the fixed line stays.
+    assert service.no_match([{"name": "open_flags", "arguments": {}, "found": {"nothing": True}}], {}) is None
 
 
 def test_the_model_is_told_who_it_may_ask_about(client, scripted):
@@ -491,3 +505,22 @@ def test_a_long_last_answer_is_cut_at_a_word():
     from app.summarizer.service import _short
     assert _short("word " * 60).endswith("…") and len(_short("word " * 60)) <= 120
     assert _short("  Short   answer. ") == "Short answer." and _short(None) == ""
+
+
+def test_open_exceptions_for_everyone_count_every_resident_in_one_look_up(client):
+    from ..test_anomalies import statement
+    statement(client)
+    mine = lookups.Ledger(C1_PEOPLE).open_flags()
+    with db.session() as conn:
+        names = {r["name"] for r in conn.execute(
+            f"select name from people where id in ({', '.join('?' * len(C1_PEOPLE))})", sorted(C1_PEOPLE)).fetchall()}
+    assert set(mine["by_resident"]) == names  # those with none open too, as 0
+    assert sum(mine["by_resident"].values()) == mine["count"] == len(mine["open_flags"]) > 0
+    assert "by_resident" not in lookups.Ledger(C1_PEOPLE).open_flags("p_a")  # one resident: no table of everyone
+    with db.session() as conn:  # more open than listed: the count is still all of them
+        for n in range(60):
+            conn.execute("""insert into flags (id, bill_id, kind, detail, status, created_at)
+                            select 'f_x' || ?, id, 'unusual_amount', 'x', 'open', '2026-11-01' from bills
+                            where person_id = 'p_a' limit 1""", (n,))
+    many = lookups.Ledger(C1_PEOPLE).open_flags("p_a")
+    assert len(many["open_flags"]) == 50 and many["count"] == 50 + many["flags_not_listed"] > 60

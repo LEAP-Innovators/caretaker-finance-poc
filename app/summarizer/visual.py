@@ -116,6 +116,26 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
             flags += [{"what": f["kind"][:1].upper() + f["kind"][1:], "detail": f.get("detail") or "",
                        "bill_id": f.get("bill_id")} for f in seen.get("flags", [])]
             pages["reconcile"] = month
+        elif name == "search_items" and seen.get("items"):
+            found = seen["items"]
+            if bars is None:
+                top = max([i.get("amount_cents") or 0 for i in found] + [1])
+                shown = min(len(found), MAX_BARS)
+                bars = {"title": "Items found" + (f" · closest {shown} of {seen['count']}"
+                                                  if seen.get("count", 0) > shown else ""), "rows": [
+                    {"name": i["item"], "value": _money(i["amount_cents"]) if "amount_cents" in i else "Not known yet",
+                     "note": " · ".join(p for p in (i.get("shop"), _day(i.get("bill_date"))) if p),
+                     "share": round((i.get("amount_cents") or 0) / top, 3)} for i in found[:MAX_BARS]]}
+            tile("Items found", str(seen.get("count", len(found))))
+            if "total_cents" in seen:
+                tile("Their total", _money(seen["total_cents"]))
+            pages.setdefault("receipts", month)
+        elif name == "account_balance" and "balance_cents" in seen:
+            tile("Balance", _money(seen["balance_cents"]))
+            tile("Opening balance", _money(seen["opening_cents"]))
+            tile("Money out", _money(seen["money_out_cents"]))
+            title_month = title_month or (seen.get("as_of") or "")[:7] or None
+            pages.setdefault("reconcile", (seen.get("as_of") or "")[:7] or None)
         elif name == "spending_variances":
             found = seen.get("variances") or []
             if found and bars is None:
