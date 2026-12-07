@@ -36,8 +36,8 @@ def test_a_bill_read_with_doubt_and_saved_unchanged_is_an_unclear_bill(client):
     assert {"bill_date", "total_cents"} <= set(draft["needs_check"])
     saved = client.post(f"/receipts/{draft['draft_id']}/save", json=checked(draft)).json()
     [flag] = [f for f in saved["flags"] if f["kind"] == "unclear_bill"]
-    assert flag["detail"] == ("The date and total were hard to read on this bill. Check them against the photo, then "
-                              "mark it checked.")
+    assert flag["detail"] == ("The date and total were hard to read on this receipt. Check them against the photo, then "
+                              "mark it as reviewed.")
     listed = client.get("/bills", params={"person_id": "p_c"}).json()
     assert [f["kind"] for row in listed if row["id"] == saved["id"] for f in row["open_flags"]] == ["unclear_bill"]
 
@@ -61,9 +61,9 @@ def test_an_unclear_bill_is_an_anomaly_until_a_person_checks_it(client):
     assert after["anomaly"]["count"] == before["anomaly"]["count"] + 1
     review = client.get("/anomalies/review?person_id=p_c&month=2026-11").json()["summary"]["flags"]
     [item] = [i for i in review if i["bill_id"] == saved["id"]]
-    assert item["what"] == "Unclear bill, needs a person to check"
-    assert [(a["label"], a["do"]) for a in item["actions"]] == [("Checked, it is right", "resolve"),
-                                                                ("Open bill", "open")]
+    assert item["what"] == "Unclear receipt, needs review"
+    assert [(a["label"], a["do"]) for a in item["actions"]] == [("Mark as reviewed", "resolve"),
+                                                                ("Open receipt", "open")]
     flag_id = item["actions"][0]["flag_id"]
     assert client.post(f"/reconcile/flags/{flag_id}/resolve", headers={"X-Caller": "o_1"}).status_code == 403
     assert client.post(f"/reconcile/flags/{flag_id}/resolve").status_code == 200

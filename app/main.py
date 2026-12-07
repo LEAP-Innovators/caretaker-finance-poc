@@ -18,8 +18,9 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, env, graph, llm, mcp_server, seed_loader, temporal, worker
+from . import db, env, graph, llm, mcp_server, seed_loader, temporal, vocabulary, worker
 from .anomalies import router as anomalies_router
+from .feedback import router as feedback_router
 from .reports import router as reports_router
 from .flows import service as flows
 from .receipts.routes import router as receipts_router
@@ -57,6 +58,8 @@ app.include_router(reconcile_router)
 app.include_router(summarizer_router)
 app.include_router(anomalies_router)
 app.include_router(reports_router)
+app.include_router(feedback_router)
+app.include_router(vocabulary.router)
 
 
 @app.get("/people")

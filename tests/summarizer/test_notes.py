@@ -51,7 +51,7 @@ def test_a_scan_is_kept_and_then_updated_with_the_saved_bill(client):
     kept = client.post("/chats/note", json={**NOTE, "kind": "scan", "question": "Add this bill.",
                                             "title": "Walmart bill · $12.00", "answer": "I read Walmart."}).json()
     opened = client.get(f"/chats/{kept['conversation_id']}").json()["messages"][0]
-    assert opened["bills"] == [] and opened["answer"].endswith("It was not saved; scan it again to add it.")
+    assert opened["bills"] == [] and opened["answer"].endswith("It was not recorded; scan it again to add it.")
     bill = client.get("/bills?person_id=p_a&month=2026-11").json()[0]
     again = client.post("/chats/note", json={**NOTE, "kind": "scan", "question": "Add this bill.",
                                              "chat_id": kept["chat_id"], "answer": "Saved Walmart.",
@@ -104,8 +104,8 @@ def test_the_family_statement_adds_up_and_never_counts_a_copy(client):
     body = client.get("/reports/family-statement?person_id=p_a&month=2026-11").json()
     bills = [b for b in client.get("/bills?person_id=p_a&month=2026-11").json() if not b["duplicate_of"]]
     tiles = {t["label"]: t["value"] for t in body["summary"]["tiles"]}
-    assert tiles["Bills"] == str(len(bills)) == str(len(body["bills"]))
-    assert tiles["Spent"] == f"${sum(b['total_cents'] for b in bills) / 100:,.2f}"
+    assert tiles["Receipts"] == str(len(bills)) == str(len(body["bills"]))
+    assert tiles["Expenses"] == f"${sum(b['total_cents'] for b in bills) / 100:,.2f}"
     assert {"label": "Print or save as PDF", "page": "print", "month": "2026-11"} in body["summary"]["links"]
 
 
@@ -119,4 +119,4 @@ def test_reports_are_for_people_the_caller_may_see(client):
 def test_a_kept_report_reopens_as_it_stands_now(client):
     kept = client.post("/chats/note", json={**NOTE, "kind": "family", "month": "2026-11", "answer": "old"}).json()
     message = client.get(f"/chats/{kept['conversation_id']}").json()["messages"][0]
-    assert message["answer"].startswith("Agnes Ellis's statement for November 2026") and message["bills"]
+    assert message["answer"].startswith("Agnes Ellis's expense statement for November 2026") and message["bills"]

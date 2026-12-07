@@ -26,12 +26,13 @@ from mcp_types import ToolAnnotations
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import PlainTextResponse
 
-from . import access, db, temporal
+from . import access, db, temporal, vocabulary
 from .flows import service as flows
 from .receipts import reading, service as receipts
 
-INSTRUCTIONS = ("Bills that care home staff upload for the residents they look after. Amounts are whole cents. Every tool "
-                "acts only for the caller's residents. Bills are read into drafts; a staff member checks and saves them.")
+INSTRUCTIONS = ("Receipts that care home staff upload for the residents they look after, reconciled with the residents' "
+                "card transactions. Amounts are whole cents. Every tool acts only for the caller's residents. Receipts "
+                "are read into drafts; a staff member reviews and records them. " + vocabulary.model_note())
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 MAX_PHOTO_TEXT = (reading.MAX_IMAGE_BYTES * 4) // 3 + 4
 MAX_ROWS = 100
@@ -76,7 +77,7 @@ def _flags(person_id: str | None, people) -> list[dict]:
 def build() -> MCPServer:
     server = MCPServer(name="caretaker-finance", title="NDC Assist", instructions=INSTRUCTIONS)
 
-    @server.tool(structured_output=True, description="Read a photo of a bill into a draft for a staff member to check. Does not save the bill.")
+    @server.tool(structured_output=True, description="Read a photo of a receipt into a draft for a staff member to review. Does not record the receipt.")
     async def scan_bill(person_id: str, photo_base64: str, ctx: Context) -> dict[str, Any]:
         caller_for(ctx, "receipts:write")
         if len(photo_base64) > MAX_PHOTO_TEXT:
@@ -98,7 +99,7 @@ def build() -> MCPServer:
         return {**{key: draft.get(key) for key in keep},
                 "next_step": "A staff member checks this draft and saves it on the Receipts tab."}
 
-    @server.tool(structured_output=True, description="Saved bills, newest first. Month is YYYY-MM.", annotations=READ_ONLY)
+    @server.tool(structured_output=True, description="Recorded receipts, newest first. Month is YYYY-MM.", annotations=READ_ONLY)
     async def list_bills(ctx: Context, person_id: str | None = None, month: str | None = None) -> dict[str, Any]:
         found = caller_for(ctx, "receipts:read", person_id)
         try:
@@ -106,13 +107,13 @@ def build() -> MCPServer:
         except receipts.Refused as refused:
             raise ToolError(refused.reason) from None
 
-    @server.tool(structured_output=True, description="Open flags a staff member should look at: possible copies, card payments with no bill, "
-                             "amounts that differ, matches to choose.", annotations=READ_ONLY)
+    @server.tool(structured_output=True, description="Open exceptions a staff member should review: possible duplicates, missing receipts, "
+                             "amount mismatches, unusual amounts, unclear receipts, multiple possible receipts.", annotations=READ_ONLY)
     async def list_flags(ctx: Context, person_id: str | None = None) -> dict[str, Any]:
         found = caller_for(ctx, "reconcile:read", person_id)
         return {"flags": await run_in_threadpool(_flags, person_id, found.people)}
 
-    @server.tool(structured_output=True, description="Ask a question about spending. The answer only uses figures from saved bills.",
+    @server.tool(structured_output=True, description="Ask a question about expenses. The answer only uses figures from recorded receipts.",
                  annotations=READ_ONLY)
     async def ask(question: str, ctx: Context, person_id: str | None = None) -> dict[str, Any]:
         found = caller_for(ctx, "summarizer:ask", person_id)

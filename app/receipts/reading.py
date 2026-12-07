@@ -220,7 +220,7 @@ def draft_fields(result: dict, vendors: list[dict] | None = None) -> dict:
     currency = fields.get("Total", {}).get("valueCurrency", {}).get("currencyCode")
     # The app records USD only. A symbol alone is not enough to infer USD.
     values["currency"] = currency
-    payments = fields.get("Payments", {}).get("valueArray", [])
+    payments = fields.get("Payments", {}).get("valueArray", [])  # vocabulary-ok: the reader's field name
     method = None
     if len(payments) == 1:
         text = str(

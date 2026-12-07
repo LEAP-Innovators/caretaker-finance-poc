@@ -9,7 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F2544'/%3E%3Cpath d='M11 9h10M11 14h10M11 19h6' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <!-- Links on this page are relative, so it works under a gateway path too; that needs the address to end in / -->
   <script>if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search + location.hash);</script>
-  <link rel="stylesheet" href="web/app.css?v=assist-18">
+  <link rel="stylesheet" href="web/app.css?v=assist-19">
 </head>
 <body data-view="assist">
   <!-- NDC Assist is the first screen, on a phone or a computer. Receipts and Reconciliation are full pages opened from
@@ -26,7 +26,7 @@
     <nav class="segmented" role="tablist" aria-label="Sections">
       <span class="mark" aria-hidden="true"></span>
       <button role="tab" id="tab-receipts" aria-controls="panel-receipts" aria-selected="true">Receipts</button>
-      <button role="tab" id="tab-reconcile" aria-controls="panel-reconcile" aria-selected="false" tabindex="-1">Card statements</button>
+      <button role="tab" id="tab-reconcile" aria-controls="panel-reconcile" aria-selected="false" tabindex="-1">Reconciliation</button>
     </nav>
 
     <div class="top-actions">
@@ -45,7 +45,7 @@
       <header class="page-head">
         <p class="eyebrow person-line"></p>
         <h1 class="headline">Receipts</h1>
-        <p class="subtitle">Every saved bill, month by month. To add a bill, scan it in NDC Assist.</p>
+        <p class="subtitle">Every recorded receipt, month by month. To add a receipt, scan it in NDC Assist.</p>
         <p id="scan-status" class="status" role="status" aria-live="polite"></p>
       </header>
 
@@ -56,10 +56,10 @@
           <form id="scan-form" class="card" novalidate hidden>
             <div class="section-head">
               <p class="eyebrow">Step 1</p>
-              <h2 class="title">Upload a bill</h2>
+              <h2 class="title">Upload a receipt</h2>
             </div>
             <div id="for-line" class="card cool notice" role="note" hidden>
-              <span class="badge info dot">Card payment</span>
+              <span class="badge info dot">Transaction</span>
               <p class="body-sm" id="for-line-text"></p>
             </div>
             <label class="drop" id="drop">
@@ -69,27 +69,27 @@
               </span>
               <span class="drop-text">
                 <span class="title" id="photo-name">Choose a photo</span>
-                <span class="body-sm secondary" id="photo-help">One bill per photo. JPEG or PNG, up to 4 MB.</span>
+                <span class="body-sm secondary" id="photo-help">One receipt per photo. JPEG or PNG, up to 4 MB.</span>
               </span>
             </label>
             <div class="upload-row">
-              <button type="submit" id="scan-button" class="btn primary">Read bill</button>
+              <button type="submit" id="scan-button" class="btn primary">Read receipt</button>
             </div>
           </form>
 
           <section class="card accent" aria-labelledby="month-figure-label">
             <div class="metric">
-              <p class="eyebrow" id="month-figure-label">Total spent</p>
+              <p class="eyebrow" id="month-figure-label">Total expenses</p>
               <p class="metric-lg figure" id="month-total"><span class="skeleton big"></span></p>
               <p class="body-sm" id="month-caption"></p>
             </div>
             <div class="metric-row">
               <div class="metric">
-                <p class="eyebrow">Bills</p>
+                <p class="eyebrow">Receipts</p>
                 <p class="metric-md figure" id="month-count"><span class="skeleton small"></span></p>
               </div>
               <div class="metric">
-                <p class="eyebrow">To check</p>
+                <p class="eyebrow">Exceptions</p>
                 <p class="metric-md figure" id="month-flags"><span class="skeleton small"></span></p>
               </div>
             </div>
@@ -108,13 +108,13 @@
           <div class="draft-body">
           <div class="draft-main">
           <div id="duplicate-note" class="card warm notice" role="note" hidden>
-            <span class="badge warning dot">Possible copy</span>
+            <span class="badge warning dot">Possible duplicate</span>
             <p class="body-sm" id="duplicate-text"></p>
           </div>
 
           <div class="fields four">
             <div class="field" id="f-shop">
-              <label class="label" for="d-shop">Shop</label>
+              <label class="label" for="d-shop">Merchant</label>
               <input id="d-shop" class="control" maxlength="200" autocomplete="off">
               <p class="help" id="h-shop"></p>
             </div>
@@ -143,22 +143,22 @@
           </div>
           </div>
           <figure class="draft-photo">
-            <img id="d-photo" alt="The bill you uploaded">
+            <img id="d-photo" alt="The receipt you uploaded">
           </figure>
           </div>
 
           <div class="card-foot">
             <p id="draft-error" class="status error grow" role="alert"></p>
             <button type="button" id="cancel-button" class="btn ghost">Cancel</button>
-            <button type="submit" id="save-button" class="btn primary">Save bill</button>
+            <button type="submit" id="save-button" class="btn primary">Save receipt</button>
           </div>
         </form>
 
         <section class="card" aria-labelledby="bills-title">
           <div class="card-head">
             <div class="section-head">
-              <p class="eyebrow">Saved</p>
-              <h2 class="title" id="bills-title">Bills</h2>
+              <p class="eyebrow">Recorded</p>
+              <h2 class="title" id="bills-title">Receipts</h2>
               <p class="subtitle" id="bills-caption"></p>
             </div>
             <div class="field month">
@@ -169,7 +169,7 @@
           <div id="bills-body">
             <div class="table-wrap" id="bills-table">
               <table class="table">
-                <thead><tr><th>Date</th><th>Shop</th><th>Categories</th><th class="num">Total</th></tr></thead>
+                <thead><tr><th>Date</th><th>Merchant</th><th>Expense categories</th><th class="num">Total</th></tr></thead>
                 <tbody id="bills"></tbody>
               </table>
             </div>
@@ -177,15 +177,15 @@
               <span class="state-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 9h8M8 13h6"/></svg>
               </span>
-              <p class="title">No bills this month</p>
+              <p class="title">No receipts this month</p>
               <p class="subtitle body-sm" id="bills-empty-text"></p>
             </div>
             <div id="bills-failed" class="state failed" hidden>
               <span class="state-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
               </span>
-              <p class="title">Bills could not be loaded</p>
-              <p class="subtitle body-sm">The ledger service did not answer. Your bills are safe.</p>
+              <p class="title">Receipts could not be loaded</p>
+              <p class="subtitle body-sm">The ledger service did not answer. Your receipts are safe.</p>
               <button type="button" id="bills-retry" class="btn outline">Try again</button>
             </div>
           </div>
@@ -197,20 +197,20 @@
     <section id="panel-reconcile" role="tabpanel" aria-labelledby="tab-reconcile" hidden>
       <header class="page-head">
         <p class="eyebrow person-line"></p>
-        <h1 class="headline">Card statements</h1>
-        <p class="subtitle">Card payments matched against saved bills, with anything that needs a look.</p>
+        <h1 class="headline">Reconciliation</h1>
+        <p class="subtitle">Transactions reconciled with receipts, and the exceptions to review.</p>
       </header>
       <div id="reconcile-root" class="card">
         <div class="state">
           <p class="title">Coming next</p>
-          <p class="subtitle body-sm">Statement import and flags will show here.</p>
+          <p class="subtitle body-sm">Imported transactions and exceptions will show here.</p>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- NDC Assist: the orb on every page opens the Business Office Helper's chat over the page. Scan a bill, match a
-       card statement or ask a question; each answer comes back as a card to check and approve (/web/chat.js). -->
+  <!-- NDC Assist: the orb on every page opens the Business Office Helper's chat over the page. Scan a receipt, reconcile
+       transactions or ask a question; each answer comes back as a card to check and approve (/web/chat.js). -->
   <button type="button" id="assist-orb" class="assist-orb" popovertarget="assist-sheet" aria-label="Open NDC Assist">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14v-3a9 9 0 0 1 18 0v3"/><path d="M21 15a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 15a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/></svg>
   </button>
@@ -265,7 +265,7 @@
           <div class="assist-hero">
             <span class="assist-chip"><svg class="assist-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14v-3a9 9 0 0 1 18 0v3"/><path d="M21 15a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 15a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/></svg>NDC Assist</span>
             <h1 class="assist-title">Get daily tasks done faster</h1>
-            <p class="assist-lead">Ask a question or tap + to scan bills, match card statements, and see where resident money went—no long forms.</p>
+            <p class="assist-lead">Ask a question or tap + to scan receipts, reconcile transactions, and see where resident money went—no long forms.</p>
           </div>
 
           <section class="money-card" aria-labelledby="money-label">
@@ -283,15 +283,15 @@
 
           <div class="task-cards" id="task-cards"></div>
           <nav class="page-links" aria-label="Full pages">
-            <button type="button" class="page-link" data-page="receipts">All bills<span aria-hidden="true">›</span></button>
-            <button type="button" class="page-link" data-page="reconcile">Card statements<span aria-hidden="true">›</span></button>
+            <button type="button" class="page-link" data-page="receipts">All receipts<span aria-hidden="true">›</span></button>
+            <button type="button" class="page-link" data-page="reconcile">Reconciliation<span aria-hidden="true">›</span></button>
           </nav>
 
           <div class="quick" aria-label="Quick starts">
             <button type="button" class="quick-chip" id="quick-scan">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>Scan a bill</button>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>Scan a receipt</button>
             <button type="button" class="quick-chip" id="quick-statement">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>Match a statement</button>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>Reconcile transactions</button>
             <button type="button" class="quick-chip" id="quick-helpers">
               <svg class="assist-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14v-3a9 9 0 0 1 18 0v3"/><path d="M21 15a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 15a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/></svg>My helpers</button>
           </div>
@@ -312,14 +312,14 @@
           <label class="visually-hidden" for="question">Your question</label>
           <div class="attach" id="attach" hidden></div>
           <div class="chat-input-row">
-            <button type="button" id="chat-add" class="input-add" aria-label="Scan a bill, match a statement, or make a report" title="Scan a bill, match a statement, or make a report" aria-haspopup="menu" aria-expanded="false">
+            <button type="button" id="chat-add" class="input-add" aria-label="Scan a receipt, reconcile transactions, or make a report" title="Scan a receipt, reconcile transactions, or make a report" aria-haspopup="menu" aria-expanded="false">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             <div class="add-menu" id="add-menu" role="menu" hidden>
-              <button type="button" role="menuitem" id="add-bill">Scan a bill photo</button>
-              <button type="button" role="menuitem" id="add-statement">Match a card statement (CSV)</button>
-              <button type="button" role="menuitem" id="add-family">Family statement</button>
-              <button type="button" role="menuitem" id="add-trend">Spending over 6 months</button>
+              <button type="button" role="menuitem" id="add-bill">Scan a receipt photo</button>
+              <button type="button" role="menuitem" id="add-statement">Reconcile transactions (CSV)</button>
+              <button type="button" role="menuitem" id="add-family">Resident expense statement</button>
+              <button type="button" role="menuitem" id="add-trend">Expenses over 6 months</button>
             </div>
             <input type="file" id="chat-photo" accept="image/jpeg,image/png" hidden>
             <input type="file" id="chat-statement" accept=".csv,text/csv" hidden>
@@ -335,12 +335,12 @@
   </dialog>
 
 
-  <script src="web/shell.js?v=assist-18"></script>
-  <script src="web/receipts.js?v=assist-18"></script>
-  <script src="web/reconcile.js?v=assist-18"></script>
-  <script src="web/a2ui.js?v=assist-18"></script>
-  <script src="web/changes.js?v=assist-18"></script>
-  <script src="web/cards.js?v=assist-18"></script>
-  <script src="web/chat.js?v=assist-18"></script>
+  <script src="web/shell.js?v=assist-19"></script>
+  <script src="web/receipts.js?v=assist-19"></script>
+  <script src="web/reconcile.js?v=assist-19"></script>
+  <script src="web/a2ui.js?v=assist-19"></script>
+  <script src="web/changes.js?v=assist-19"></script>
+  <script src="web/cards.js?v=assist-19"></script>
+  <script src="web/chat.js?v=assist-19"></script>
 </body>
 </html>

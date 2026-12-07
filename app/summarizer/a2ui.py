@@ -75,7 +75,7 @@ def answer_surface(chat_id: str, answer: str, bills: list[dict], steps: list[str
             {"id": "step", "component": "Text", "text": {"@path": "text"}, "variant": "caption"},
         ]
     if bills:
-        title = "The bill behind this answer" if len(bills) == 1 else f"The {len(bills)} bills behind this answer"
+        title = "The receipt behind this answer" if len(bills) == 1 else f"The {len(bills)} receipts behind this answer"
         (card if card is not None else children).append("bills_box")
         components += [
             {"id": "bills_box", "component": "Column", "children": ["bills"],
@@ -86,7 +86,7 @@ def answer_surface(chat_id: str, answer: str, bills: list[dict], steps: list[str
             {"id": "bill_when", "component": "Text", "text": {"@path": "when"}, "variant": "caption"},
             {"id": "bill_shop", "component": "Text", "text": {"@path": "shop"}, "weight": 1},
             {"id": "bill_amount", "component": "Text", "text": {"@path": "amount"}, "@metadata": {"numeric": True}},
-            {"id": "bill_open_label", "component": "Text", "text": "See bill"},
+            {"id": "bill_open_label", "component": "Text", "text": "See receipt"},
             {"id": "bill_open", "component": "Button", "variant": "borderless", "child": "bill_open_label",
              "action": {"event": {"name": "open_bill", "context": {
                  "bill_id": {"@path": "bill_id"}, "person_id": {"@path": "person_id"},

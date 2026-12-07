@@ -96,7 +96,7 @@ def test_an_answer_with_bills_is_one_valid_surface(client, scripted):
     assert data["answer"] == body["answer"] == "It comes to $378.01."
     assert [b["bill_id"] for b in data["bills"]] == body["bill_ids"] and len(data["bills"]) == 11
     assert [s["text"] for s in data["steps"]] == body["steps"]
-    assert by_id["bills_box"]["@metadata"]["disclosure"] == {"title": "The 11 bills behind this answer", "open": False}
+    assert by_id["bills_box"]["@metadata"]["disclosure"] == {"title": "The 11 receipts behind this answer", "open": False}
     assert by_id["bill_open"]["action"]["event"]["name"] == "open_bill"
     assert "tone" not in by_id["answer"]["@metadata"]
     # The surface holds no figure the payload does not: its amounts are the bills' own totals.
@@ -125,7 +125,7 @@ def test_one_bill_starts_open_and_says_bill(client):
     bill = {"bill_id": "b_1", "person_id": "p_a", "shop": "Kroger", "bill_date": "2026-11-03", "total_cents": 549}
     message = a2ui.answer_surface("ch_1", "It was $5.49.", [bill], [], [549])
     by_id = check_surface(message)
-    assert by_id["bills_box"]["@metadata"]["disclosure"] == {"title": "The bill behind this answer", "open": True}
+    assert by_id["bills_box"]["@metadata"]["disclosure"] == {"title": "The receipt behind this answer", "open": True}
     assert message["createSurface"]["dataModel"]["bills"][0] | {} == {
         "bill_id": "b_1", "person_id": "p_a", "bill_date": "2026-11-03", "when": "Nov 3", "shop": "Kroger",
         "amount": "$5.49"}
@@ -159,8 +159,8 @@ def test_a_total_comes_with_figure_tiles_its_bills_and_a_link_to_all_bills(clien
     by_id, summary = summary_of(body)
     assert by_id["summary"]["component"] == "Card" and by_id["root"]["children"][:2] == ["answer", "summary"]
     assert summary["title"] == "November 2026 · Agnes Ellis"
-    assert summary["tiles"] == [{"label": "Spent", "value": "$378.01"}, {"label": "Bills", "value": "11"}]
-    assert summary["links"] == [{"label": "All bills", "page": "receipts", "month": "2026-11"}]
+    assert summary["tiles"] == [{"label": "Expenses", "value": "$378.01"}, {"label": "Receipts", "value": "11"}]
+    assert summary["links"] == [{"label": "All receipts", "page": "receipts", "month": "2026-11"}]
     # The bills sit inside the card, and the card's figure is the answer's own.
     assert "bills_box" in by_id["summary_body"]["children"] and "$378.01" in body["answer"]
     assert by_id["link"]["action"]["event"]["name"] == "open_page"
@@ -173,7 +173,7 @@ def test_spend_by_shop_draws_bars_the_largest_full(client, scripted):
     body = client.post("/chat", json={"question": "Which shop cost the most?", "person_id": "p_a"}).json()
     by_id, summary = summary_of(body)
     rows = summary["bars"]["rows"]
-    assert summary["bars"]["title"] == "By shop" and rows[0]["share"] == 1.0
+    assert summary["bars"]["title"] == "By merchant" and rows[0]["share"] == 1.0
     assert all(0 <= r["share"] <= 1 for r in rows) and [r["share"] for r in rows] == sorted((r["share"] for r in rows), reverse=True)
     assert by_id["bar_meter"]["@metadata"] == {"style": "meter", "fill": {"@path": "share"}}
     assert rows[0]["name"] in body["answer"]
@@ -185,14 +185,14 @@ def test_a_month_review_shows_a_meter_what_waits_and_a_link_to_that_month(client
     body = client.post("/chat", json={"question": "Summarize reconciliation for 2026-11.", "person_id": "p_a"}).json()
     by_id, summary = summary_of(body)
     matched, lines = summary["meter"]["value"].split(" of ")
-    assert f"{matched} of {lines} statement lines matched" in body["answer"]
-    assert {"label": "Card statements", "page": "reconcile", "month": "2026-11"} in summary["links"]
-    assert summary["meter"]["share"] == 0 and summary["tiles"] == [{"label": "To check", "value": "1"}]
+    assert f"{matched} of {lines} transactions reconciled" in body["answer"]
+    assert {"label": "Reconciliation", "page": "reconcile", "month": "2026-11"} in summary["links"]
+    assert summary["meter"]["share"] == 0 and summary["tiles"] == [{"label": "Exceptions", "value": "1"}]
     [flag] = summary["flags"]
-    assert (flag["what"], flag["month"]) == ("Missing bill", "2026-11")
+    assert (flag["what"], flag["month"]) == ("Missing receipt", "2026-11")
     # What can be done about it in the chat: scan the bill (the card payment named), close it, or Review.
     assert [(a["label"], a["do"]) for a in flag["actions"]] == [
-        ("Scan the bill", "scan"), ("Close without a bill", "resolve"), ("Review", "review")]
+        ("Scan the receipt", "scan"), ("Close without a receipt", "resolve"), ("Review", "review")]
     scan = flag["actions"][0]
     assert scan["flag_id"].startswith("f_") and (scan["person_id"], scan["line_date"], scan["amount_cents"]) == (
         "p_a", "2026-11-15", -5273)
@@ -215,7 +215,7 @@ def test_a_total_with_an_unread_amount_says_not_known_and_no_figure():
     from app.summarizer import visual
     seen = {"found": "incomplete", "bill_count": 2, "items_without_amount": 1, "bills": []}
     picture = visual.build([{"name": "spend_total", "arguments": {"person_id": "p_a", **NOV}, "seen": seen}], {"p_a": "Agnes Ellis"})
-    assert picture["tiles"][0] == {"label": "Spent", "value": "Not known yet"}
+    assert picture["tiles"][0] == {"label": "Expenses", "value": "Not known yet"}
     assert visual.build([{"name": "spend_total", "arguments": {}, "seen": {"refused": "no"}}], {}) is None
 
 
@@ -229,11 +229,12 @@ def test_waiting_items_offer_the_bills_to_match_and_a_read_only_caller_gets_revi
     items, more = visual.tasks([row, old], "2026-11", writable=True)
     assert more is None and len(items) == 1  # October's flag is not in November's list
     assert [(a["label"], a["do"], a["bill_id"]) for a in items[0]["actions"]] == [
-        ("Match Great Clips · Nov 10 · $18.00", "choose", "b_1"), ("Match Great Clips · Nov 12 · $18.00", "choose", "b_2"),
+        ("Reconcile with Great Clips · Nov 10 · $18.00", "choose", "b_1"),
+        ("Reconcile with Great Clips · Nov 12 · $18.00", "choose", "b_2"),
         ("Review", "review", "")]
     assert all(set(a) == set(visual.ACTION) for a in items[0]["actions"])  # one Button template reads every action
     items, _ = visual.tasks([row], "2026-11", writable=False)
     assert [a["do"] for a in items[0]["actions"]] == ["review"]
     items, more = visual.tasks([{**old, "id": f"f_{n}", "bill_date": "2026-11-03"} for n in range(6)], "2026-11", True)
-    assert len(items) == visual.MAX_FLAGS and more == "and 2 more on Card statements"
-    assert items[0]["actions"][0] == {**visual.ACTION, "label": "Checked, it is right", "do": "resolve", "flag_id": "f_0"}
+    assert len(items) == visual.MAX_FLAGS and more == "and 2 more in Reconciliation"
+    assert items[0]["actions"][0] == {**visual.ACTION, "label": "Mark as reviewed", "do": "resolve", "flag_id": "f_0"}

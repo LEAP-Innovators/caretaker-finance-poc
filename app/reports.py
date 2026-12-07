@@ -83,23 +83,23 @@ def trend(person_id: str, month: str) -> dict:
     earlier = [totals[m]["cents"] for m in months[:-1] if totals[m]["bills"]]
     top = max([t["cents"] for t in totals.values()] + [1])
     rows = [{"name": _month_name(m, short=True), "value": _money(totals[m]["cents"]),
-             "note": f"{totals[m]['bills']} {'bill' if totals[m]['bills'] == 1 else 'bills'}",
+             "note": f"{totals[m]['bills']} {'receipt' if totals[m]['bills'] == 1 else 'receipts'}",
              "share": round(totals[m]["cents"] / top, 3)} for m in months]
-    summary: dict = {"title": f"Spending over {TREND_MONTHS} months · {who}",
+    summary: dict = {"title": f"Expenses over {TREND_MONTHS} months · {who}",
                      "tiles": [{"label": _month_name(month), "value": _money(this)}],
                      "bars": {"title": "By month", "rows": rows},
-                     "links": [{"label": "All bills", "page": "receipts", "month": month}]}
+                     "links": [{"label": "All receipts", "page": "receipts", "month": month}]}
     if not earlier:
-        answer = f"{who} spent {_money(this)} in {_month_name(month)}. There are no saved bills before it yet, so there is nothing to compare."
+        answer = f"{who}'s expenses were {_money(this)} in {_month_name(month)}. There are no receipts before it yet, so there is nothing to compare."
         return {"answer": answer, "summary": summary, "bills": []}
     usual = int(median(earlier))
     summary["tiles"].append({"label": "A usual month", "value": _money(usual)})
     change = this - usual
     if abs(change) < max(1000, usual // 10):
-        answer = f"{who} spent {_money(this)} in {_month_name(month)}, about the same as a usual month ({_money(usual)})."
+        answer = f"{who}'s expenses were {_money(this)} in {_month_name(month)}, about the same as a usual month ({_money(usual)})."
     else:
         word = "more" if change > 0 else "less"
-        answer = f"{who} spent {_money(this)} in {_month_name(month)}, {_money(abs(change))} {word} than a usual month ({_money(usual)})."
+        answer = f"{who}'s expenses were {_money(this)} in {_month_name(month)}, {_money(abs(change))} {word} than a usual month ({_money(usual)})."
         # Where most of the difference is: the category that moved the most against its own usual month.
         moved = []
         for category in {c for m in months for c in cats[m]}:
@@ -125,25 +125,25 @@ def family(person_id: str, month: str) -> dict:
             where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
                             (person_id, month)).fetchone()
     total = sum(b["total_cents"] or 0 for b in bills)
-    tiles = [{"label": "Spent", "value": _money(total)}, {"label": "Bills", "value": str(len(bills))}]
+    tiles = [{"label": "Expenses", "value": _money(total)}, {"label": "Receipts", "value": str(len(bills))}]
     if card["lines"]:
-        tiles.append({"label": "Card payments matched to a bill", "value": f"{card['matched']} of {card['lines']}"})
+        tiles.append({"label": "Transactions reconciled", "value": f"{card['matched']} of {card['lines']}"})
     ordered = sorted(cats.items(), key=lambda kv: -kv[1])
     top = max([c for _, c in ordered] + [1])
-    summary: dict = {"title": f"Family statement · {_month_name(month)} · {who}", "tiles": tiles,
+    summary: dict = {"title": f"Resident expense statement · {_month_name(month)} · {who}", "tiles": tiles,
                      "links": [{"label": "Print or save as PDF", "page": "print", "month": month},
-                               {"label": "All bills", "page": "receipts", "month": month}]}
+                               {"label": "All receipts", "page": "receipts", "month": month}]}
     if ordered:
-        summary["bars"] = {"title": "Where the money went", "rows": [
+        summary["bars"] = {"title": "By expense category", "rows": [
             {"name": _label(c), "value": _money(v), "note": "", "share": round(v / top, 3)} for c, v in ordered]}
     if bills:
         biggest = _label(ordered[0][0]) if ordered else ""
-        answer = (f"{who}'s statement for {_month_name(month)}: {_money(total)} spent on {len(bills)} "
-                  f"{'bill' if len(bills) == 1 else 'bills'}" + (f", most of it on {biggest.lower()}." if biggest else "."))
+        answer = (f"{who}'s expense statement for {_month_name(month)}: {_money(total)} in expenses from {len(bills)} "
+                  f"{'receipt' if len(bills) == 1 else 'receipts'}" + (f", mostly {biggest.lower()}." if biggest else "."))
         if card["lines"]:
-            answer += f" {card['matched']} of {card['lines']} card payments have a saved bill."
+            answer += f" {card['matched']} of {card['lines']} transactions are reconciled with receipts."
     else:
-        answer = f"No bills are saved for {who} in {_month_name(month)}, so the statement is empty."
+        answer = f"No receipts are recorded for {who} in {_month_name(month)}, so the expense statement is empty."
     return {"answer": answer, "summary": summary, "bills": bills}
 
 

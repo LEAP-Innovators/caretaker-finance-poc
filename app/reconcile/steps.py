@@ -49,7 +49,7 @@ def match(request: StatementRequest) -> None:
                 bill_id = decision.bills[0]["id"] if decision.flag == "amount_mismatch" else None
                 write_flag(conn, decision.flag, matching.detail(decision), bill_id, line_id)
             elif decision.outcome == "leave":
-                write_flag(conn, "choose_match", "Several bills fit this payment. Pick the correct bill.",
+                write_flag(conn, "choose_match", "Several receipts fit this transaction. Pick the correct receipt.",
                            line_id=line_id)
 
 

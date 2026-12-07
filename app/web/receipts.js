@@ -1,32 +1,32 @@
-// Receipts tab: upload a bill, check the draft, save it; list the person's bills for a month.
-// Other tabs open it through app.uploadFor (a card payment waiting for its bill) and app.showBill (one bill picked out).
+// Receipts tab: upload a receipt, check the draft, save it; list the person's receipts for a month.
+// Other tabs open it through app.uploadFor (a transaction waiting for its receipt) and app.showBill (one picked out).
 (() => {
   const { api, el, money, cents, person, personName } = window.app;
   const $ = (id) => document.getElementById(id);
   const MESSAGES = {
-    reader_off: "The bill reader is not switched on yet, so this photo can't be read.",
-    receipt_reader_unavailable: "The bill reader did not answer. Try again in a minute.",
+    reader_off: "The receipt reader is not switched on yet, so this photo can't be read.",
+    receipt_reader_unavailable: "The receipt reader did not answer. Try again in a minute.",
     receipt_image_only: "That file is not a JPEG or PNG photo.",
     receipt_too_large: "That photo is over 4 MB.",
     receipt_dimensions: "That photo is too small or too large to read.",
-    receipt_one_at_a_time: "The photo shows more than one bill. Upload one bill at a time.",
+    receipt_one_at_a_time: "The photo shows more than one receipt. Upload one receipt at a time.",
     receipt_redaction_needed: "The photo shows a full card number that could not be covered. Cover it and try again.",
     item_category_required: "Pick a category for every item.",
-    invalid_shop: "Enter the shop name.",
-    invalid_bill_date: "Enter the bill date.",
-    bill_date_in_future: "The bill date is in the future.",
+    invalid_shop: "Enter the merchant name.",
+    invalid_bill_date: "Enter the receipt date.",
+    bill_date_in_future: "The receipt date is in the future.",
     invalid_total: "Enter the total as an amount, for example 52.73.",
     invalid_tax: "Enter the tax as an amount, or leave it empty.",
-    draft_already_saved: "This bill is already saved.",
+    draft_already_saved: "This receipt is already recorded.",
   };
   // Which field a refusal belongs to, so the message sits under that field.
   const FIELD = { invalid_shop: "shop", invalid_bill_date: "date", bill_date_in_future: "date", invalid_total: "total", invalid_tax: "tax" };
   const TAX_HELP = "Leave empty if none.";
-  const say = (error) => MESSAGES[error.reason] ?? "The bill service did not answer. Try again.";
-  app.receiptMessage = say;  // the chat scans bills too, and says the same words when it fails
-  const METHOD = { words: "From words", history: "Learned", shop: "From shop", model: "Suggested" };
-  const FLAG = { duplicate_bill: "Possible copy", amount_mismatch: "Amount differs", unusual_amount: "Unusual amount",
-    unclear_bill: "Unclear bill" };
+  const say = (error) => MESSAGES[error.reason] ?? "The receipt service did not answer. Try again.";
+  app.receiptMessage = say;  // the chat scans receipts too, and says the same words when it fails
+  const METHOD = { words: "From words", history: "Learned", shop: "From merchant", model: "Suggested" };
+  const FLAG = { duplicate_bill: "Possible duplicate", amount_mismatch: "Amount mismatch", unusual_amount: "Unusual amount",
+    unclear_bill: "Unclear receipt" };
   const ERROR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
   const dayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -107,7 +107,7 @@
   $("scan-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = $("photo").files[0];
-    if (!file) { status($("scan-status"), "Choose a photo of a bill first.", "error"); return; }
+    if (!file) { status($("scan-status"), "Choose a photo of a receipt first.", "error"); return; }
     const form = new FormData();
     const who = person();
     const ticket = ++reads;
@@ -116,7 +116,7 @@
     busy($("scan-button"), true, "Reading…");
     drop.classList.add("reading");
     drop.setAttribute("aria-busy", "true");
-    status($("scan-status"), "Reading the bill. This can take a few seconds.");
+    status($("scan-status"), "Reading the receipt. This can take a few seconds.");
     // Read for one resident: if the resident changed (or another read started) meanwhile, the answer is dropped,
     // so a bill is never shown, or saved, under someone else's name.
     const current = () => ticket === reads && who === person();
@@ -132,7 +132,7 @@
     } catch (error) {
       if (current()) status($("scan-status"), say(error), "error");
     } finally {
-      if (ticket === reads) { busy($("scan-button"), false, "Read bill"); reading(false); }
+      if (ticket === reads) { busy($("scan-button"), false, "Read receipt"); reading(false); }
     }
   });
 
@@ -183,7 +183,7 @@
     const copies = draft.possible_duplicate_of;
     $("duplicate-note").hidden = !copies.length;
     $("duplicate-text").textContent = copies.length
-      ? `${personName()} already has a bill from this shop with the same total and date. You can still save it; it will be marked so it is not counted twice.`
+      ? `${personName()} already has a receipt from this merchant with the same total and date. You can still save it; it will be marked as a possible duplicate and not counted twice.`
       : "";
     $("d-items").replaceChildren(...draft.items.map((item, n) => {
       const select = el("select", { className: "control sm" });
@@ -267,7 +267,7 @@
       showChosen();
       const matched = saved.matched_card_lines ?? [];
       const text = matched.length
-        ? `${saved.shop}, ${money(saved.total_cents)}. It matches the card payment of ${money(Math.abs(matched[0].amount_cents))} on ${day(matched[0].line_date)}.`
+        ? `${saved.shop}, ${money(saved.total_cents)}. It reconciles the transaction of ${money(Math.abs(matched[0].amount_cents))} on ${day(matched[0].line_date)}.`
         : `${saved.shop}, ${money(saved.total_cents)}, ${day(saved.bill_date)}.`;
       status($("scan-status"), saved.flags.length ? saved.flags[0].detail : text, saved.flags.length ? "flagged" : "saved");
       if (forLine && matched.some((m) => !forLine.card_line_id || m.card_line_id === forLine.card_line_id)) showForLine(null);
@@ -280,7 +280,7 @@
       if (FIELD[error.reason]) fieldMessage(FIELD[error.reason], say(error), true);
       else status($("draft-error"), say(error), "error");
     } finally {
-      busy($("save-button"), false, "Save bill");
+      busy($("save-button"), false, "Save receipt");
     }
   });
 
@@ -315,7 +315,7 @@
     }
     const ticket = ++loading;
     const month = $("month").value;
-    $("bills-title").textContent = "Bills";
+    $("bills-title").textContent = "Receipts";
     $("bills").setAttribute("aria-busy", "true");
     if (!quiet) {
       $("bills-caption").textContent = `${personName()}, ${monthName(month)}`;
@@ -336,22 +336,21 @@
     if (ticket !== loading) return;
     $("bills").removeAttribute("aria-busy");
     const flagged = bills.filter((b) => b.open_flags.length).length;
-    // A possible copy stays in the list (marked) but is never counted: not in the total, not in the number of bills.
+    // A possible duplicate stays in the list (marked) but is never counted: not in the total, not in the number of receipts.
     const counted = bills.filter((b) => !b.duplicate_of).length;
     const copies = bills.length - counted;
-    $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${counted} ${counted === 1 ? "bill" : "bills"}`
-      + (copies ? `, and ${copies} possible ${copies === 1 ? "copy" : "copies"} not counted` : "");
-    // A bill saved as a copy stays in the list (marked) but is not counted twice in the total.
+    $("bills-caption").textContent = `${personName()}, ${monthName(month)}: ${counted} ${counted === 1 ? "receipt" : "receipts"}`
+      + (copies ? `, and ${copies} possible ${copies === 1 ? "duplicate" : "duplicates"} not counted` : "");
     countTo($("month-total"), bills.reduce((sum, b) => sum + (b.duplicate_of ? 0 : b.total_cents), 0), money);
     $("month-caption").textContent = `${personName()}, ${monthName(month)}`;
     countTo($("month-count"), counted, String);
     countTo($("month-flags"), flagged, String);
-    $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. To add a bill, scan it in NDC Assist.`;
+    $("bills-empty-text").textContent = `Nothing is saved for ${personName()} in ${monthName(month)}. To add a receipt, scan it in NDC Assist.`;
     showBillsState(bills.length ? "rows" : "empty");
     $("bills").replaceChildren(...bills.map((bill) => el("tr", { className: bill.id === savedId ? "new" : "", id: `bill-${bill.id}` },
       cell("nowrap", "Date", day(bill.bill_date)),
-      cell("cell-main lead", "Shop", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", FLAG[f.kind] ?? "Check it", f.detail)]).flat()),
-      cell("", "Categories", el("span", { className: "badges" },
+      cell("cell-main lead", "Merchant", bill.shop, ...bill.open_flags.map((f) => [" ", badge("warning dot", FLAG[f.kind] ?? "Exception", f.detail)]).flat()),
+      cell("", "Expense categories", el("span", { className: "badges" },
         ...[...new Set(bill.items.map((i) => i.category))].map((c) => badge("neutral", c[0].toUpperCase() + c.slice(1))))),
       cell("num lead-figure", "Total", money(bill.total_cents)))));
     const row = reveal && savedId ? document.getElementById(`bill-${savedId}`) : null;
@@ -367,7 +366,7 @@
     forLine = line;
     $("for-line").hidden = !line;
     $("for-line-text").textContent = line
-      ? `The card paid ${money(Math.abs(line.amount_cents))} at ${line.description} on ${day(line.line_date)}. Upload that bill and it will be matched.`
+      ? `The card paid ${money(Math.abs(line.amount_cents))} at ${line.description} on ${day(line.line_date)}. Upload its receipt and the transaction will be reconciled.`
       : "";
   }
 
@@ -381,7 +380,7 @@
   document.addEventListener("checkdraft", async (event) => {
     const { draft: read, file } = event.detail;
     reads++;  // this draft is newer than any read still running on this tab
-    busy($("scan-button"), false, "Read bill");
+    busy($("scan-button"), false, "Read receipt");
     reading(false);
     const files = new DataTransfer();
     files.items.add(file);
@@ -413,7 +412,7 @@
   document.addEventListener("personchange", () => {
     const wasReading = $("scan-button").disabled;
     reads++;  // a read still running belongs to the resident before
-    busy($("scan-button"), false, "Read bill");
+    busy($("scan-button"), false, "Read receipt");
     reading(false);
     const wasChecking = draft !== null || wasReading;
     closeDraft();
@@ -422,7 +421,7 @@
     showChosen();
     status($("scan-status"), wasReading
       ? `Reading stopped because the resident changed. Read the photo again to save it for ${personName()}.`
-      : wasChecking ? `The bill you were checking was not saved. Read it again to save it for ${personName()}.` : "");
+      : wasChecking ? `The receipt you were checking was not saved. Read it again to save it for ${personName()}.` : "");
     if (app.shown("receipts")) loadBills();
   });
   // NDC Assist is the first screen: this page loads its bills when it is opened.

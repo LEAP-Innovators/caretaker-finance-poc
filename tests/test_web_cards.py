@@ -50,13 +50,13 @@ def test_a_bill_card_is_an_a2ui_surface_from_the_basic_catalog():
     assert "<" not in json.dumps(message)  # data, never markup
     assert data["figure"] == "$52.73"
     assert {f["name"]: f["value"] for f in data["fields"]} == {
-        "Resident": "Agnes Ellis", "Shop": "Walmart", "Date": "Nov 14, 2026",
+        "Resident": "Agnes Ellis", "Merchant": "Walmart", "Date": "Nov 14, 2026",
         "Items": "2 items · Groceries, Pharmacy", "Tax": "$2.26"}
 
 
 def test_an_unsure_category_is_picked_on_the_card_and_save_carries_the_pick():
     components, data = parts(bill())
-    assert data["tag"] == {"text": "1 to check", "tone": "warning"}
+    assert data["tag"] == {"text": "1 to review", "tone": "warning"}
     assert data["picks"] == [{"index": 0, "name": "GV Snack Mix", "amount": "$2.98", "label": "Category for GV Snack Mix",
                               "category": ["groceries"]}]
     assert components["pick_choice"]["component"] == "ChoicePicker"
@@ -73,13 +73,13 @@ def test_a_total_not_read_clearly_needs_edit_and_a_match_says_matched():
     assert components["check"]["action"]["event"]["name"] == "edit_bill" and data["picks"] == []
     sure = {**DRAFT, "needs_check": [], "items": [{**DRAFT["items"][1]}]}
     _, matched = parts(bill(sure, match={"line_date": "2026-11-15", "amount_cents": -5273}))
-    assert matched["tag"] == {"text": "Matched", "tone": "accent", "mark": "check"}
-    assert {"name": "Card payment", "value": "Nov 15 · $52.73", "mono": True} in matched["fields"]
+    assert matched["tag"] == {"text": "Reconciled", "tone": "accent", "mark": "check"}
+    assert {"name": "Transaction", "value": "Nov 15 · $52.73", "mono": True} in matched["fields"]
 
 
 def test_a_scan_card_shows_that_scan_only_not_other_saved_bills():
     _, data = parts(bill({**DRAFT, "possible_duplicate_of": ["b_1"]}))
-    assert data["tag"] == {"text": "1 to check", "tone": "warning"}
+    assert data["tag"] == {"text": "1 to review", "tone": "warning"}
     assert "b_1" not in json.dumps(data) and "saved" not in json.dumps(data).lower()
 
 
@@ -89,9 +89,9 @@ def test_a_statement_card_offers_review_and_a_question():
     message = node(f"c.statement({json.dumps(result)}, {json.dumps(space)}, {{resident: 'Agnes Ellis', month: '2026-11'}})")
     components, data = parts(message)
     assert {c["component"] for c in components.values()} <= BASIC
-    assert data["figure"] == "8 of 13" and data["tag"] == {"text": "6 to check", "tone": "warning"}
+    assert data["figure"] == "8 of 13" and data["tag"] == {"text": "6 exceptions", "tone": "warning"}
     assert {f["name"]: f["value"] for f in data["fields"]} == {
-        "Resident": "Agnes Ellis", "Month": "November 2026", "Paid by card": "$455.84", "Matched to a bill": "$296.39"}
+        "Resident": "Agnes Ellis", "Month": "November 2026", "Transactions": "$455.84", "Reconciled": "$296.39"}
     assert components["review"]["action"]["event"] == {"name": "open_page", "context": {"page": "reconcile"}}
     assert components["ask"]["action"]["event"]["name"] == "ask"
     # Flags are gone through in the chat first; the page is the second choice.

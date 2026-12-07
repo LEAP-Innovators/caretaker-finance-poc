@@ -42,7 +42,7 @@ class ScanBill:
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), maximum_attempts=3))
         return await workflow.execute_activity(
-            "receipts.make_draft", request, result_type=dict, summary="Turn the reading into a draft: items, categories, copies",
+            "receipts.make_draft", request, result_type=dict, summary="Turn the reading into a draft: items, expense categories, possible duplicates",
             start_to_close_timeout=timedelta(seconds=45),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3))
 

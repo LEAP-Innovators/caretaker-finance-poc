@@ -29,8 +29,8 @@ def unusual(bill: dict, saved: list[dict]) -> dict | None:
     amount = bill["total_cents"]
     if not earlier:
         if amount >= FIRST_SHOP_FLOOR_CENTS:
-            return {"why": "first_shop", "detail": f"First bill from {bill['shop']}, and it is {money(amount)} "
-                                                   f"({day(bill['bill_date'])}). Check it is right."}
+            return {"why": "first_shop", "detail": f"First receipt from {bill['shop']}, and it is {money(amount)} "
+                                                   f"({day(bill['bill_date'])}). Review it."}
         return None
     if len(earlier) < MIN_HISTORY:
         return None
@@ -40,5 +40,5 @@ def unusual(bill: dict, saved: list[dict]) -> dict | None:
     if 2 * amount <= middle + 3 * spread:
         return None
     return {"why": "above_usual", "detail": f"{money(amount)} at {bill['shop']} on {day(bill['bill_date'])} is more than "
-                                            f"usual: the last {len(amounts)} bills there were {money(amounts[0])} to "
+                                            f"usual: the last {len(amounts)} receipts there were {money(amounts[0])} to "
                                             f"{money(amounts[-1])}."}

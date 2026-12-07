@@ -41,7 +41,7 @@ def test_every_card_payment_is_in_exactly_one_group_and_they_add_up_to_the_card_
     assert "missing_receipt" in kinds and by_key["anomaly"]["cents"] >= unbacked > 0
     assert {"choose_match", "amount_mismatch"} & kinds and by_key["anomaly"]["count"] >= 1
     assert data["kinds"] == {k: sum(1 for f in space["flags"] if f["kind"] == k) for k in kinds}
-    assert [g["label"] for g in data["groups"]] == ["Saved bill", "Anomaly"]
+    assert [g["label"] for g in data["groups"]] == ["Reconciled", "Exception"]
 
 
 def test_a_payment_backed_by_a_bill_that_looks_off_is_an_anomaly(client):
@@ -119,12 +119,12 @@ def test_the_review_lists_each_waiting_item_with_open_and_clear(client):
     body = client.get("/anomalies/review?person_id=p_a&month=2026-11").json()
     assert body["a2ui"] and body["count"] == len(items(body)) >= 4
     by_what = {i["what"]: [(a["label"], a["do"]) for a in i["actions"]] for i in items(body)}
-    assert by_what["Possible copy of another bill"] == [
-        ("It is a copy, clear it", "resolve"), ("Not a copy, count it", "not_copy"), ("Open bill", "open")]
-    assert by_what["Missing bill"] == [
-        ("Scan the bill", "scan"), ("Close without a bill", "resolve"), ("Review", "review")]
-    assert ("Open bill", "open") in by_what["Card payment and bill differ a little"]
-    copy = next(i for i in items(body) if i["what"] == "Possible copy of another bill")
+    assert by_what["Possible duplicate"] == [
+        ("Confirm duplicate", "resolve"), ("Not a duplicate, count it", "not_copy"), ("Open receipt", "open")]
+    assert by_what["Missing receipt"] == [
+        ("Scan the receipt", "scan"), ("Close without a receipt", "resolve"), ("Review", "review")]
+    assert ("Open receipt", "open") in by_what["Amount mismatch"]
+    copy = next(i for i in items(body) if i["what"] == "Possible duplicate")
     opener = copy["actions"][-1]
     assert opener["bill_id"] and opener["person_id"] == "p_a" and opener["bill_date"].startswith("2026-11")
 
@@ -133,12 +133,12 @@ def test_the_anomaly_colour_lists_missing_bills_too(client):
     statement(client)
     url = "/anomalies/review?person_id=p_a&month=2026-11&show="
     off = items(client.get(url + "anomaly").json())
-    assert "Missing bill" in {i["what"] for i in off} and off == items(client.get(url + "all").json())
+    assert "Missing receipt" in {i["what"] for i in off} and off == items(client.get(url + "all").json())
     tiles = {t["label"]: t["value"] for t in client.get(url + "anomaly").json()["summary"]["tiles"]}
-    assert tiles["Missing bill"] == str(sum(1 for i in off if i["what"] == "Missing bill"))
+    assert tiles["Missing receipts"] == str(sum(1 for i in off if i["what"] == "Missing receipt"))
     # A list kept before the two colours (show=no_bill) still opens, with the missing bills only.
     no_bill = items(client.get(url + "no_bill").json())
-    assert no_bill and {i["what"] for i in no_bill} == {"Missing bill"}
+    assert no_bill and {i["what"] for i in no_bill} == {"Missing receipt"}
     assert client.get(url + "everything").status_code == 422
 
 
@@ -212,9 +212,9 @@ def test_no_spike_without_three_months_to_compare(client):
 def test_a_spike_is_in_the_review_and_can_be_checked_once(client):
     url = "/anomalies/review?person_id=p_a&month=2026-11"
     spike = items(client.get(url).json())[0]
-    assert spike["what"] == "Spending is up: Medical"
+    assert spike["what"] == "Spending variance: Medical"
     assert [(a["label"], a["do"]) for a in spike["actions"]] == [
-        ("Checked, it is right", "clear_spike"), ("Open bills", "bills")]
+        ("Mark as reviewed", "clear_spike"), ("Open receipts", "bills")]
     assert all(i["what"] != spike["what"] for i in items(client.get(url + "&show=no_bill").json()))
     check = {"person_id": "p_a", "month": "2026-11", "category": "medical"}
     assert client.post("/anomalies/spikes/clear", json=check, headers={"X-Caller": "o_1"}).status_code == 403
