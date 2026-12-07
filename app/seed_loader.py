@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from . import db
 
@@ -99,8 +100,12 @@ def demo_photo(bill_id: str) -> bytes | None:
     bill = demo_bill(bill_id)
     if bill is None:
         return None
-    kept = db.path("SEED_PHOTOS", "seed/photos") / f"labelled_{bill_id}.jpg"
-    if kept.exists():
-        return kept.read_bytes()
+    # The file name comes from the seed's own id, never from the request, and only in the seed's shape (b_0001).
+    own = bill["id"]
+    if re.fullmatch(r"b_\d{4}", own):
+        folder = db.path("SEED_PHOTOS", "seed/photos").resolve()
+        kept = (folder / f"labelled_{own}.jpg").resolve()
+        if kept.parent == folder and kept.exists():
+            return kept.read_bytes()
     from .receipts.printed import lines, photo
     return photo(lines(bill))
