@@ -1,0 +1,46 @@
+name: Publish release to demo infra
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out application
+        uses: actions/checkout@v4
+
+      - name: Run application tests
+        run: |
+          python -m pip install -r requirements.txt
+          pytest -q
+
+      - name: Check out deployment repository
+        uses: actions/checkout@v4
+        with:
+          repository: LEAP-Innovators/ndc-primitives-infra
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+          path: infra
+
+      - name: Publish pinned archive
+        env:
+          APP_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git archive --format=tgz HEAD -o infra/app-release.tgz
+          printf '%s\n' "$APP_SHA" > infra/app-release.sha
+          cd infra
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app-release.tgz app-release.sha
+          if git diff --cached --quiet; then
+            echo "Release already published"
+            exit 0
+          fi
+          git commit -m "Publish application ${APP_SHA}"
+          git push origin main
