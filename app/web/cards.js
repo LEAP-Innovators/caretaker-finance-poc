@@ -106,12 +106,29 @@
     return card(`bill-${draft.draft_id}`, data, middle, buttons);
   }
 
+  // The whole month (space), not only this upload: an upload of transactions already in adds none, and the month's
+  // figure must still read right.
+  const monthFigure = (result, space) => `${space?.reconciled ?? result.matched} of ${space?.lines ?? result.lines}`;
+
+  // What the chat says after an upload: what it added (when some were already in), then where the month stands.
+  function statementSummary(result, space) {
+    const before = result.already_in ?? 0;
+    const added = result.lines;
+    const plural = (n) => (n === 1 ? "transaction" : "transactions");
+    const lead = before && !added ? `All ${before} ${plural(before)} ${before === 1 ? "was" : "were"} already in, so nothing was added. `
+      : before ? `Added ${added} new ${plural(added)}; ${before} ${before === 1 ? "was" : "were"} already in. ` : "";
+    const open = space ? space.flags.length : null;
+    const total = space?.lines ?? result.lines;
+    return `${lead}${monthFigure(result, space)} ${plural(total)} ${total === 1 ? "is" : "are"} reconciled with receipts.`
+      + (open ? ` ${open} ${open === 1 ? "exception needs" : "exceptions need"} review.` : open === 0 ? " No exceptions." : "");
+  }
+
   function statement(result, space, { resident = "", month = "" } = {}) {
     const open = space ? space.flags.length : null;
     const fields = [{ name: "Resident", value: resident }, { name: "Month", value: month ? monthFormat.format(utc(`${month}-01`)) : "" }];
     if (space) fields.push({ name: "Transactions", value: money(space.card_cents), mono: true },
       { name: "Reconciled", value: money(space.reconciled_cents ?? space.matched_cents), mono: true });
-    const data = { eyebrow: "Reconciliation", figure: `${space?.reconciled ?? result.matched} of ${result.lines}`, fields,
+    const data = { eyebrow: "Reconciliation", figure: monthFigure(result, space), fields,
       tag: open ? { text: open === 1 ? "1 exception" : `${open} exceptions`, tone: "warning" } : { text: "All reconciled", tone: "accent", mark: "check" },
       month };
     // Anything to check is gone through right here in the chat (the answer lists it with its buttons); the full page
@@ -124,7 +141,7 @@
     return card(`statement-${result.statement_id ?? month}`, data, { ids: [], components: [] }, buttons);
   }
 
-  const api = { bill, statement, unsureFields, unsureItems, VERSION, BASIC };
+  const api = { bill, statement, statementSummary, unsureFields, unsureItems, VERSION, BASIC };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ndcCards = api;
 })(typeof window === "undefined" ? globalThis : window);

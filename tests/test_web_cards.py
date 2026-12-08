@@ -98,6 +98,23 @@ def test_a_statement_card_offers_review_and_a_question():
     assert components["actions"]["children"] == ["ask", "review"] and components["ask"]["variant"] == "primary"
 
 
+def test_an_upload_of_transactions_already_in_says_so_and_counts_the_whole_month():
+    """Live 8 Dec: the month's figure came from the upload alone ("10 of 13" while the month held 26)."""
+    space = {"flags": [1, 2, 3], "card_cents": 45584, "matched_cents": 29639, "reconciled": 10, "lines": 13}
+    nothing_new = {"statement_id": "s_2", "lines": 0, "matched": 0, "already_in": 13}
+    data = parts(node(f"c.statement({json.dumps(nothing_new)}, {json.dumps(space)}, {{month: '2026-11'}})"))[1]
+    assert data["figure"] == "10 of 13"
+    said = lambda result: node(f"c.statementSummary({json.dumps(result)}, {json.dumps(space)})")  # noqa: E731
+    assert said(nothing_new) == ("All 13 transactions were already in, so nothing was added. "
+                                 "10 of 13 transactions are reconciled with receipts. 3 exceptions need review.")
+    assert said({"lines": 2, "matched": 1, "already_in": 13}) == (
+        "Added 2 new transactions; 13 were already in. "
+        "10 of 13 transactions are reconciled with receipts. 3 exceptions need review.")
+    assert said({"lines": 13, "matched": 9, "already_in": 0}) == (
+        "10 of 13 transactions are reconciled with receipts. 3 exceptions need review.")
+    assert said({"lines": 1, "matched": 1}) .startswith("10 of 13")  # an older server's answer, no already_in
+
+
 def test_the_page_opens_on_ndc_assist_not_on_a_full_page():
     page = (ROOT / "app" / "web" / "index.html").read_text(encoding="utf-8")
     assert '<body data-view="assist">' in page

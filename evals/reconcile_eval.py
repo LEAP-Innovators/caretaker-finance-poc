@@ -52,10 +52,14 @@ def evaluate(case):
                 bill = {key: draft[key] for key in ("shop", "bill_date", "total_cents", "tax_cents")}
                 bill["items"] = [{**item, "category": item["category"] or "groceries"} for item in draft["items"]]
                 save = client.post(f"/receipts/{draft['draft_id']}/save", json=bill)
-                after = upload(STATEMENT.read_bytes()).json()
-                passed = save.is_success and summary["matched"] == 8 and after["matched"] == 9
-                passed &= after["lines"] == summary["lines"] and after["statement_id"] == summary["statement_id"]
-                return passed, f"{summary['matched']} before receipt, {after['matched']} after"
+                # The saved receipt reconciles the waiting transaction by itself; the same month uploaded again adds
+                # no transaction twice (the month still holds the statement's lines, once).
+                month = client.get("/reconcile/workspace", params={"person_id": "p_a", "month": "2026-11"}).json()
+                again = upload(STATEMENT.read_bytes()).json()
+                passed = save.is_success and summary["matched"] == 8 and month["matched"] == 9
+                passed &= (again["lines"], again["already_in"]) == (0, summary["lines"])
+                return passed, (f"{summary['matched']} before receipt, {month['matched']} after; "
+                                f"uploaded again: {again['already_in']} already in, {again['lines']} added")
             if case == "E6":
                 flag = next((f for f in flags if f["kind"] == "choose_match"), None)
                 if not flag or {b["bill_id"] for b in flag["options"]} != {"b_0901", "b_0902"}:

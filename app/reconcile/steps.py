@@ -1,3 +1,5 @@
+from collections import Counter
+
 from temporalio import activity
 
 from .. import db, graph, tracing
@@ -32,8 +34,26 @@ def read_lines(request: StatementRequest) -> None:
                          (request.statement_id, request.person_id, request.month, request.file_name, db.now()))
             conn.executemany("insert into card_lines values (?,?,?,?,?,?)", [
                 (f"{request.statement_id}-{row['position']:05}", request.statement_id, request.person_id,
-                 row["line_date"], row["description"], row["amount_cents"]) for row in request.rows
+                 row["line_date"], row["description"], row["amount_cents"]) for row in new_rows(conn, request)
             ])
+
+
+def _line_key(row) -> tuple:
+    return row["line_date"], row["description"], row["amount_cents"]
+
+
+def new_rows(conn, request: StatementRequest) -> list[dict]:
+    """The rows not in yet for this person: the same month uploaded again, under another name or with more lines, adds
+    only what is new. Counted, not just looked up: two identical purchases on one day are two transactions."""
+    known = Counter(_line_key(row) for row in conn.execute(
+        "select line_date, description, amount_cents from card_lines where person_id=?", (request.person_id,)))
+    rows = []
+    for row in request.rows:
+        if known[_line_key(row)]:
+            known[_line_key(row)] -= 1
+        else:
+            rows.append(row)
+    return rows
 
 
 @activity.defn(name="reconcile.match")
@@ -104,8 +124,11 @@ def finish(request: StatementRequest) -> dict:
                                   (request.statement_id,)).fetchone()
             flags = list_flags(conn, request.person_id)
         graph_state = sync_person(request.person_id)
-        step.update(metadata={**counts, "open_exceptions": len(flags), "graph": graph_state})
-        return {"statement_id": request.statement_id, **counts, "flags": flags, "graph": graph_state}
+        # already_in: rows of this upload that were in before it (lines counts only what it added).
+        already_in = len(request.rows) - counts["lines"]
+        step.update(metadata={**counts, "already_in": already_in, "open_exceptions": len(flags), "graph": graph_state})
+        return {"statement_id": request.statement_id, **counts, "already_in": already_in, "flags": flags,
+                "graph": graph_state}
 
 
 ACTIVITIES = [read_lines, match, check_unusual, finish]
