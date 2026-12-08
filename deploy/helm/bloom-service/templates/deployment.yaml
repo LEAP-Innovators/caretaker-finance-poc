@@ -41,9 +41,16 @@ spec:
             {{- if .Values.secrets }}
             - { name: secrets, mountPath: /mnt/secrets, readOnly: true }
             {{- end }}
+            {{- if .Values.temporalTls.secretName }}
+            - { name: temporal-tls, mountPath: {{ .Values.temporalTls.mountPath | default "/var/run/temporal" }}, readOnly: true }
+            {{- end }}
       volumes:
         - { name: tmp, emptyDir: {} }
         {{- if .Values.secrets }}
         - name: secrets
           csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: {{ .Values.service }} } }
+        {{- end }}
+        {{- if .Values.temporalTls.secretName }}
+        - name: temporal-tls
+          secret: { secretName: {{ .Values.temporalTls.secretName }}, optional: false }
         {{- end }}

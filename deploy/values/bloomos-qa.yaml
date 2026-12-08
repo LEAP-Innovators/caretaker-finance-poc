@@ -3,6 +3,9 @@
 service: caretaker
 replicas: 1
 environment: qa
+temporalTls:
+  secretName: temporal-worker-tls
+  mountPath: /var/run/temporal
 image:
   repository: bloom/caretaker-poc
 workloadIdentityClientId: SET-FROM-BLOOMOS-INFRA
@@ -23,6 +26,8 @@ secrets:
   LANGFUSE_SECRET_KEY: caretaker-langfuse-secret-key
 env:
   TEMPORAL_ADDRESS: temporal-frontend.platform-temporal.svc.cluster.local:7233
+  TEMPORAL_TLS: "on"
+  TEMPORAL_TLS_CA: /var/run/temporal/ca.crt
   TEMPORAL_NAMESPACE: caretaker-poc
   TEMPORAL_QUEUE_PREFIX: aks-qa-
   TEMPORAL_MAKE_ENDPOINTS: "0"
