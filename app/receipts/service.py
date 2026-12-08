@@ -70,9 +70,9 @@ def read_photo(photo: bytes, reader=None) -> tuple[bytes, dict]:
         raise Refused("reader_off", 503)
     result = reader.analyze(image)
     db.read_cache().mkdir(parents=True, exist_ok=True)  # git-ignored: a real bill's full text stays off GitHub
-    # Kept without full card numbers (reading.without_card_numbers): written in full first, then put in place.
+    # Kept with full card numbers taken out (reading.redacted): written in full first, then put in place.
     part = kept.with_name(f"{name}.{os.getpid()}.{secrets.token_hex(4)}.part")  # two scans at once never share one
-    part.write_text(json.dumps(reading.without_card_numbers(result)), encoding="utf-8")
+    part.write_text(json.dumps(reading.redacted(result)), encoding="utf-8")
     os.replace(part, kept)
     return image, result
 

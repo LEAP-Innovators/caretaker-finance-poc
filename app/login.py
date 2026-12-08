@@ -11,6 +11,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 COOKIE = "ndc_session"
+UNAVAILABLE = "Sign-in is not set up yet. Contact your workspace administrator."
 attempts = defaultdict(list)
 
 
@@ -24,6 +25,13 @@ def valid(token):
         return int(expiry) > time.time() and hmac.compare_digest(signature(expiry), signed)
     except (ValueError, AttributeError):
         return False
+
+
+def to_login(path: str) -> str:
+    """The sign-in page's address from `path`, relative: the app may be served under a gateway's path
+    (/qa/caretaker/...), which it never sees, so "/login" would leave it. From "/" or "/people" it is "login", from
+    "/reconcile/workspace" it is "../login"."""
+    return "../" * (path.count("/") - 1) + "login"
 
 
 def install(app):
@@ -40,7 +48,7 @@ def install(app):
             response.headers["Cache-Control"] = "private, no-cache" if static else "no-store"
             return response
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
-            return RedirectResponse("/login", status_code=303)
+            return RedirectResponse(to_login(path), status_code=303)
         return JSONResponse({"detail": "sign_in_required"}, status_code=401)
 
     @app.get("/login")
@@ -49,8 +57,11 @@ def install(app):
 
     @app.post("/login")
     async def login(request: Request):
-        if not os.environ.get("DEMO_SESSION_SECRET"):
-            return JSONResponse({"detail": "Sign-in is unavailable."}, status_code=503)
+        # Both settings or no sign-in: a host that set the session secret but no password hash (live, 8 Dec) answered
+        # every sign-in with a server error.
+        hashed = os.environ.get("DEMO_PASSWORD_HASH", "").strip()
+        if not os.environ.get("DEMO_SESSION_SECRET") or not hashed:
+            return JSONResponse({"detail": UNAVAILABLE}, status_code=503)
         address = request.client.host
         now = time.time()
         attempts[address] = [t for t in attempts[address] if now-t < 300]
@@ -66,7 +77,10 @@ def install(app):
         correct = isinstance(username, str) and isinstance(password, str) and len(password.encode()) <= 72
         # As bytes: compare_digest refuses a str with letters outside ASCII ("José"), which would be a server error.
         correct = correct and hmac.compare_digest(username.encode(), os.environ.get("DEMO_USERNAME", "demo").encode())
-        correct = correct and bcrypt.checkpw(password.encode(), os.environ["DEMO_PASSWORD_HASH"].encode())
+        try:
+            correct = correct and bcrypt.checkpw(password.encode(), hashed.encode())
+        except ValueError:  # the setting is not a bcrypt hash (a placeholder left in the secret store)
+            return JSONResponse({"detail": UNAVAILABLE}, status_code=503)
         if not correct:
             return JSONResponse({"detail": "Check your username and password."}, status_code=401)
         attempts.pop(address, None)
@@ -78,6 +92,6 @@ def install(app):
 
     @app.post("/logout")
     def logout():
-        response = RedirectResponse("/login", status_code=303)
+        response = RedirectResponse("login", status_code=303)  # relative, as to_login
         response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
         return response

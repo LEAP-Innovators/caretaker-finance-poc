@@ -54,3 +54,10 @@ def test_the_image_runs_locked_down_and_never_carries_a_key():
     assert "GRAPH_NAME=caretaker_graph" in docker
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
     assert ".env" in ignored and "data/" in ignored
+
+
+def test_the_aks_deploy_gives_the_app_both_sign_in_settings():
+    """Live, 8 Dec: the deploy passed the session secret but no password hash, so nobody could sign in."""
+    from pathlib import Path
+    values = (Path(__file__).parent.parent / "deploy" / "values" / "bloomos-qa.yaml").read_text(encoding="utf-8")
+    assert "  DEMO_SESSION_SECRET: " in values and "  DEMO_PASSWORD_HASH: " in values

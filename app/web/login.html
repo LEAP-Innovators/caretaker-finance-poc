@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<script src="/web/theme.js?v=1"></script>
+<script src="web/theme.js?v=1"></script>
 <title>Sign in · NDC Assist</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F2544'/%3E%3Cpath d='M11 9h10M11 14h10M11 19h6' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -53,6 +53,6 @@ label{display:block;font-size:14px;font-weight:600;margin:22px 0 9px}input{font:
 <script>
 const form=document.querySelector('form'),password=document.querySelector('#password'),toggle=document.querySelector('.toggle'),button=document.querySelector('.submit'),status=document.querySelector('#error'),text=document.querySelector('#button-text');
 toggle.onclick=()=>{const show=password.type==='password';password.type=show?'text':'password';toggle.textContent=show?'Hide':'Show';toggle.setAttribute('aria-label',show?'Hide password':'Show password');};
-form.onsubmit=async event=>{event.preventDefault();button.disabled=true;text.textContent='Signing you in…';status.textContent='';try{const response=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:form.username.value.trim(),password:password.value})});let body={};const text=await response.text();try{body=text?JSON.parse(text):{};}catch{throw Error(response.ok?'Sign-in failed. Please try again.':(text.trim().slice(0,120)||'Sign-in failed. Please try again.'));}if(!response.ok)throw Error(body.detail||'Sign-in failed. Please try again.');window.location.replace('/');}catch(error){status.textContent=error.message;button.disabled=false;text.textContent='Sign in to workspace';}};
+form.onsubmit=async event=>{event.preventDefault();button.disabled=true;text.textContent='Signing you in…';status.textContent='';try{const response=await fetch('login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:form.username.value.trim(),password:password.value})});let body={};const text=await response.text();try{body=text?JSON.parse(text):{};}catch{throw Error(response.ok?'Sign-in failed. Please try again.':(text.trim().slice(0,120)||'Sign-in failed. Please try again.'));}if(!response.ok)throw Error(body.detail||'Sign-in failed. Please try again.');window.location.replace('./');}catch(error){status.textContent=error.message;button.disabled=false;text.textContent='Sign in to workspace';}};
 </script>
 </body></html>
