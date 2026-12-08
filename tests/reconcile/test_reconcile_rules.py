@@ -29,7 +29,7 @@ def test_reads_the_seeded_statement():
     lines = statements.read(STATEMENT, "2026-11")
     assert len(lines) == 13
     assert lines[0] == {"position": 1, "line_date": "2026-11-03", "description": "BROOKSIDE CLINIC", "amount_cents": -2500}
-    assert lines[2]["description"] == "SHELL OIL ••••"
+    assert lines[2]["description"] == "SHELL OIL 57442"  # a store number, shown as the bank prints it
 
 
 @pytest.mark.parametrize("text, reason", [
@@ -58,14 +58,17 @@ def test_header_case_and_money_signs_are_fine():
     assert [l["amount_cents"] for l in lines] == [-120450, 300]
 
 
-@pytest.mark.parametrize("text", ["CARD 4111 1111 1111 1111", "ACCT 12345", "REF 98-76-54-32"])
+@pytest.mark.parametrize("text", ["CARD 4111 1111 1111 1111", "ACCT 12345", "REF 98-76-54-32", "PAYMENT 4111111111111111",
+                                  "ACCOUNT #123456789", "Member ID: 55512345"])
 def test_card_and_account_numbers_are_covered(text):
     shown = statements.covered(text)
     assert statements.COVER in shown and not any(run in shown for run in ("1111", "12345", "98-76"))
 
 
-def test_short_numbers_stay():
-    assert statements.covered("KROGER #0417") == "KROGER #0417"
+@pytest.mark.parametrize("text", ["KROGER #0417", "TARGET 00021847", "CVS/PHARMACY #08812", "SHELL OIL 57442",
+                                  "WALGREENS #3310 PHONE 800-555-1234"])
+def test_store_numbers_stay(text):
+    assert statements.covered(text) == text
 
 
 # Matching ----------------------------------------------------------------------------------------------------------

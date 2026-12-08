@@ -39,7 +39,8 @@ async def bill_saved(bill_id: str, person_id: str) -> dict:
         log.warning("After-save flow for %s did not finish (%s)", bill_id, type(error).__name__)
         await run_in_threadpool(_tried, bill_id, type(error).__name__)
         return {"matched": [], "flags": [], "graph": "behind"}
-    await run_in_threadpool(_tried, bill_id, None)
+    # The graph not brought up to date is work left too: it stays for catch_up ("off", no graph at all, is done).
+    await run_in_threadpool(_tried, bill_id, "graph_behind" if result.get("graph") == "behind" else None)
     return result
 
 

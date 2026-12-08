@@ -64,7 +64,7 @@ def test_the_category_list_needs_no_caller(client):
 def test_health_says_how_work_runs(client):
     assert client.get("/health").json() == {"ok": True, "workflows": "in the app (offline)", "model": "off",
                                             "graph": "off", "search": "off", "tracing": "off",
-                                            "policies": "local"}
+                                            "policies": "local", "photos": "this machine"}
 
 
 # Model gateway -----------------------------------------------------------------------------------------------------

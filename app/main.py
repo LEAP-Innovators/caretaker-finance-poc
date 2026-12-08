@@ -13,6 +13,7 @@ its own at /safe/mcp/ (app/safe); the company policies it starts with are read i
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -61,6 +62,8 @@ async def lifespan(_app):
 app = FastAPI(title="NDC Assist", lifespan=lifespan)
 from .login import install
 install(app)
+from .limits import BodyLimit
+app.add_middleware(BodyLimit)  # upload sizes, before any form is read (app/limits.py)
 
 # Every answer, the sign-in page and refusals included: no other site may frame the app (clickjacking), a file is
 # never run as some other type than it is served as, and links out do not carry the app's addresses.
@@ -99,7 +102,10 @@ def health():
     return {"ok": True, "workflows": "temporal" if temporal.on() else "in the app (offline)",
             "model": llm.route(), "graph": "age" if graph.on() else "off",
             "search": "on" if llm.embeds() else "off", "tracing": "langfuse" if tracing.on() else "off",
-            "policies": safe_storage.where()}
+            "policies": safe_storage.where(),
+            # Receipt photos: in the private Azure container, or on this machine's disk (PHOTO_DIR), which must be
+            # one that lasts (a volume, not a container's own disk) for the photos to outlive a restart.
+            "photos": "azure blob" if os.environ.get("RECEIPT_CONTAINER_URL") else "this machine"}
 
 
 @app.get("/health/live")

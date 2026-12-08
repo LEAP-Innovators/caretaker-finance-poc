@@ -221,13 +221,18 @@ def seed_documents() -> list[dict]:
 
 
 def load_seed() -> list[str]:
-    """Adds the seed's company policies that are not there yet; returns the ids still to read (new ones, and any
-    whose reading never finished). SAFE_SEED=0: none (most tests, which never ask the policies)."""
+    """Adds the seed's company policies that are not there yet, except those someone removed; returns the ids still to
+    read (new ones, and any whose reading never finished). SAFE_SEED=0: none (most tests, which never ask the
+    policies)."""
     if os.environ.get("SAFE_SEED", "1").strip() == "0":
         return []
     to_read = []
+    with db.session() as conn:
+        removed = {r["sha256"] for r in conn.execute("select sha256 from safe_removed_seed").fetchall()}
     for item in seed_documents():
         data = (SEED / item["file"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() in removed:
+            continue
         row = add(None, data, item["file"], title=item["title"], source=item.get("source"), short=item.get("short"))
         if row["status"] == "reading":
             to_read.append(row["id"])
@@ -271,6 +276,9 @@ def remove(caller: access.Caller, document_id: str) -> None:
         db.write_lock(conn)
         row = _get(conn, document_id)
         conn.execute("delete from safe_documents where id = ?", (document_id,))
+        if row["uploaded_by"] == SEED_OWNER:  # a starting policy stays removed when the app starts again
+            conn.execute("""insert into safe_removed_seed (sha256, removed_by, removed_at) values (?, ?, ?)
+                            on conflict (sha256) do nothing""", (row["sha256"], caller.id, db.now()))
     kgraph.forget(document_id)
     try:
         storage.files().delete(row["storage_key"])
@@ -427,9 +435,52 @@ def _by_model(question: str, found: dict, caller_id: str) -> str | None:
     text = _real_marks(STRAY_MARK.sub("", " ".join(str(reply.get("content") or "").split())),
                        {s["n"] for s in found["sources"]})
     allowed = _figures(" ".join(s["text"] for s in found["sources"]))
-    if not text or not MARK.search(text) or not _figures(text) <= allowed:
-        return None  # an uncited answer, a claim citing no source that is there, or a figure no source states
+    if not text or not _cited_throughout(text, found["sources"]) or not _figures(text) <= allowed:
+        return None  # an unsupported claim, a claim citing no source that is there, or a figure no source states
     return text
+
+
+# Where one sentence ends and the next begins: after . ! or ? (and a closing quote), before a capital or an opening
+# quote. "42 CFR 483.10" and "(f)(11)" never end a sentence; a run of marks after a full stop stays with its sentence.
+SENTENCE_END = re.compile(r"(?<=[.!?])[\"”']?\s+(?=[\"“A-Z])")
+WORD = re.compile(r"[a-z]{4,}")
+# Words that carry no claim of their own, so they are not looked for in the source.
+PLAIN = {"this", "that", "these", "those", "they", "their", "them", "there", "with", "from", "into", "also", "must",
+         "should", "shall", "will", "would", "could", "have", "been", "being", "does", "done", "each", "only", "such",
+         "when", "where", "which", "what", "than", "then", "more", "most", "other", "some", "same", "upon", "about",
+         "including", "includes", "include", "ensure", "ensures", "required", "requires", "allowed", "policy",
+         "policies", "facility", "resident", "residents", "your", "within", "after", "before", "under", "means",
+         "mean", "made", "make", "time", "times", "also", "both", "either", "need", "needs", "requirement",
+         "requirements", "rule", "rules", "section", "states", "says"}
+# How much of an uncited sentence's own words its paragraph's sources must hold.
+SUPPORTED = 0.6
+
+
+def _cited_throughout(text: str, sources: list[dict]) -> bool:
+    """Every claim rests on a source. A sentence citing a source is checked there already (_real_marks); a sentence
+    with no mark of its own (the model often cites once at the end of a few sentences) must be held by the sources
+    the next mark names (after the last mark, the one before it): at least SUPPORTED of its own words are in their
+    titles and text. "The policies do not ..." (saying
+    what the sources leave out) claims nothing of them."""
+    by_number = {s["n"]: s for s in sources}
+    sentences = SENTENCE_END.split(text)
+    for n, sentence in enumerate(sentences):
+        if MARK.search(sentence) or len(sentence.split()) <= 3 or sentence.startswith("The policies do not"):
+            continue
+        # The next mark's sources; a closing sentence after the last mark ("This is required under (f)(10)(vi).")
+        # rests on the mark before it.
+        marks = next((MARK.findall(s) for s in sentences[n + 1:] if MARK.search(s)), []) or \
+            next((MARK.findall(s) for s in reversed(sentences[:n]) if MARK.search(s)), [])
+        # A section's title is part of what the model read ("... residents whose care is funded by Medicaid").
+        source = " ".join(f"{by_number[int(m)].get('title') or ''} {by_number[int(m)]['text']}"
+                          for m in marks if int(m) in by_number).casefold()
+        stems = {word[:5] for word in WORD.findall(source)}
+        # A word is found as written or as the policies say it ("kept" is "retain" there).
+        own = [(word[:5], SAME.get(word, word).split()[0][:5]) for word in WORD.findall(sentence.casefold())
+               if word not in PLAIN]
+        if not marks or (own and sum(a in stems or b in stems for a, b in own) / len(own) < SUPPORTED):
+            return False
+    return True
 
 
 def _real_marks(text: str, sources: set[int]) -> str | None:

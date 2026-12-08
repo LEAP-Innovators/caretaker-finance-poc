@@ -19,7 +19,7 @@ from .reconcile.steps import RECONCILED
 
 router = APIRouter()
 READ = access.require("receipts:read")
-MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+MONTH = r"^20\d{2}-(0[1-9]|1[0-2])$"
 TREND_MONTHS = 6
 
 
@@ -70,6 +70,9 @@ def _totals(conn, person_id: str, months: list[str]) -> dict[str, dict]:
     return {m: found.get(m, {"cents": 0, "bills": 0}) for m in months}
 
 
+UNSPLIT = "tax and other charges"  # receipt totals minus their items, as the chat calls it (summarizer/lookups.py)
+
+
 def _label(category: str) -> str:
     return category[:1].upper() + category[1:]
 
@@ -80,6 +83,12 @@ def trend(person_id: str, month: str) -> dict:
         who = _name(conn, person_id)
         totals = _totals(conn, person_id, months)
         cats = _by_category(conn, person_id, months)
+    # Tax and amounts no item carries are part of a month too: kept as their own part, so the parts add up to the
+    # month and a category is never named for money that is not its own.
+    for m in months:
+        rest = totals[m]["cents"] - sum(cats[m].values())
+        if rest > 0:
+            cats[m][UNSPLIT] = rest
     this = totals[month]["cents"]
     earlier = [totals[m]["cents"] for m in months[:-1] if totals[m]["bills"]]
     top = max([t["cents"] for t in totals.values()] + [1])
@@ -127,6 +136,8 @@ def family(person_id: str, month: str) -> dict:
             where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
                             (person_id, month)).fetchone()
     total = sum(b["total_cents"] or 0 for b in bills)
+    if total - sum(cats.values()) > 0:  # tax and amounts no item carries: their own bar, so the bars add up to the total
+        cats[UNSPLIT] = total - sum(cats.values())
     tiles = [{"label": "Expenses", "value": _money(total)}, {"label": "Receipts", "value": str(len(bills))}]
     if card["lines"]:
         tiles.append({"label": "Transactions reconciled", "value": f"{card['reconciled']} of {card['lines']}"})

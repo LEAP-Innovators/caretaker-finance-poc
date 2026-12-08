@@ -28,6 +28,7 @@ people: start from `(p:Person) WHERE $people IS NULL OR p.id IN $people`. To sor
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -35,6 +36,14 @@ from typing import Any
 
 from . import db
 from .receipts.names import shop_key
+
+log = logging.getLogger("caretaker.graph")
+
+
+def _why(error) -> str:
+    """What the database refused, for the log: its error code and first line, never a row's values."""
+    diag = getattr(error, "diag", None)
+    return f"{getattr(error, 'sqlstate', None) or type(error).__name__}: {getattr(diag, 'message_primary', None) or ''}"
 
 
 class GraphOff(Exception):
@@ -223,8 +232,9 @@ def sync(person_id: str | None = None) -> dict[str, int]:
             for kind, statement in WRITES:
                 if found[kind]:
                     _cypher(conn, statement, {"rows": found[kind]})
-    except psycopg.Error:
+    except psycopg.Error as error:
         _made.clear()
+        log.warning("Graph not written (%s)", _why(error))
         raise GraphOff("graph_unavailable") from None
     return {kind: len(found[kind]) for kind in SHOWN}
 
@@ -257,6 +267,7 @@ def query(cypher: str, columns: tuple[str, ...], *, people: frozenset[str] | Non
                 return []  # not synced yet: nothing on it
             return _cypher(conn, cypher, {**params, "people": None if people is None else sorted(people)},
                            tuple(columns))
-    except psycopg.Error:
+    except psycopg.Error as error:
         _resting_until = time.monotonic() + RESTING_SECONDS
+        log.warning("Graph did not answer (%s)", _why(error))
         raise GraphOff("graph_unavailable") from None

@@ -856,6 +856,13 @@ ${row.last}` : row.title },
       empty[0].focus();
       return;
     }
+    // A receipt that may not be in US dollars: the first tap says so, the second records its amounts as dollars.
+    const foreign = (draft.needs_check ?? []).includes("currency");
+    if (foreign && !parts.currencyChecked) {
+      parts.currencyChecked = true;
+      parts.note.textContent = "This receipt may not be in US dollars. Its amounts are recorded as dollars: check them against the photo, then tap Save again.";
+      return;
+    }
     const save = parts.row.querySelector(".btn.primary");
     working(save, true, "Saving…");
     parts.note.textContent = "";
@@ -866,6 +873,7 @@ ${row.last}` : row.title },
           shop: draft.shop, bill_date: draft.bill_date, total_cents: draft.total_cents, tax_cents: draft.tax_cents ?? null,
           items: draft.items.map((item, n) => ({ description: item.description, quantity: item.quantity, total_cents: item.total_cents,
             category: chosen.get(n) || item.category })),
+          ...(foreign ? { currency_confirmed: true } : {}),
         }),
       });
       if (pendingDraft?.draft.draft_id === draft.draft_id) pendingDraft = null;

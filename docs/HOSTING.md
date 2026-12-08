@@ -23,7 +23,7 @@ Plain settings:
 | Setting | Value |
 | --- | --- |
 | `TEMPORAL_ADDRESS` | the Temporal frontend's host and port, as the pod reaches it (no `https://`) |
-| `TEMPORAL_NAMESPACE` | `client_primitive_workflows` |
+| `TEMPORAL_NAMESPACE` | the namespace the server's owner made for the app (`caretaker-poc`, also the app's default) |
 | `TEMPORAL_TLS_CA` | path to the Temporal server's CA certificate mounted in the pod, if its TLS uses a private CA (TLS then turns on by itself) |
 | `TEMPORAL_QUEUE_PREFIX` | `hosted-` (the image's default): queues `hosted-receipts`, `hosted-reconcile`, `hosted-summarizer`, `hosted-flows`, `hosted-safe` |
 | `TEMPORAL_MAKE_ENDPOINTS` | leave empty: the app makes its Nexus endpoint `hosted-caretaker-receipts`. Set `0` if the server's owner makes it instead |
@@ -34,6 +34,9 @@ Plain settings:
 | `GRAPH_NAME` | `caretaker_graph` (the image's default): the graph's name in the database. Empty turns the graph off |
 | `DB_SCHEMA` | optional; the schema the tables live in (default `public`) |
 | `SAFE_CONTAINER_URL` | SAFE's policy files: a Blob container, `https://<account>.blob.core.windows.net/<container>`, reached with the pod's managed identity (`AZURE_CLIENT_ID`, role Storage Blob Data Contributor on the container). Empty keeps them on the pod's disk, lost on restart |
+| `RECEIPT_CONTAINER_URL` | the reviewed receipt photos: a Blob container, reached the same way (`AZURE_CLIENT_ID`). Empty keeps them on the pod's disk (`PHOTO_DIR`), lost on restart: on a host without a lasting volume, set it. `/health` says which (`photos`) |
+| `FORWARDED_ALLOW_IPS` | optional; the proxies whose `X-Forwarded-For` is believed. The image trusts private addresses only (an ingress in the cluster); set it when the ingress has a public address |
+| `DEMO_USERNAME` | optional; the demo sign-in's username (default `demo`) |
 | `LANGFUSE_HOST` | the Langfuse address, for traces (optional: without it, or without its keys, nothing is traced) |
 | `LANGFUSE_ENVIRONMENT` | optional label on every trace, for example `live` |
 | `LANGFUSE_CONTENT` | optional; `off` keeps questions, answers and model messages out of Langfuse |
@@ -46,6 +49,8 @@ Secrets, from the host's secret store, never in a file or the image:
 | `DATABASE_URL` | `postgresql://<user>:<password>@<server>.postgres.database.azure.com:5432/<database>?sslmode=require` |
 | `SAFE_STORAGE_CONNECTION_STRING` | only if the pod has no managed identity: the storage account's connection string, instead of the identity |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | the Langfuse project's keys (only with `LANGFUSE_HOST`) |
+| `DEMO_SESSION_SECRET` | optional; turns on the shared demo sign-in (a long random value that signs the session cookie). Empty: no sign-in, so put the app behind a gateway that signs people in |
+| `DEMO_PASSWORD_HASH` | needed with `DEMO_SESSION_SECRET`: the bcrypt hash of the demo password (not the password). Without it, or with a value that is no bcrypt hash, the sign-in page answers "Sign-in is not set up yet" |
 
 The app calls Azure OpenAI itself (no `LITELLM_URL`): no model gateway is needed beside it. `GET /health` shows
 `"model": "azure"` when these are set.
@@ -86,7 +91,7 @@ python -m scripts.temporal_check        # inside the pod: settings, connection, 
 ```
 
 Then open the page, scan `seed/photos/demo_walmart_person_a.jpg`, save it, and ask "How much did Agnes Ellis spend on
-groceries in November 2026?". The runs show on the Temporal screen in namespace `client_primitive_workflows`, with ids
+groceries in November 2026?". The runs show on the Temporal screen in the app's namespace, with ids
 starting `hosted-`. `GET /health` shows `"policies"`: the published policies (42 CFR 483.10 and the SSA payee guide)
 are read once at the first start; ask "Can we charge a resident for a haircut?" and the answer cites 42 CFR 483.10
 (f)(11)(i). Other MCP clients reach SAFE at `/safe/mcp` (tools `ask_policy`, `search_policies`, `list_policies`,

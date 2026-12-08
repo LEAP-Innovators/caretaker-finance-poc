@@ -470,15 +470,19 @@ SHOWS = {"all", "anomaly", "no_bill"}
 def note(caller_id: str, body: dict) -> dict:
     """Saves (or, with chat_id, updates) one such chat. {"conversation_id", "chat_id"}."""
     kind, person_id = body.get("kind"), body.get("person_id")
-    if kind not in NOTE_KINDS or not isinstance(person_id, str):
+    if not isinstance(kind, str) or kind not in NOTE_KINDS or not isinstance(person_id, str):
         raise Refused("invalid_note", 422)
     caller = _caller(caller_id, person_id)
     question = check_question(body.get("question"))
     month = body.get("month")
-    if month is not None and not (isinstance(month, str) and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month)):
+    if month is not None and not (isinstance(month, str) and re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", month)):
         raise Refused("invalid_month", 422)
     show = body.get("show") or "all"
-    if show not in SHOWS:
+    if not isinstance(show, str) or show not in SHOWS:
+        raise Refused("invalid_note", 422)
+    # Words and ids are text or left out: a number or a list is refused here, never stored or sent to the database.
+    if any(body.get(name) is not None and not isinstance(body.get(name), str)
+           for name in ("answer", "title", "chat_id", "conversation_id")):
         raise Refused("invalid_note", 422)
     answer = str(body.get("answer") or "")[:2000]
     title = str(body.get("title") or question)[:200]
@@ -589,16 +593,20 @@ def list_conversations(caller_id: str, person_id: str | None = None) -> list[dic
                 """select c.id, c.person_id, c.title, c.created_at, c.updated_at,
                           (select count(*) from chats t where t.conversation_id = c.id) as turns,
                           (select t.answer from chats t where t.conversation_id = c.id
-                           order by t.created_at desc, t.seq desc limit 1) as last
+                           order by t.created_at desc, t.seq desc limit 1) as last,
+                          (select t.bill_ids from chats t where t.conversation_id = c.id
+                           order by t.created_at desc, t.seq desc limit 1) as last_bills
                    from conversations c
                    where c.caller_id = ? and c.person_id is null
                    order by c.updated_at desc,
                             (select max(t.seq) from chats t where t.conversation_id = c.id) desc""",
                 (caller.id,)).fetchall()
+        # A chat about no one resident keeps no preview of an answer about someone the caller no longer looks after.
+        held = {r["id"] for r in rows if (ids := json.loads(r.get("last_bills") or "[]")) and _about_others(conn, ids, caller)}
     # turns: questions asked in it; last: its latest answer, cut short (a reminder of where it stopped).
     return [{"conversation_id": r["id"], "person_id": r["person_id"], "title": r["title"],
              "created_at": r["created_at"], "updated_at": r["updated_at"], "turns": r["turns"],
-             "last": _short(r["last"])} for r in rows]
+             "last": _short(HELD_BACK if r["id"] in held else r["last"])} for r in rows]
 
 
 def _short(text: str | None, limit: int = 120) -> str:
@@ -606,12 +614,24 @@ def _short(text: str | None, limit: int = 120) -> str:
     return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + "…"
 
 
+HELD_BACK = "This answer was about a resident you no longer look after, so it is not shown."
+
+
+def _about_others(conn, bill_ids: list[str], caller: access.Caller) -> bool:
+    """True when any of these bills (still there) belongs to someone the caller does not look after now."""
+    rows = conn.execute(f"select person_id from bills where id in ({', '.join('?' * len(bill_ids))})",
+                        bill_ids).fetchall()
+    return any(not caller.sees(r["person_id"]) for r in rows)
+
+
 def get_conversation(conversation_id: str, caller_id: str) -> dict:
-    """One conversation with every turn, bills and steps. Only the owner may open it."""
+    """One conversation with every turn, bills and steps. Only the owner may open it, and only while they still look
+    after its resident: a resident moved to another caretaker takes their chats' answers along. In a chat about no one
+    resident, an answer that showed receipts of someone the caller no longer looks after is held back."""
     caller = _caller(caller_id, None)
     with db.session() as conn:
         row = conn.execute("select * from conversations where id = ?", (conversation_id,)).fetchone()
-        if not row or row["caller_id"] != caller.id:
+        if not row or row["caller_id"] != caller.id or (row["person_id"] and not caller.sees(row["person_id"])):
             raise Refused("conversation_not_found", 404)
         turns = conn.execute(
             """select * from chats where conversation_id = ? order by created_at asc, seq asc""",
@@ -626,6 +646,8 @@ def get_conversation(conversation_id: str, caller_id: str) -> dict:
             bills, steps = _bills(conn, ids, caller), json.loads(turn_row["steps"] or "[]")
             meta, answer, live = _note_meta(turn_row), turn_row["answer"], None
             summary = None if meta else _saved_picture(turn_row)
+            if len(bills) < len(set(ids)) and _about_others(conn, ids, caller):
+                answer, figures, steps, summary = HELD_BACK, [], [], None
             if meta and meta["kind"] == "scan" and not bills:
                 answer = f"{answer} It was not recorded; scan it again to add it."
             pending.append((meta, row["person_id"]))

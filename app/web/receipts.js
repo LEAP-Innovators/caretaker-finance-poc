@@ -18,6 +18,7 @@
     invalid_total: "Enter the total as an amount, for example 52.73.",
     invalid_tax: "Enter the tax as an amount, or leave it empty.",
     draft_already_saved: "This receipt is already recorded.",
+    currency_unconfirmed: "This receipt may not be in US dollars. Check the amounts, then tick that they are in US dollars.",
   };
   // Which field a refusal belongs to, so the message sits under that field.
   const FIELD = { invalid_shop: "shop", invalid_bill_date: "date", bill_date_in_future: "date", invalid_total: "total", invalid_tax: "tax" };
@@ -182,6 +183,8 @@
     draft.needs_check.filter((key) => unsure[key]).forEach((key) => fieldMessage(unsure[key], "Not read clearly. Check it.", false));
     const copies = draft.possible_duplicate_of;
     $("duplicate-note").hidden = !copies.length;
+    $("currency-note").hidden = !draft.needs_check.includes("currency");
+    $("currency-ok").checked = false;
     $("duplicate-text").textContent = copies.length
       ? `${personName()} already has a receipt from this merchant with the same total and date. You can still save it; it will be marked as a possible duplicate and not counted twice.`
       : "";
@@ -244,6 +247,12 @@
     if (!$("d-date").value) { fieldMessage("date", MESSAGES.invalid_bill_date, true); problem = true; }
     if (total === null) { fieldMessage("total", MESSAGES.invalid_total, true); problem = true; }
     if (taxText && tax === null) { fieldMessage("tax", MESSAGES.invalid_tax, true); problem = true; }
+    const currencyAsked = !$("currency-note").hidden;
+    if (currencyAsked && !$("currency-ok").checked) {
+      status($("draft-error"), MESSAGES.currency_unconfirmed, "error");
+      $("currency-ok").focus();
+      return;
+    }
     const missing = selects.filter((s) => !s.value);
     missing.forEach((s) => s.classList.add("invalid"));
     if (missing.length) {
@@ -258,10 +267,17 @@
     busy($("save-button"), true, "Saving…");
     try {
       const draftId = draft.draft_id;
+      const who = person(), whoName = personName();  // the resident it is saved for, even if another is picked meanwhile
       const saved = await api(`/receipts/${draftId}/save`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ shop: $("d-shop").value, bill_date: $("d-date").value, total_cents: total, tax_cents: tax, items }),
+        body: JSON.stringify({ shop: $("d-shop").value, bill_date: $("d-date").value, total_cents: total, tax_cents: tax, items,
+          ...(currencyAsked ? { currency_confirmed: true } : {}) }),
       });
+      if (who !== person()) {  // another resident is on screen now: their page is left as it is
+        document.dispatchEvent(new CustomEvent("billsaved", { detail: { ...saved, person_id: who, draft_id: draftId, from: "receipts" } }));
+        status($("scan-status"), `The ${saved.shop} receipt was saved for ${whoName}.`, "saved");
+        return;
+      }
       closeDraft();
       $("scan-form").reset();
       showChosen();

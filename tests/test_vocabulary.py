@@ -181,13 +181,12 @@ def test_numbers_covered_with_the_old_word_are_shown_with_dots_after_a_restart(c
     from .test_anomalies import statement
     statement(client)
     with db.session() as conn:
-        line = conn.execute("select id, description from card_lines where description like ?",
-                            (f"%{statements.COVER}%",)).fetchone()
-        old = line["description"].replace(statements.COVER, "[covered]")
+        line = conn.execute("select id from card_lines order by id limit 1").fetchone()
+        old = "SHELL OIL ACCT [covered]"  # as an older version stored a covered number
         conn.execute("update card_lines set description = ? where id = ?", (old, line["id"]))
         conn.execute("update flags set detail = ? where id = (select min(id) from flags)", (f"The transaction {old}",))
     db.init()
     with db.session() as conn:
         assert conn.execute("select description from card_lines where id = ?", (line["id"],)).fetchone()["description"] == \
-            line["description"]
+            f"SHELL OIL ACCT {statements.COVER}"
         assert conn.execute("select count(*) as n from flags where detail like '%[covered]%'").fetchone()["n"] == 0

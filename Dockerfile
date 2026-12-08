@@ -49,6 +49,10 @@ ENV HOME=/tmp \
     READ_CACHE=/tmp/caretaker/drafts \
     TEMPORAL_QUEUE_PREFIX=hosted-
 COPY scripts/entrypoint.sh scripts/entrypoint.sh
+# The proxies whose X-Forwarded-For is believed (uvicorn reads FORWARDED_ALLOW_IPS): private addresses only, the
+# gateway or ingress in a cluster. With "*", anyone could name any address and get round the sign-in's attempt limit.
+# A host whose proxy has a public address sets FORWARDED_ALLOW_IPS to it.
+ENV FORWARDED_ALLOW_IPS=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 USER 1654:1654
 EXPOSE 8080
 ENTRYPOINT ["sh", "/app/scripts/entrypoint.sh"]

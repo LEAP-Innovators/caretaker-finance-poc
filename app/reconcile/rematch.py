@@ -6,7 +6,7 @@ lines with an open missing_receipt flag are looked at, and only an outcome that 
     match            the match is written (method auto) and the missing_receipt flag is closed
     choose_match     the missing_receipt flag is closed and a choose_match flag is opened: a person picks
     amount_mismatch  the missing_receipt flag is closed and an amount_mismatch flag is opened on the bill
-    leave            (more than three bills fit) the missing_receipt flag is closed; a person looks, as in matching.py
+    leave            (more than three bills fit) nothing changes: the missing_receipt flag stays open for a person
 
 Lines are taken oldest first and the bill is matched at most once. Safe to run twice: a bill that already has a match
 is left alone, and a line that has one is never looked at.
@@ -40,6 +40,8 @@ def bill_saved(bill_id: str) -> dict:
             if line["flag_status"] == "closed" and decision.outcome != "match":
                 continue
             if not any(found["id"] == bill_id for found in decision.bills):
+                continue
+            if decision.outcome == "leave":  # too many receipts it could be: the transaction stays open for a person
                 continue
             conn.execute("update flags set status = 'closed' where id = ?", (line["flag_id"],))
             if decision.outcome == "match":

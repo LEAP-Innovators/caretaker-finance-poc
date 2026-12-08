@@ -42,8 +42,9 @@ def test_a_bill_read_with_doubt_and_saved_unchanged_is_an_unclear_bill(client):
 
 def test_a_value_the_person_corrected_raises_nothing(client):
     draft = faded_draft("gray")
+    milk = {**draft["items"][0], "category": "groceries", "total_cents": 1850}  # the item fixed too: they add up
     saved = client.post(f"/receipts/{draft['draft_id']}/save",
-                        json=checked(draft, total_cents=1850, bill_date="2026-11-19")).json()
+                        json=checked(draft, total_cents=1850, bill_date="2026-11-19", items=[milk])).json()
     assert [f for f in saved["flags"] if f["kind"] == "unclear_bill"] == []
     one = faded_draft("silver")
     saved = client.post(f"/receipts/{one['draft_id']}/save", json=checked(one, total_cents=1850)).json()
@@ -94,7 +95,8 @@ ITEM = {"description": "Vitamins", "quantity": "1", "total_cents": 11600, "categ
 
 def test_a_receipt_partly_unreadable_is_unclear_even_where_the_reader_was_sure(client):
     draft = faded("ivory")
-    assert draft["bill_date"] is None and draft["items"] == [] and "shop" not in draft["needs_check"]
+    assert draft["bill_date"] is None and "shop" not in draft["needs_check"]
+    assert [i["description"] for i in draft["items"]] == ["Whole receipt"] and draft["whole_receipt"]  # no rows read
     body = {"shop": draft["shop"], "bill_date": "2026-11-22", "total_cents": draft["total_cents"], "tax_cents": None,
             "items": [ITEM]}
     saved = client.post(f"/receipts/{draft['draft_id']}/save", json=body).json()
