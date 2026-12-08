@@ -1,6 +1,7 @@
 # Caretaker Finance PoC on bloomos-aks (QA). Chart: thebloomos_services/deploy/helm/bloom-service
 # Infra: bloomos-infra (id-caretaker-qa, 10.40.3.99, KV secrets). Path: https://api.thebloom.farm/qa/caretaker/
 service: caretaker
+migrations: false
 replicas: 1
 environment: qa
 temporalTls:
@@ -12,7 +13,7 @@ workloadIdentityClientId: SET-FROM-BLOOMOS-INFRA
 internalIp: 10.40.3.99
 resources:
   requests: { cpu: 250m, memory: 512Mi }
-  limits: { cpu: "1", memory: 768Mi }
+  limits: { cpu: 500m, memory: 768Mi }
 # Env var -> Key Vault secret name (bloomos-infra infra/services.bicep + scripts/caretaker-secrets.sh).
 secrets:
   DATABASE_URL: caretaker-database-url

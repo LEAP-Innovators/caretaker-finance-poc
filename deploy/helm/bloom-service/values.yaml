@@ -21,6 +21,8 @@ env: {}                        # non-secret settings, e.g. Bloom__Auth__TenantId
 secrets: {}
 # Platform Temporal on bloomos-aks uses TLS; mount the shared CA secret (temporal-worker-tls in bloomos-qa).
 temporalTls: {}
+# Caretaker (Python) creates tables on startup; disable Helm migrate hook to save quota and avoid noop jobs.
+migrations: true
 resources:
   requests: { cpu: 100m, memory: 192Mi }
   limits: { cpu: 500m, memory: 512Mi }

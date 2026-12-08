@@ -1,3 +1,4 @@
+{{- if .Values.migrations }}
 # Database deployment, as in Notifications: the same image with RunMigrations=true applies Migrations/*.sql (and the
 # service's seeds) and exits. On upgrades it runs before the new pods (pre-upgrade); on the first install after the
 # service account exists (post-install). A failed migration fails the Helm release, so the deploy workflow stops.
@@ -38,3 +39,4 @@ spec:
             capabilities: { drop: [ALL] }
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes: [{ name: tmp, emptyDir: {} }]
+{{- end }}
