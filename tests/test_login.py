@@ -106,3 +106,18 @@ def test_a_sign_in_with_no_password_hash_set_is_unavailable_not_a_server_error(m
         assert r.status_code == 503 and r.json()["detail"] == UNAVAILABLE, hashed
     page = (Path(__file__).parent.parent / "app" / "web" / "login.html").read_text(encoding="utf-8")
     assert "JSON.parse" in page and "response.json()" not in page  # an answer that is not JSON is read as text
+
+
+def test_a_password_hash_with_a_newline_at_its_end_still_signs_in(monkeypatch):
+    """Live, 8 Dec: the hash came from the secret store with a newline after it."""
+    import bcrypt
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.login import install
+    monkeypatch.setenv("DEMO_SESSION_SECRET", "test-session-secret")
+    monkeypatch.setenv("DEMO_PASSWORD_HASH", bcrypt.hashpw(b"example", bcrypt.gensalt()).decode() + "\n")
+    app = FastAPI()
+    install(app)
+    c = TestClient(app, base_url="https://test")
+    assert c.post("/login", json={"username": "demo", "password": "example"}).status_code == 200
+    assert c.post("/login", json={"username": "demo", "password": "wrong"}).status_code == 401

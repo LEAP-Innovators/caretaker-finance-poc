@@ -59,6 +59,7 @@ def install(app):
     async def login(request: Request):
         # Both settings or no sign-in: a host that set the session secret but no password hash (live, 8 Dec) answered
         # every sign-in with a server error.
+        # Stripped: a secret store may hand the hash over with a newline at its end, which is then no bcrypt hash.
         hashed = os.environ.get("DEMO_PASSWORD_HASH", "").strip()
         if not os.environ.get("DEMO_SESSION_SECRET") or not hashed:
             return JSONResponse({"detail": UNAVAILABLE}, status_code=503)
