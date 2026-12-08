@@ -42,6 +42,28 @@ def test_the_workspace_says_how_much_card_money_a_bill_backs(client):
     assert 0 < data["matched_cents"] < data["card_cents"]
 
 
+def test_a_transaction_already_in_is_never_added_again(client):
+    """The same month uploaded again, even as another file or a longer one, adds only what is new (live 8 Dec: the
+    demo's transactions were in from the start, and a second upload doubled them to 26)."""
+    url = "/reconcile/workspace?person_id=p_a&month=2026-11"
+    statement = (db.ROOT / "seed/statements/p_a_2026-11.csv").read_text(encoding="utf-8")
+    send = lambda text, name="p_a_2026-11.csv": client.post(  # noqa: E731
+        "/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},
+        files={"file": (name, text.encode(), "text/csv")})
+    first = send(statement).json()
+    assert (first["lines"], first["already_in"]) == (13, 0)
+    before = client.get(url).json()
+    # The same 13 under another name, with one new purchase and a second identical one on the same day: both kept.
+    longer = statement.rstrip("\n") + "\n2026-11-25,KROGER #0417,-3.00\n2026-11-25,KROGER #0417,-3.00\n"
+    again = send(longer, "november.csv").json()
+    assert (again["lines"], again["already_in"]) == (2, 13)
+    after = client.get(url).json()
+    assert after["lines"] == before["lines"] + 2 and after["card_cents"] == before["card_cents"] + 600
+    third = send(longer, "november-again.csv").json()
+    assert (third["lines"], third["already_in"]) == (0, 15)
+    assert client.get(url).json()["lines"] == after["lines"]
+
+
 def test_a_refund_is_not_money_paid_by_card(client):
     url = "/reconcile/workspace?person_id=p_a&month=2026-11"
     statement = (db.ROOT / "seed/statements/p_a_2026-11.csv").read_text(encoding="utf-8").rstrip("\n")

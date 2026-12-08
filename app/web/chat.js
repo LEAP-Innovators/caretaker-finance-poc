@@ -964,9 +964,7 @@ ${row.last}` : row.title },
       await settled;
       if (ticket !== asking) return;
       finish(turn);
-      const open = space ? space.flags.length : null;
-      const summary = `I reconciled ${space?.reconciled ?? result.matched} of ${result.lines} transactions with receipts.`
-        + (open ? ` ${open} ${open === 1 ? "exception needs" : "exceptions need"} review.` : open === 0 ? " No exceptions." : "");
+      const summary = window.ndcCards.statementSummary(result, space);
       const answer = el("p", { className: "answer-text" });
       reveal(answer, summary);
       const parts = drawCard(window.ndcCards.statement(result, space, { resident: personName(), month }), (action) => {

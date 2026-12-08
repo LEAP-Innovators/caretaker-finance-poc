@@ -30,8 +30,6 @@ Already joined up with the other parts:
                                        MCP list_flags tool reads open flags, so both follow your tables with no extra work.
 """
 from datetime import datetime
-import hashlib
-import json
 from pathlib import PureWindowsPath
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
@@ -58,9 +56,9 @@ async def import_statement(file: UploadFile, person_id: str = Form(...), month: 
         if len(raw) > statements.MAX_BYTES:
             raise statements.Refused("statement_too_large")
         rows = statements.read(raw.decode("utf-8-sig"), month)
-        # Reimporting the same normalized statement must not create another set of card lines.
-        digest = hashlib.sha256(json.dumps([person_id, month, rows], sort_keys=True).encode()).hexdigest()
-        request = StatementRequest(f"s_{digest}", person_id, month,
+        # Each upload is its own statement (an id the workflow keeps through retries); a transaction already in is never
+        # added again, whichever upload brought it (steps.new_rows), and the answer says how many were already in.
+        request = StatementRequest(db.new_id("s"), person_id, month,
                                    statements.covered(PureWindowsPath(file.filename or "statement.csv").name), rows)
         if temporal.on():
             # Unique workflow execution, stable ledger import ID.
