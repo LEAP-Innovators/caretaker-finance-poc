@@ -5,6 +5,5 @@ main = "src/worker.js"
 compatibility_date = "2026-12-08"
 workers_dev = true
 
-routes = [
-  { pattern = "primitives.nxleap.com/*", zone_name = "nxleap.com" },
-]
+# Route primitives.nxleap.com/* → this worker is not in wrangler.toml: the bloom-farm API token
+# only covers thebloom.farm. Set once (or repair) with scripts/cloudflare-primitives-edge.sh after cf auth login.

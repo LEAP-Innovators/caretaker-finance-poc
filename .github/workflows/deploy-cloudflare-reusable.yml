@@ -37,6 +37,7 @@ jobs:
             ARGS+=(--dry-run)
           fi
           npx --yes wrangler@4 "${ARGS[@]}"
+          echo "Worker script published; edge route on nxleap.com is unchanged (see scripts/cloudflare-primitives-edge.sh)."
       - name: Verify team URL
         if: inputs.dry_run != true
         run: |
