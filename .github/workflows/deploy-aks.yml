@@ -25,10 +25,6 @@ env:
   AKS: bloomos-aks
   ACR: bloomproductionvmjaeacr
   SERVICE: caretaker
-  CHART_REPO: LEAP-Innovators/thebloomos_services
-  # Pin when the chart contract changes; deploy/helm/bloom-service is stable with Listen.
-  CHART_REF: main
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -37,11 +33,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.CHART_REPO }}
-          ref: ${{ env.CHART_REF }}
-          path: chart
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -64,7 +55,7 @@ jobs:
           [ -n "$IDENTITY" ] || { echo "::error::Set CARETAKER_IDENTITY_CLIENT_ID on the qa environment (id-caretaker-qa clientId from bloomos-infra)."; exit 1; }
           az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
           kubelogin convert-kubeconfig -l azurecli
-          helm upgrade --install "$SERVICE" chart/deploy/helm/bloom-service -n bloomos-qa \
+          helm upgrade --install "$SERVICE" deploy/helm/bloom-service -n bloomos-qa \
             -f deploy/values/bloomos-qa.yaml \
             --set image.tag="$TAG" \
             --set workloadIdentityClientId="$IDENTITY" \

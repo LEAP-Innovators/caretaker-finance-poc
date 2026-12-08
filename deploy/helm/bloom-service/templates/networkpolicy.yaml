@@ -1,0 +1,16 @@
+# QA and Prod share bloomos-aks, so traffic is fenced by environment: a service takes requests only from pods in its
+# own namespace (another Bloom service of the same environment) and from bloomos-gateway's subnet (through the
+# internal load balancer, which keeps the caller's address: externalTrafficPolicy Local in service.yaml). Pods in the other environment's namespace, or any other workload, are refused.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Values.service }}
+spec:
+  podSelector:
+    matchLabels: { app: {{ .Values.service }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - ipBlock: { cidr: {{ .Values.network.gatewayCidr | quote }} }
+      ports: [{ port: 8080, protocol: TCP }]

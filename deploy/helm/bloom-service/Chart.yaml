@@ -1,0 +1,5 @@
+apiVersion: v2
+name: bloom-service
+description: One Bloom OS API on bloomos-aks. The same chart for every service; values per service and environment live in bloomos-infra (workloads/<service>/values-<env>.yaml).
+type: application
+version: 0.1.0

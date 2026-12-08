@@ -1,0 +1,17 @@
+# Internal load balancer for APIM, and in-cluster DNS (<service>.<namespace>.svc) for other Bloom services.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.service }}
+  # The status service lists the Services with this label in its namespace and shows each one's /health/ready.
+  labels: { app: {{ .Values.service }}, bloom.farm/health: ready }
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+    service.beta.kubernetes.io/azure-load-balancer-ipv4: {{ required "internalIp" .Values.internalIp | quote }}
+spec:
+  type: LoadBalancer
+  # Deliver only to nodes running the pod, keeping the caller's address. With Cluster, another node would forward the
+  # request with its own address, and Cilium never matches node traffic against the gateway CIDR in the network policy.
+  externalTrafficPolicy: Local
+  selector: { app: {{ .Values.service }} }
+  ports: [{ name: http, port: 80, targetPort: http }]

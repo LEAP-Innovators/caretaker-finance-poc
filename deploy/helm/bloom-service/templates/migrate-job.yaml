@@ -1,0 +1,40 @@
+# Database deployment, as in Notifications: the same image with RunMigrations=true applies Migrations/*.sql (and the
+# service's seeds) and exits. On upgrades it runs before the new pods (pre-upgrade); on the first install after the
+# service account exists (post-install). A failed migration fails the Helm release, so the deploy workflow stops.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.service }}-migrate-{{ .Release.Revision }}
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.service }}-migrate
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: {{ .Values.service }}
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, runAsUser: 1654, runAsGroup: 1654, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          env:
+            - { name: RunMigrations, value: "true" }
+            - { name: ASPNETCORE_ENVIRONMENT, value: {{ .Values.environment | quote }} }
+            - { name: OTEL_SERVICE_NAME, value: "{{ .Values.service }}-migrate" }
+            {{- range $k, $v := .Values.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

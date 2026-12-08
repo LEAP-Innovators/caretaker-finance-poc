@@ -1,0 +1,24 @@
+# Set per service and environment in bloomos-infra: workloads/<service>/values-<qa|prod>.yaml.
+service: ""                    # access, space
+image:
+  registry: bloomproductionvmjaeacr.azurecr.io
+  repository: ""               # bloom/access
+  tag: ""                      # the git SHA, set by the deploy workflow
+replicas: 1
+# User-assigned identity federated to <namespace>/<service>: Postgres (Entra, no password), Graph, Key Vault.
+workloadIdentityClientId: ""
+# The internal load balancer address APIM (bloomos-gateway) sends this service's path to.
+internalIp: ""
+network:
+  # Where gateway traffic comes from: the apim subnet of bloom-production-vnet (bloomos-gateway is VNet-integrated there).
+  gatewayCidr: 10.40.5.0/24
+environment: Production        # ASPNETCORE_ENVIRONMENT
+env: {}                        # non-secret settings, e.g. Bloom__Auth__TenantId
+# Secrets: environment variable -> Key Vault secret name, e.g. Bloom__Mail__ApiKey: notifications-api-key. bloomos-infra
+# owns the link (scripts/services-setup.sh: a SecretProviderClass named after the service, and Key Vault Secrets User on
+# each secret for the service's identity); the Secrets Store CSI driver copies them into the Secret <service>-secrets.
+# The app only reads configuration, so outside Azure a plain Secret with that name does the same job.
+secrets: {}
+resources:
+  requests: { cpu: 100m, memory: 192Mi }
+  limits: { cpu: 500m, memory: 512Mi }
