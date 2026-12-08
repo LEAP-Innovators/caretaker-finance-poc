@@ -31,3 +31,12 @@ jobs:
         run: python -m pytest -q
       - name: Offline evals
         run: python -m evals.run
+
+  # The deploy builds the image, and that build runs the tests again with only the files the image holds. Checked here
+  # first, so a test that reads a file the image lacks fails on the pull request, not on the deploy.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The image's own test stage
+        run: docker build --target test .
