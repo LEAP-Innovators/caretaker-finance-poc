@@ -38,8 +38,12 @@ GitHub **Environment `qa`** on **caretaker-finance-poc**:
 | Variable | `AZURE_TENANT_ID` | Bloom Entra tenant |
 | Variable | `AZURE_SUBSCRIPTION_ID` | Bloom subscription |
 | Variable | `CARETAKER_IDENTITY_CLIENT_ID` | `id-caretaker-qa` |
-| Secret | `CLOUDFLARE_API_TOKEN` | Workers Scripts **Edit** + **DNS Edit** on `nxleap.com` (API token; wrangler OAuth `zone:read` alone is not enough) |
-| Variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id (LEAP Innovations) |
+| Secret | `CLOUDFLARE_API_TOKEN` | Same as **bloom-farm** `production` (sync once below) |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | Same as bloom-farm `production` |
+
+**One-time sync (org practice):** In **bloom-farm**, run **Actions → Sync Cloudflare secrets to caretaker qa**. That copies the credentials from bloom-farm’s `production` environment into caretaker’s `qa` environment. Re-run after rotating the Cloudflare API token.
+
+**Alternate:** **bloom-farm → Caretaker primitives (Cloudflare edge)** deploys the Worker without copying secrets (uses bloom-farm `production` only).
 
 Restrict **who can deploy** with environment protection rules (required reviewers) if you want approval before QA
 changes.
