@@ -18,6 +18,7 @@ resources:
 secrets:
   DATABASE_URL: caretaker-database-url
   DEMO_SESSION_SECRET: caretaker-demo-session-secret
+  DEMO_PASSWORD_HASH: caretaker-demo-password-hash
   UPSTREAM_API_KEY: caretaker-upstream-api-key
   UPSTREAM_API_BASE: caretaker-upstream-api-base
   UPSTREAM_MODEL: caretaker-upstream-model
