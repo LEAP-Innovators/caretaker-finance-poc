@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && echo "local all all trust" > /etc/postgresql/17/main/pg_hba.conf
 COPY tests tests
 COPY evals evals
+COPY deploy/values/bloomos-qa.yaml deploy/values/bloomos-qa.yaml
 COPY pytest.ini .gitignore Dockerfile .dockerignore ./
 ENV TEST_DATABASE_URL=postgresql://postgres@/postgres?host=/var/run/postgresql
 RUN pg_ctlcluster 17 main start \
