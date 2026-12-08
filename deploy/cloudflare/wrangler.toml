@@ -1,0 +1,9 @@
+# Deploy: cd deploy/cloudflare && npx wrangler deploy
+# Requires Cloudflare access to the nxleap.com zone and route primitives.nxleap.com/*
+name = "ndc-primitives-qa"
+main = "src/worker.js"
+compatibility_date = "2026-12-08"
+
+routes = [
+  { pattern = "primitives.nxleap.com/*", zone_name = "nxleap.com" },
+]

@@ -1,9 +1,8 @@
 name: Publish release to demo infra
 
+# Retired VM stack — PoC deploys via .github/workflows/deploy-aks.yml. Tests still run on main separately if needed.
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
   contents: read

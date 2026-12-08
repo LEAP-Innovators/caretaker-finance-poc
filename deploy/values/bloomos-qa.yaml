@@ -1,0 +1,33 @@
+# Caretaker Finance PoC on bloomos-aks (QA). Chart: thebloomos_services/deploy/helm/bloom-service
+# Infra: bloomos-infra (id-caretaker-qa, 10.40.3.99, KV secrets). Path: https://api.thebloom.farm/qa/caretaker/
+service: caretaker
+replicas: 1
+environment: qa
+image:
+  repository: bloom/caretaker-poc
+workloadIdentityClientId: SET-FROM-BLOOMOS-INFRA
+internalIp: 10.40.3.99
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { cpu: "1", memory: 768Mi }
+# Env var -> Key Vault secret name (bloomos-infra infra/services.bicep + scripts/caretaker-secrets.sh).
+secrets:
+  DATABASE_URL: caretaker-database-url
+  DEMO_SESSION_SECRET: caretaker-demo-session-secret
+  UPSTREAM_API_KEY: caretaker-upstream-api-key
+  UPSTREAM_API_BASE: caretaker-upstream-api-base
+  UPSTREAM_MODEL: caretaker-upstream-model
+  UPSTREAM_EMBED_MODEL: caretaker-upstream-embed-model
+  UPSTREAM_API_VERSION: caretaker-upstream-api-version
+  LANGFUSE_PUBLIC_KEY: caretaker-langfuse-public-key
+  LANGFUSE_SECRET_KEY: caretaker-langfuse-secret-key
+env:
+  TEMPORAL_ADDRESS: temporal-frontend.platform-temporal.svc.cluster.local:7233
+  TEMPORAL_NAMESPACE: caretaker-poc
+  TEMPORAL_QUEUE_PREFIX: aks-qa-
+  TEMPORAL_MAKE_ENDPOINTS: "0"
+  GRAPH_NAME: caretaker_graph
+  RECEIPT_CONTAINER_URL: https://bloomqavmjaest.blob.core.windows.net/receipts
+  SAFE_CONTAINER_URL: https://bloomqavmjaest.blob.core.windows.net/receipts
+  LANGFUSE_HOST: http://langfuse.platform-langfuse.svc.cluster.local:3000
+  LANGFUSE_ENVIRONMENT: caretaker-qa

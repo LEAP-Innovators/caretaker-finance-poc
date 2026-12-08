@@ -48,6 +48,7 @@ ENV HOME=/tmp \
     PHOTO_DIR=/tmp/caretaker/photos \
     READ_CACHE=/tmp/caretaker/drafts \
     TEMPORAL_QUEUE_PREFIX=hosted-
+COPY scripts/entrypoint.sh scripts/entrypoint.sh
 USER 1654:1654
 EXPOSE 8080
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]
+ENTRYPOINT ["sh", "/app/scripts/entrypoint.sh"]

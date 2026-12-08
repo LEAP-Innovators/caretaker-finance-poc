@@ -1,0 +1,76 @@
+name: Deploy AKS (QA)
+
+# Build the Dockerfile, push bloom/caretaker-poc to ACR, and roll out on bloomos-aks (namespace bloomos-qa).
+# Sign-in uses the same GitHub Environment identity as thebloomos_services (id-bloomos-services-gha-qa), federated
+# to this repository in bloomos-infra infra/services.bicep.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to deploy (default main)
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-aks-qa
+  cancel-in-progress: false
+
+env:
+  RG: bloom-corp-rg
+  AKS: bloomos-aks
+  ACR: bloomproductionvmjaeacr
+  SERVICE: caretaker
+  CHART_REPO: LEAP-Innovators/thebloomos_services
+  # Pin when the chart contract changes; deploy/helm/bloom-service is stable with Listen.
+  CHART_REF: main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: qa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CHART_REPO }}
+          ref: ${{ env.CHART_REF }}
+          path: chart
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push
+        run: |
+          TAG="${GITHUB_SHA::12}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          az acr login -n "$ACR"
+          IMAGE="$ACR.azurecr.io/bloom/caretaker-poc:$TAG"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+      - uses: azure/use-kubelogin@v1
+        with: { kubelogin-version: v0.1.6 }
+      - name: Helm upgrade
+        env:
+          IDENTITY: ${{ vars.CARETAKER_IDENTITY_CLIENT_ID }}
+        run: |
+          [ -n "$IDENTITY" ] || { echo "::error::Set CARETAKER_IDENTITY_CLIENT_ID on the qa environment (id-caretaker-qa clientId from bloomos-infra)."; exit 1; }
+          az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
+          kubelogin convert-kubeconfig -l azurecli
+          helm upgrade --install "$SERVICE" chart/deploy/helm/bloom-service -n bloomos-qa \
+            -f deploy/values/bloomos-qa.yaml \
+            --set image.tag="$TAG" \
+            --set workloadIdentityClientId="$IDENTITY" \
+            --wait --wait-for-jobs --timeout 10m \
+            || { kubectl logs -n bloomos-qa -l app="$SERVICE-migrate" --tail=200 || true; exit 1; }
+      - name: Ready via APIM
+        run: |
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://api.thebloom.farm/qa/caretaker/health/ready"
