@@ -42,3 +42,17 @@ def test_signed_in_pages_are_never_kept_but_scripts_are_checked_not_downloaded_a
     assert first.headers["cache-control"] == "private, no-cache"  # kept, but checked every time
     again = c.get("/web/shell.js?v=1", headers={"if-none-match": first.headers["etag"]})
     assert again.status_code == 304
+
+
+def test_a_sign_in_that_is_not_json_is_refused_not_an_error(monkeypatch):
+    import bcrypt
+    monkeypatch.setenv("DEMO_SESSION_SECRET", "test-session-secret")
+    monkeypatch.setenv("DEMO_PASSWORD_HASH", bcrypt.hashpw(b"example", bcrypt.gensalt()).decode())
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.login import install
+    app = FastAPI(); install(app)
+    c = TestClient(app, base_url="https://test", raise_server_exceptions=False)
+    for body in ({"data": "username=demo&password=example"}, {"json": ["demo", "example"]}, {"content": b"{"}):
+        r = c.post("/login", **body)
+        assert r.status_code == 401 and r.json()["detail"] == "Check your username and password.", body

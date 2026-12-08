@@ -57,7 +57,11 @@ def install(app):
         if len(attempts[address]) >= 10:
             return JSONResponse({"detail": "Too many attempts. Try again in five minutes."}, status_code=429)
         attempts[address].append(now)
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:  # not JSON (a plain form, an empty or broken body): refused like a wrong password
+            body = None
+        body = body if isinstance(body, dict) else {}
         username, password = body.get("username"), body.get("password")
         correct = isinstance(username, str) and isinstance(password, str) and len(password.encode()) <= 72
         correct = correct and hmac.compare_digest(username, os.environ.get("DEMO_USERNAME", "demo"))

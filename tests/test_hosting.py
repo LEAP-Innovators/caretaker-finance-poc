@@ -12,6 +12,16 @@ def test_live_and_ready_answer(client):
     assert client.get("/health/ready").json() == {"ok": True}
 
 
+def test_every_answer_carries_the_security_headers(client):
+    """The page, a script, data, a refusal: none may be framed by another site or sniffed as another type."""
+    for reply in (client.get("/"), client.get("/web/shell.js"), client.get("/people"),
+                  client.get("/bills?person_id=p_a")):  # the last has no caller: refused
+        assert reply.headers["x-content-type-options"] == "nosniff", reply.url
+        assert reply.headers["x-frame-options"] == "SAMEORIGIN", reply.url
+        assert reply.headers["content-security-policy"] == "frame-ancestors 'self'", reply.url
+        assert reply.headers["referrer-policy"] == "same-origin", reply.url
+
+
 def test_not_ready_while_temporal_cannot_be_used(client, monkeypatch):
     from app import temporal
     monkeypatch.setenv("TEMPORAL_ADDRESS", "temporal.example.org:7233")

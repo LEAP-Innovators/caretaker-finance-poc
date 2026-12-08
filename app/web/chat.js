@@ -770,11 +770,10 @@ ${row.last}` : row.title },
     parts.card.classList.add("retired");
   }
 
-  // Categories already picked on a card carry over when the card is changed.
-  const pickedOnCard = (parts) => (parts.data.picks ?? [])
-    .filter((pick) => pick.category?.length).map((pick) => ({ index: pick.index, category: pick.category[0] }));
+  // Categories a person picked on a card carry over when the card is changed; a guess left as it was stays to review.
+  const pickedOnCard = (parts, draft) => window.billChanges.picked(parts.data.picks, draft);
   // The draft with the categories picked on its card, for Edit (Receipts opens it with those picks in place).
-  const withPicks = (draft, parts) => (parts ? window.billChanges.apply(draft, { items: pickedOnCard(parts) }) : draft);
+  const withPicks = (draft, parts) => (parts ? window.billChanges.apply(draft, { items: pickedOnCard(parts, draft) }) : draft);
 
   function changeSaid(result, draft) {
     const said = result.fields.map(({ field, value }) => ({
@@ -815,7 +814,7 @@ ${row.last}` : row.title },
       toStart(mine);
       return true;
     }
-    const draft = reader.apply(reader.apply(now.draft, { items: pickedOnCard(now.parts) }), result);
+    const draft = reader.apply(reader.apply(now.draft, { items: pickedOnCard(now.parts, now.draft) }), result);
     retire(now.parts);
     const match = draft.possible_duplicate_of?.length ? null : cardMatch(draft, now.space);
     const ready = toCheck(draft) ? "Check the card, then save it." : "Check the card before you save it.";

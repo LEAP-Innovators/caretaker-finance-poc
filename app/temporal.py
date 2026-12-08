@@ -187,14 +187,15 @@ def refusal(error: BaseException) -> Refused:
 
 
 async def start(workflow: Any, request: Any, *, workflow_id: str, task_queue: str, summary: str | None = None) -> bool:
-    """Starts the workflow and does not wait. False when the server is not there or this id is running already.
-    `summary`: one plain line the Temporal screen shows for this run."""
+    """Starts the workflow and does not wait. True when it runs on the server (started now, or this id was running
+    already, as after an app restart: Temporal carries that run on); False when the server is not there, so the
+    caller does the work itself. `summary`: one plain line the Temporal screen shows for this run."""
     try:
         await (await client()).start_workflow(workflow, request, id=scope() + workflow_id, task_queue=task_queue,
                                               static_summary=summary)
         return True
-    except WorkflowAlreadyStartedError:
-        return False
+    except WorkflowAlreadyStartedError:  # doing it here as well would do the same work twice
+        return True
     except Exception:
         forget()
         return False
