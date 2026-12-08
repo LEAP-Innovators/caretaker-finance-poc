@@ -222,6 +222,26 @@ def test_a_total_with_an_unread_amount_says_not_known_and_no_figure():
 
 
 
+def test_receipts_asked_by_category_show_that_categorys_part():
+    """Seen on live (7 Dec): "pharmacy in November" answered $56.90 but the bars showed each receipt's whole total."""
+    from app.summarizer import visual
+    seen = {"bill_count": 2, "bills": [
+        {"bill_id": "b1", "shop": "Walmart", "bill_date": "2026-11-16", "total_cents": 3272, "items": [
+            {"item": "Rx Refill", "category": "pharmacy", "amount_cents": 1500},
+            {"item": "Acetaminophen 500mg", "category": "pharmacy", "amount_cents": 897},
+            {"item": "Shampoo", "category": "personal care", "amount_cents": 649}]},
+        {"bill_id": "b2", "shop": "CVS Pharmacy", "bill_date": "2026-11-07", "total_cents": 1147, "items": [
+            {"item": "Ibuprofen 200mg 100ct", "category": "pharmacy", "amount_cents": 1147}]}]}
+    step = {"name": "list_bills", "arguments": {"person_id": "p_a", "category": "pharmacy", **NOV}, "seen": seen}
+    rows = visual.build([step], {"p_a": "Agnes Ellis"})["bars"]["rows"]
+    assert [(r["name"], r["value"]) for r in rows] == [("Walmart", "$23.97"), ("CVS Pharmacy", "$11.47")]
+    assert rows[0]["note"].endswith("Rx Refill, Acetaminophen 500mg · of $32.72") and "Shampoo" not in rows[0]["note"]
+    assert "of $" not in rows[1]["note"]  # the whole receipt is pharmacy
+    # Not asked by category: each receipt's own total, as before.
+    plain = visual.build([{**step, "arguments": {"person_id": "p_a", **NOV}}], {"p_a": "Agnes Ellis"})["bars"]["rows"]
+    assert [r["value"] for r in plain] == ["$32.72", "$11.47"] and "Shampoo" in plain[0]["note"]
+
+
 def test_waiting_items_offer_the_bills_to_match_and_a_read_only_caller_gets_review_only():
     from app.summarizer import visual
     row = {"id": "f_1", "kind": "choose_match", "detail": "Could be either.", "line_date": "2026-11-12",

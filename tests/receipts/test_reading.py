@@ -66,6 +66,9 @@ def test_unusable_boxes_are_skipped():
 @pytest.mark.parametrize("text, cents", [
     ("TOTAL  45.66", [4566]), ("TOTAL $1,250.50", [125050]), ("TAX2.26", [226]), ("13.4926.98", [1349, 2698]),
     ("Refund -1.00", [None]), ("12.345", []), ("1,25", []), ("Store 214", []), ("2 x 19.00  38.00", [1900, 3800]),
+    # Whole dollars, printed without cents: only with the dollar sign, so a count, a store number or a code is never one.
+    ("TOTAL $25", [2500]), ("Parking $1,200", [120000]), ("Refund -$5", [None]), ("$12.5", []), ("Lane 25", []),
+    ("2 x $3  $6", [300, 600]), ("$12.", [1200]),
 ])
 def test_amounts_are_read_as_printed(text, cents):
     assert [c for _, c in receipts.amounts(text)] == cents
@@ -75,6 +78,7 @@ def test_one_amount_or_nothing():
     assert receipts.cents_of("$1,250.50") == 125050
     assert receipts.cents_of("12.50 and 3.00") is None and receipts.cents_of("12.5") is None
     assert receipts.cents_of("-1.00") is None and receipts.cents_of(None) is None
+    assert receipts.cents_of("$25") == 2500 and receipts.cents_of("25") is None
 
 
 @pytest.mark.parametrize("text, day", [
@@ -127,6 +131,79 @@ def test_the_shop_is_a_name_near_the_top_not_a_greeting_address_or_number():
     assert receipts.draft_fields(answer("TOTAL  1.00"))["fields"]["merchant"] is None
 
 
+def test_an_item_over_two_lines_is_its_name_then_its_amount():
+    """A long name prints on its own line and its amounts on the next ("Bananas" / "2.04 lb @ 0.59  1.20")."""
+    fields = receipts.draft_fields(answer(
+        "GREEN GROCER", "10/20/2026", "ORGANIC BANANAS", "2.04 lb @ 0.59  1.20", "Cinnamon sugar donut",
+        "x 3.00  3.00", "Milk  2 x 2.00  4.00", "Store coupon", "Wheat bread  4.18", "TOTAL  12.38"))["fields"]
+    assert fields["items"] == [
+        {"description": "ORGANIC BANANAS", "total_cents": 120, "quantity": "2.04"},
+        {"description": "Cinnamon sugar donut", "total_cents": 300, "quantity": None},
+        {"description": "Milk", "total_cents": 400, "quantity": "2"},
+        # A name with no amount after it is no item: nothing is invented for it.
+        {"description": "Wheat bread", "total_cents": 418, "quantity": None}]
+
+
+#: A real Walmart receipt scanned on live (7 Dec), its lines as printed: a subtotal part-way through the items, two tax
+#: lines and no total tax, product codes after the names, the logo's star in the name, the date at the foot.
+WALMART = ("WAL*MART", "Save money. Live better.", "WE SELL FOR LESS", "ALWAYS", "MANAGER DAPHNE SESSION",
+           "( 636 ) 536 - 4601", "CHESTERFIELD,MO 63005", "ST# 2600 OP# 00001855 TE# 17 TR# 03359",
+           "SW FIGURES  065356920144  6.63 X", "TOOTHBRUSH  003500055500  0.96 X", "SUBTOTAL  7.59",
+           "WOMEN SLIPPE  009725614790  9.86 X", "SUBTOTAL  17.45", "TAX 1  3.100 %  0.54", "TAX 3  4.350 %  0.76",
+           "TOTAL  18.75", "MCARD TEND  18.75", "ACCOUNT #3546", "APPROVAL #007190", "CHANGE DUE  0.00",
+           "# ITEMS SOLD 3", "10/20/07  13:48:43")
+
+
+def test_a_receipt_with_a_subtotal_part_way_through_its_items():
+    fields = receipts.draft_fields(answer(*WALMART, height=800))["fields"]
+    assert (fields["merchant"], fields["date"], fields["total_cents"]) == ("WALMART", "2007-10-20", 1875)
+    assert [(i["description"], i["total_cents"]) for i in fields["items"]] == [
+        ("SW FIGURES", 663), ("TOOTHBRUSH", 96), ("WOMEN SLIPPE", 986)]
+    assert fields["tax_cents"] is None  # two tax lines, none their total: never one of them
+    assert fields["payment_method"] == "card"
+
+
+def test_lines_between_subtotals_that_take_money_off_are_not_items():
+    fields = receipts.draft_fields(answer("SHOP", "Soap  3.00", "SUBTOTAL  3.00", "STORE COUPON  1.00",
+                                          "YOU SAVED  0.50", "SUBTOTAL  2.00", "TOTAL  2.00"))["fields"]
+    assert [i["description"] for i in fields["items"]] == ["Soap"]
+
+
+def test_the_models_tax_is_dropped_when_it_is_one_of_several_tax_lines():
+    lines = answer(*WALMART, height=800)["lines"]
+    assert "tax_cents" not in receipts.checked(lines, {"tax": {"line": 13, "amount": "0.54"}})
+    lines = answer("SHOP", "STATE TAX  1.00", "CITY TAX  0.50", "TOTAL TAX  1.50", "TOTAL  11.50")["lines"]
+    assert "tax_cents" not in receipts.checked(lines, {"tax": {"line": 1, "amount": "1.00"}})
+    assert receipts.checked(lines, {"tax": {"line": 3, "amount": "1.50"}})["tax_cents"]["value"] == 150
+
+
+def test_the_models_item_names_lose_their_product_codes():
+    lines = answer(*WALMART, height=800)["lines"]
+    items = receipts.checked(lines, {"items": [
+        {"line": 8, "description": "SW FIGURES 065356920144", "amount": "6.63"},
+        {"line": 11, "description": "WOMEN SLIPPE", "amount": "9.86"}]})["items"]
+    assert [(i["description"], i["total_cents"]) for i in items] == [("SW FIGURES", 663), ("WOMEN SLIPPE", 986)]
+    # A short number is part of the name.
+    [item] = receipts.checked(answer("SHOP", "Vitamin D 1000  54.27")["lines"], {"items": [
+        {"line": 1, "description": "Vitamin D 1000", "amount": "54.27"}]})["items"]
+    assert item["description"] == "Vitamin D 1000"
+
+
+def test_a_total_whose_amount_is_alone_on_the_next_line():
+    lines = ("SHOP", "Soap  3.00", "TOTAL", "$3.00", "VISA  ****1234")
+    assert receipts.draft_fields(answer(*lines))["fields"]["total_cents"] == 300
+    assert receipts.checked(answer(*lines)["lines"], {"total": {"line": 2, "amount": "3.00"}})["total_cents"] == {
+        "value": 300, "line": 3, "confidence": 0.98}
+    # The next line has words of its own: it is not the total's amount.
+    assert receipts.draft_fields(answer("SHOP", "TOTAL", "CASH  5.00"))["fields"]["total_cents"] is None
+
+
+def test_whole_dollar_amounts_are_read():
+    fields = receipts.draft_fields(answer("FARM STAND", "Pumpkin  $6", "Eggs  $4", "TOTAL  $10"))["fields"]
+    assert fields["total_cents"] == 1000
+    assert [(i["description"], i["total_cents"]) for i in fields["items"]] == [("Pumpkin", 600), ("Eggs", 400)]
+
+
 def test_a_card_word_among_the_items_is_not_a_payment():
     fields = receipts.draft_fields(answer("SHOP", "Greeting card  3.00", "TOTAL  3.00", "CASH  5.00"))["fields"]
     assert fields["payment_method"] == "cash"
@@ -151,6 +228,7 @@ def test_the_models_picks_are_kept_in_their_printed_form():
 
 @pytest.mark.parametrize("wrong", [
     {"total": {"line": 6, "amount": "12.05"}},  # not printed
+    {"total": {"line": 6, "amount": "2.50"}},  # only a piece of the printed 12.50
     {"total": {"line": 4, "amount": "12.50"}},  # not on the line it names
     {"total": {"line": 99, "amount": "12.50"}},  # no such line
     {"total": {"line": True, "amount": "12.50"}},  # not a line number
@@ -165,13 +243,47 @@ def test_a_pick_that_does_not_hold_up_is_dropped_and_the_words_fill_in(wrong):
 
 def test_an_item_needs_its_name_and_its_own_amount_on_one_line():
     lines = answer(*HILL)["lines"]
-    items = receipts.checked(lines, picks(items=[
+    good = {"line": 3, "description": "Bandages", "amount": "4.00"}
+    # Named again, the same printed item is one item.
+    assert receipts.checked(lines, picks(items=[good, good]))["items"] == [
+        {"description": "Bandages", "total_cents": 400, "quantity": None, "line": 3}]
+    for wrong in (
         {"line": 2, "description": "Ibuprofen 200mg", "quantity": "2", "amount": "4.00"},  # the unit price
         {"line": 3, "description": "Bandages", "amount": "8.00"},  # another line's amount
         {"line": 3, "description": "Gauze", "amount": "4.00"},  # not printed
-        {"line": 3, "description": "Bandages", "quantity": "7", "amount": "4.00"},  # a quantity not printed
-    ]))["items"]
-    assert items == [{"description": "Bandages", "total_cents": 400, "quantity": None, "line": 3}]
+    ):
+        # One pick that does not hold up and the model's list is not used: the words' items stand.
+        assert "items" not in receipts.checked(lines, picks(items=[wrong, good])), wrong
+        assert receipts.draft_fields(answer(*HILL, picked=picks(items=[wrong, good])))["fields"]["items"] == [
+            {"description": "Ibuprofen 200mg", "total_cents": 800, "quantity": "2"},
+            {"description": "Bandages", "total_cents": 400, "quantity": None}]
+    # A count not printed is not kept; the item is.
+    [item] = receipts.checked(lines, picks(items=[{**good, "quantity": "7"}]))["items"]
+    assert item["quantity"] is None
+
+
+def test_the_model_may_pick_an_item_over_two_lines_only_when_the_next_line_is_its_amount():
+    lines = answer("GREEN GROCER", "ORGANIC BANANAS", "2.04 lb @ 0.59  1.20", "Soap", "Milk  4.00",
+                   "TOTAL  5.20")["lines"]
+    bananas = {"line": 1, "description": "ORGANIC BANANAS", "quantity": "2.04", "amount": "1.20"}
+    assert receipts.checked(lines, {"items": [bananas]})["items"] == [
+        {"description": "ORGANIC BANANAS", "total_cents": 120, "quantity": "2.04", "line": 1}]
+    for wrong in ({"line": 3, "description": "Soap", "amount": "4.00"},  # the next line is another item's
+                  {"line": 1, "description": "ORGANIC BANANAS", "amount": "0.59"}):  # the unit price
+        assert "items" not in receipts.checked(lines, {"items": [bananas, wrong]}), wrong
+    # Seen on a real photo: "x" from "x 3.00  3.00" given as the item's name.
+    assert "items" not in receipts.checked(answer("SHOP", "DONUT", "x 3.00  3.00")["lines"], {"items": [
+        {"line": 2, "description": "x", "amount": "3.00"}]})
+
+
+def test_the_models_whole_dollar_pick_keeps_its_dollar_sign():
+    lines = answer("FARM STAND", "Pumpkin  $6", "TOTAL  $10")["lines"]
+    found = receipts.checked(lines, {"total": {"line": 2, "amount": "10"},
+                                     "items": [{"line": 1, "description": "Pumpkin", "amount": "6"}]})
+    assert found["total_cents"]["value"] == 1000 and found["items"][0]["total_cents"] == 600
+    # A number printed with no dollar sign is still no amount.
+    assert "total_cents" not in receipts.checked(answer("SHOP", "TOTAL  10")["lines"],
+                                                 {"total": {"line": 1, "amount": "10"}})
 
 
 def test_a_count_run_into_the_name_is_the_count():
@@ -183,6 +295,10 @@ def test_a_count_run_into_the_name_is_the_count():
         {"line": 2, "description": "Hand cream", "quantity": None, "amount": "7.25"}]})["items"]
     assert [(i["description"], i["quantity"], i["total_cents"]) for i in items] == [
         ("Cough drops", "2", 698), ("Hand cream", None, 725)]
+    # Seen on labelled_b_0064 (7 Dec): the model gave the count and unit price with the name.
+    [shirt] = receipts.checked(answer("TARGET", "T-Shirt 2x 7.99 15.98", "TOTAL 15.98")["lines"], {"items": [
+        {"line": 1, "description": "T-Shirt 2x 7.99", "quantity": "2", "amount": "15.98"}]})["items"]
+    assert (shirt["description"], shirt["quantity"], shirt["total_cents"]) == ("T-Shirt", "2", 1598)
     # No count from the model: the words' count on that line is used.
     [item] = receipts.checked(lines, {"items": [{"line": 1, "description": "Cough drops", "amount": "6.98"}]})["items"]
     assert item["quantity"] == "2"
