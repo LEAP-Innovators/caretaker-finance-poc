@@ -163,6 +163,17 @@ def test_a_receipt_with_a_subtotal_part_way_through_its_items():
     assert fields["payment_method"] == "card"
 
 
+def test_an_item_the_model_left_out_is_filled_in_from_the_words():
+    """Seen on live (8 Dec): the model listed the Walmart receipt's first two items only, both right."""
+    picked = {"items": [{"line": 8, "description": "SW FIGURES", "amount": "6.63"},
+                        {"line": 9, "description": "TOOTHBRUSH", "amount": "0.96"}]}
+    draft = receipts.draft_fields(answer(*WALMART, height=800, picked=picked))
+    assert draft["by"] == "model"
+    assert [(i["description"], i["total_cents"]) for i in draft["fields"]["items"]] == [
+        ("SW FIGURES", 663), ("TOOTHBRUSH", 96), ("WOMEN SLIPPE", 986)]
+    assert len(draft["places"]["items"]) == 3  # each item still points at its own line
+
+
 def test_lines_between_subtotals_that_take_money_off_are_not_items():
     fields = receipts.draft_fields(answer("SHOP", "Soap  3.00", "SUBTOTAL  3.00", "STORE COUPON  1.00",
                                           "YOU SAVED  0.50", "SUBTOTAL  2.00", "TOTAL  2.00"))["fields"]

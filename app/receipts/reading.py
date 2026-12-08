@@ -527,6 +527,12 @@ def draft_fields(result: dict, vendors: list[dict] | None = None) -> dict:
         raise ScanFailure("receipt_one_at_a_time")
     picks = {key: model.get(key) or words.get(key) for key in PLACED}
     items = model.get("items") or words["items"]
+    if model.get("items"):
+        # An item the model left out is still on the paper: the words' item on a line no model item names goes in, in
+        # its place (seen on live: a Walmart item printed after a subtotal).
+        taken = {item["line"] for item in items}
+        items = sorted(items + [item for item in words["items"] if item["line"] not in taken],
+                       key=lambda item: item["line"])[:MAX_ITEMS]
     values: dict = {key: (pick["value"] if pick else None) for key, pick in picks.items()}
     confidence = {key: (round(pick["confidence"], 3) if pick else 0) for key, pick in picks.items()}
     if isinstance(values["merchant"], str):
