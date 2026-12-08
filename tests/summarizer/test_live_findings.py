@@ -16,9 +16,18 @@ def test_the_review_tile_gives_the_same_number_as_its_sentence(client):
     statement(client)
     body = client.get(REVIEW).json()
     tiles = {t["label"]: t["value"] for t in body["summary"]["tiles"]}
-    assert tiles["Exceptions"] == str(body["count"]) == str(len(body["summary"]["flags"]))
-    assert body["answer"].startswith(f"{body['count']} exceptions to review")
-    assert int(tiles["Exceptions"]) > int(tiles["Spending variances"])  # the variances are part of that number
+    exceptions, variances = int(tiles["Exceptions"]), int(tiles["Spending variances"])
+    assert exceptions + variances == body["count"] == len(body["summary"]["flags"])
+    assert body["answer"].startswith(f"{exceptions} exceptions and {variances} spending variance")
+
+
+def test_the_chat_counts_exceptions_like_the_reconciliation_page(client):
+    """Live, 8 Dec: the page showed 1 exception and the chat 2, because the chat counted the spending variance in."""
+    statement(client)
+    page = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
+    body = client.get(REVIEW).json()
+    tiles = {t["label"]: t["value"] for t in body["summary"]["tiles"]}
+    assert tiles["Exceptions"] == str(len(page["flags"])) and tiles["Spending variances"] == "1"
 
 
 def test_the_reconciliation_answer_and_its_meter_give_the_reconciled_count(client):
