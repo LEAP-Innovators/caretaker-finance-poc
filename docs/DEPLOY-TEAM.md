@@ -38,7 +38,7 @@ GitHub **Environment `qa`** on **caretaker-finance-poc**:
 | Variable | `AZURE_TENANT_ID` | Bloom Entra tenant |
 | Variable | `AZURE_SUBSCRIPTION_ID` | Bloom subscription |
 | Variable | `CARETAKER_IDENTITY_CLIENT_ID` | `id-caretaker-qa` |
-| Secret | `CLOUDFLARE_API_TOKEN` | Workers Scripts Edit + Zone read (route on `nxleap.com`) |
+| Secret | `CLOUDFLARE_API_TOKEN` | Workers Scripts **Edit** + **DNS Edit** on `nxleap.com` (API token; wrangler OAuth `zone:read` alone is not enough) |
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id (LEAP Innovations) |
 
 Restrict **who can deploy** with environment protection rules (required reviewers) if you want approval before QA
