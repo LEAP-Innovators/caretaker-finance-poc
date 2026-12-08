@@ -19,6 +19,10 @@ env: {}                        # non-secret settings, e.g. Bloom__Auth__TenantId
 # each secret for the service's identity); the Secrets Store CSI driver copies them into the Secret <service>-secrets.
 # The app only reads configuration, so outside Azure a plain Secret with that name does the same job.
 secrets: {}
+# Platform Temporal on bloomos-aks uses TLS; mount the shared CA secret (temporal-worker-tls in bloomos-qa).
+temporalTls: {}
+# Caretaker (Python) creates tables on startup; disable Helm migrate hook to save quota and avoid noop jobs.
+migrations: true
 resources:
   requests: { cpu: 100m, memory: 192Mi }
   limits: { cpu: 500m, memory: 512Mi }

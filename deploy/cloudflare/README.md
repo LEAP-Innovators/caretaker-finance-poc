@@ -10,10 +10,16 @@ The app (HTML, API, MCP) still runs in the cluster; this is only the public edge
 ## Prerequisites
 
 - Caretaker deployed on AKS and healthy at `https://api.thebloom.farm/qa/caretaker/health/ready`
-- DNS: `nxleap.com` on Cloudflare (same account you deploy Workers from)
+- DNS: proxied **`primitives`** on `nxleap.com` (A + AAAA). Repair: `scripts/cloudflare-primitives-edge.sh` after `cf auth login`
+- Worker script name: **`primitives-nxleap-proxy`** (route `primitives.nxleap.com/*` on the zone)
 - Optional: Cloudflare Access on `primitives.nxleap.com` to replace the VM Caddy demo login
 
 ## Deploy
+
+**Team (preferred):** GitHub Actions → **Deploy Caretaker QA (team)** or **Deploy Cloudflare (primitives.nxleap.com)**.
+See `docs/DEPLOY-TEAM.md`.
+
+**Local** (emergency only):
 
 ```bash
 cd deploy/cloudflare

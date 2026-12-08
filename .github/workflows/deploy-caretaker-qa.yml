@@ -1,0 +1,45 @@
+name: Deploy Caretaker QA (team)
+
+# Self-service: backend (AKS + APIM), frontend edge (Cloudflare Worker), or both. Requires GitHub Environment `qa`.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy
+        required: true
+        type: choice
+        default: both
+        options:
+          - both
+          - backend
+          - cloudflare
+      ref:
+        description: Git ref for the backend image (backend / both only)
+        required: false
+        default: main
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-caretaker-qa-team
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    if: inputs.target == 'both' || inputs.target == 'backend'
+    uses: ./.github/workflows/deploy-aks-reusable.yml
+    with:
+      ref: ${{ inputs.ref }}
+    secrets: inherit
+
+  cloudflare:
+    needs: [backend]
+    if: >-
+      always() && (
+        inputs.target == 'cloudflare' ||
+        (inputs.target == 'both' && needs.backend.result == 'success')
+      )
+    uses: ./.github/workflows/deploy-cloudflare-reusable.yml
+    secrets: inherit

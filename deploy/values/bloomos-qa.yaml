@@ -1,15 +1,19 @@
 # Caretaker Finance PoC on bloomos-aks (QA). Chart: thebloomos_services/deploy/helm/bloom-service
 # Infra: bloomos-infra (id-caretaker-qa, 10.40.3.99, KV secrets). Path: https://api.thebloom.farm/qa/caretaker/
 service: caretaker
+migrations: false
 replicas: 1
 environment: qa
+temporalTls:
+  secretName: temporal-worker-tls
+  mountPath: /var/run/temporal
 image:
   repository: bloom/caretaker-poc
 workloadIdentityClientId: SET-FROM-BLOOMOS-INFRA
 internalIp: 10.40.3.99
 resources:
   requests: { cpu: 250m, memory: 512Mi }
-  limits: { cpu: "1", memory: 768Mi }
+  limits: { cpu: 500m, memory: 768Mi }
 # Env var -> Key Vault secret name (bloomos-infra infra/services.bicep + scripts/caretaker-secrets.sh).
 secrets:
   DATABASE_URL: caretaker-database-url
@@ -23,6 +27,8 @@ secrets:
   LANGFUSE_SECRET_KEY: caretaker-langfuse-secret-key
 env:
   TEMPORAL_ADDRESS: temporal-frontend.platform-temporal.svc.cluster.local:7233
+  TEMPORAL_TLS: "on"
+  TEMPORAL_TLS_CA: /var/run/temporal/ca.crt
   TEMPORAL_NAMESPACE: caretaker-poc
   TEMPORAL_QUEUE_PREFIX: aks-qa-
   TEMPORAL_MAKE_ENDPOINTS: "0"

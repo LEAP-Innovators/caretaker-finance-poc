@@ -1,0 +1,45 @@
+name: Deploy Cloudflare (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      dry_run:
+        description: Run wrangler deploy --dry-run only
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: qa
+    defaults:
+      run:
+        working-directory: deploy/cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo "::error::Missing CLOUDFLARE_API_TOKEN on qa — run bloom-farm workflow Sync Cloudflare secrets to caretaker qa."; exit 1; }
+          [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID on qa — run bloom-farm sync workflow."; exit 1; }
+          ARGS=(deploy)
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          npx --yes wrangler@4 "${ARGS[@]}"
+          echo "Worker script published; edge route on nxleap.com is unchanged (see scripts/cloudflare-primitives-edge.sh)."
+      - name: Verify team URL
+        if: inputs.dry_run != true
+        run: |
+          curl -fsS --retry 8 --retry-delay 3 --retry-all-errors \
+            "https://primitives.nxleap.com/health/ready"

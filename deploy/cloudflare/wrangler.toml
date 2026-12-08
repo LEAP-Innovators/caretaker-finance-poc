@@ -1,9 +1,9 @@
-# Deploy: cd deploy/cloudflare && npx wrangler deploy
-# Requires Cloudflare access to the nxleap.com zone and route primitives.nxleap.com/*
-name = "ndc-primitives-qa"
+# Deploy: GitHub Actions (preferred) or npx wrangler@4 deploy from this directory.
+# DNS: primitives.nxleap.com proxied A/AAAA on nxleap.com (see scripts/cloudflare-primitives-edge.sh).
+name = "primitives-nxleap-proxy"
 main = "src/worker.js"
 compatibility_date = "2026-12-08"
+workers_dev = true
 
-routes = [
-  { pattern = "primitives.nxleap.com/*", zone_name = "nxleap.com" },
-]
+# Route primitives.nxleap.com/* → this worker is not in wrangler.toml: the bloom-farm API token
+# only covers thebloom.farm. Set once (or repair) with scripts/cloudflare-primitives-edge.sh after cf auth login.

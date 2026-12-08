@@ -1,0 +1,43 @@
+name: Deploy Cloudflare (primitives.nxleap.com)
+
+# Edge proxy for the team URL → APIM /qa/caretaker. App UI still runs on AKS; this Worker is the browser origin.
+on:
+  pull_request:
+    paths:
+      - 'deploy/cloudflare/**'
+      - '.github/workflows/deploy-cloudflare.yml'
+      - '.github/workflows/deploy-cloudflare-reusable.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/cloudflare/**'
+      - '.github/workflows/deploy-cloudflare.yml'
+      - '.github/workflows/deploy-cloudflare-reusable.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare-primitives
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Wrangler dry run
+        run: npx --yes wrangler@4 deploy --dry-run
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/deploy-cloudflare-reusable.yml
+    secrets: inherit
