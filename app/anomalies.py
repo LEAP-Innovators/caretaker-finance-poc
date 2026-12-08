@@ -184,16 +184,22 @@ def review_for(caller: access.Caller, person_id: str, month_: str, show: str = "
         items = [_spike_item(s, person_id, month_, caller.may("receipts:write")) for s in picture["spikes"]] + items
     who = name["name"] if name else "this resident"
     when = date.fromisoformat(month_ + "-01").strftime("%B %Y")
-    count = len(rows) + (len(picture["spikes"]) if show != "no_bill" else 0)
-    tiles = [{"label": "Exceptions", "value": str(count)}]  # the number the sentence gives; the rest are parts of it
+    spikes = len(picture["spikes"]) if show != "no_bill" else 0
+    count = len(rows) + spikes
+    # "Exceptions" is the same number as on the Reconciliation page: the month's open transaction exceptions. A
+    # spending variance is about a category, not a transaction, so it is counted and named apart, never inside it.
+    tiles = [{"label": "Exceptions", "value": str(len(rows))}]
     missing = picture["kinds"].get("missing_receipt", 0)
     if missing:
         tiles.append({"label": "Missing receipts", "value": str(missing)})
-    if picture["spikes"] and show != "no_bill":
-        tiles.append({"label": "Spending variances", "value": str(len(picture["spikes"]))})
+    if spikes:
+        tiles.append({"label": "Spending variances", "value": str(spikes)})
     what = {"all": "to review", "anomaly": "to review", "no_bill": "with a missing receipt"}[show]
     if items:
-        answer = (f"{_plural(count, 'exception', 'exceptions')} {what} for {who}, {when}. Open one to review it, then "
+        parts = [_plural(len(rows), "exception", "exceptions")] if rows else []
+        if spikes:
+            parts.append(_plural(spikes, "spending variance", "spending variances"))
+        answer = (f"{' and '.join(parts)} {what} for {who}, {when}. Open one to review it, then "
                   f"resolve it or reconcile it.")
     else:
         answer = f"Nothing {what} for {who}, {when}."

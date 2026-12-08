@@ -139,6 +139,9 @@ def test_a_model_call_goes_through_the_gateway_and_is_traced(monkeypatch, tmp_pa
     for name in ("LITELLM_URL", "LITELLM_KEY", "MODEL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         monkeypatch.delenv(name, raising=False)
     env.load()
+    # Only the gateway's own entry is checked here: with the app's tracing also on (LANGFUSE_HOST in .env), the call
+    # would sit inside the app's trace, without the session this test looks for.
+    monkeypatch.delenv("LANGFUSE_HOST", raising=False)
     session = f"test-{uuid.uuid4().hex[:8]}"
     message = llm.chat([{"role": "user", "content": "Category for milk?"}], purpose="receipts.category",
                        model="poc-check", session=session)
