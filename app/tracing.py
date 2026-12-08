@@ -115,6 +115,14 @@ def usage(reply: dict) -> dict | None:
         return None
     named = {"input": counts.get("prompt_tokens"), "output": counts.get("completion_tokens"),
              "total": counts.get("total_tokens")}
+    # Input the provider served from its cache (the same opening text as an earlier call) is billed at a quarter of
+    # the price: counted apart, so Langfuse's cost for the call is what it really cost.
+    details = counts.get("prompt_tokens_details")
+    cached = details.get("cached_tokens") if isinstance(details, dict) else None
+    if isinstance(cached, int) and not isinstance(cached, bool) and isinstance(named["input"], int) and (
+            0 < cached <= named["input"]):
+        named["input"] -= cached
+        named["input_cached_tokens"] = cached
     return {key: value for key, value in named.items() if isinstance(value, int)} or None
 
 

@@ -59,6 +59,23 @@ def _group_name(group_by: str, name: str) -> str:
     return name[:1].upper() + name[1:] if group_by == "category" else name
 
 
+def _bill_row(bill: dict, category: str | None) -> tuple[int | None, dict]:
+    """One receipt's bar: (its cents, the row). Asked about one category, the bar is that category's part of the
+    receipt and says what the whole receipt came to, so it never shows a figure the answer does not add up."""
+    items = bill.get("items", [])
+    cents = bill.get("total_cents")
+    whole = ""
+    if category:
+        part = [i for i in items if i.get("category") == category and i.get("amount_cents") is not None]
+        if part:
+            items = part
+            cents = sum(i["amount_cents"] for i in part)
+            if bill.get("total_cents") is not None and bill["total_cents"] != cents:
+                whole = f"of {_money(bill['total_cents'])}"
+    note = " · ".join(p for p in (_day(bill.get("bill_date")), ", ".join(i["item"] for i in items[:3]), whole) if p)
+    return cents, {"name": bill["shop"], "value": _money(cents) if cents is not None else "Not known yet", "note": note}
+
+
 def build(trace: list[dict], names: dict[str, str]) -> dict | None:
     """The picture for one answer from its look-ups (`trace` entries with the result under "seen")."""
     tiles: list[dict] = []
@@ -107,12 +124,10 @@ def build(trace: list[dict], names: dict[str, str]) -> dict | None:
         elif name == "list_bills" and seen.get("bills"):
             tile("Receipts", str(seen.get("bill_count", len(seen["bills"]))))
             if bars is None:
-                top = max([b.get("total_cents") or 0 for b in seen["bills"]] + [1])
+                rows = [_bill_row(b, arguments.get("category")) for b in seen["bills"][:MAX_BARS]]
+                top = max([cents or 0 for cents, _ in rows] + [1])
                 bars = {"title": "Receipts", "rows": [
-                    {"name": b["shop"], "value": _money(b["total_cents"]) if b.get("total_cents") is not None
-                     else "Not known yet", "note": " · ".join(p for p in (_day(b.get("bill_date")), ", ".join(
-                         i["item"] for i in b.get("items", [])[:3])) if p),
-                     "share": round((b.get("total_cents") or 0) / top, 3)} for b in seen["bills"][:MAX_BARS]]}
+                    {**row, "share": round((cents or 0) / top, 3)} for cents, row in rows]}
             pages.setdefault("receipts", month)
         elif name == "compare_spending" and "first" in seen:
             both = [seen["first"], seen["second"]]

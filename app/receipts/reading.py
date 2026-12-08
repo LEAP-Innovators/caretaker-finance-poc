@@ -140,9 +140,11 @@ def content(result: dict) -> str:
 
 # ---------------------------------------------------------------------------------------------------- amounts, dates
 
-# A US amount as printed: 52.73, $1,250.50, -1.00. Three decimals or a digit after the cents is not an amount. A
-# letter right before it is allowed: the reader sometimes drops the space ("TAX2.26").
-MONEY = re.compile(r"(?<![\d.,])(-?)\$?\s?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d])(?!,\d)")
+# A US amount as printed: 52.73, $1,250.50, -1.00, or whole dollars with the dollar sign ($25: without the sign a whole
+# number is a count, a lane or a code). Three decimals or a digit after the cents is not an amount. A letter right
+# before it is allowed: the reader sometimes drops the space ("TAX2.26").
+MONEY = re.compile(r"(?<![\d.,])(-?)(?:\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?![\d,]|\.\d)"
+                   r"|\$?\s?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d])(?!,\d))")
 MONTHS = {name: number for number, names in enumerate(
     (("jan", "january"), ("feb", "february"), ("mar", "march"), ("apr", "april"), ("may",), ("jun", "june"),
      ("jul", "july"), ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"), ("nov", "november"),
@@ -168,8 +170,8 @@ def amounts(text: str) -> list[tuple[str, int | None]]:
     """Every amount on a line, as printed, with its cents (None for a negative one: never a bill amount)."""
     found = []
     for match in MONEY.finditer(spaced(text)):
-        sign, whole, part = match.groups()
-        value = int(whole.replace(",", "")) * 100 + int(part)
+        sign, dollars, whole, part = match.groups()
+        value = int((dollars or whole).replace(",", "")) * 100 + int(part or 0)
         found.append((match.group().strip(), None if sign or value > 10**11 else value))
     return found
 
@@ -206,7 +208,8 @@ TRAILING_COUNT = re.compile(r"\s*(?<![\d.])\d+(?:\.\d+)?\s*(?:lbs?|kg|oz|g)?\s*[
 
 def quantity_of(text: str) -> tuple[str | None, int | None]:
     """"2 x 19.00" or "2.5 lb @ 3.50" on an item line: the quantity as printed and where it starts. A zero is none."""
-    match = re.search(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:lbs?|kg|oz|g)?\s*[x×@]\s*\$?\d+\.\d{2}(?!\d)", text, re.I)
+    match = re.search(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:lbs?|kg|oz|g)?\s*[x×@]\s*(?:\$?\d+\.\d{2}|\$\d+)(?!\d)", text,
+                      re.I)
     if not match:
         return None, None
     number = match[1].rstrip("0").rstrip(".") if "." in match[1] else match[1].lstrip("0") or "0"
@@ -226,15 +229,76 @@ SUMMARY = _words(r"sub\s*-?\s*total", "total", "tax", "gst", "hst", "pst", "vat"
 TOTAL = _words(r"grand\s+total", "total", r"amount\s+due", r"balance\s+due")
 NOT_TOTAL = _words(r"sub\s*-?\s*total", r"total\s+(?:savings?|saved|discounts?|items?|qty|quantity|tax)",
                    r"items?\s+total")
+SUBTOTAL = _words(r"sub\s*-?\s*total")
+#: Money taken off, never an item, on a line between two subtotals.
+TAKEN_OFF = _words("coupons?", "savings?", "saved", "discounts?", "promo", "promotion", "rebate")
 TAX = _words("tax", "gst", "hst", "pst", "vat")
 TOTAL_TAX = _words(r"total\s+tax", r"tax\s+total")
 NOT_SHOP = _words("receipt", "welcome", "thank", r"store\s*#", "tel", "phone", r"www\.", r"\.com")
-CARD = _words("card", "visa", r"master\s*card", "amex", r"american\s+express", "discover", "debit", "credit")
+CARD = _words("card", "visa", r"master\s*card", "mcard", "amex", r"american\s+express", "discover", "debit", "credit")
 CASH = _words("cash")
 
 
 def _line(lines: list[dict], index: int, value) -> dict:
     return {"value": value, "line": index, "confidence": float(lines[index].get("confidence") or 0)}
+
+
+def _letters(text: str) -> int:
+    return len(re.findall(r"[A-Za-z]", text))
+
+
+#: A product code printed before or after an item's name ("SW FIGURES 065356920144", "212-04-0123 TIDE"): seven or
+#: more digits, dashes allowed. Shorter numbers are part of the name ("Vitamin D 1000").
+PRODUCT_CODE = re.compile(r"^\d[\d-]{5,}\d(?=\s)|(?<=\s)\d[\d-]{5,}\d$")
+
+
+def item_name(text: str) -> str:
+    """An item's name as printed, without its product code and loose punctuation at the ends."""
+    name = text.strip(" -:$")
+    return PRODUCT_CODE.sub("", name).strip(" -:$") or name
+
+
+def _name_before_amounts(text: str) -> str | None:
+    """An item line's name: the words before its count or its first amount; None when there are no words there (an
+    amounts-only line, "2.04 lb @ 0.59  1.20" or "x 3.00  3.00")."""
+    at = quantity_of(text)[1]
+    match = MONEY.search(text)
+    cut = at if at is not None else match.start() if match else len(text)
+    name = item_name(text[:cut])
+    return name if _letters(name) >= 2 else None
+
+
+def _name_only(text: str) -> bool:
+    """A line that is a name alone: words, and no amount or date (the first line of an item over two lines)."""
+    return _letters(text) >= 2 and not amounts(text) and not day_of(text) and not SUMMARY.search(text)
+
+
+def _amount_below(texts: list[str], label: int) -> bool:
+    """Line [label] has words and no amount, and the next line has amounts and no words: the label's amount."""
+    return (label + 1 < len(texts) and _letters(texts[label]) >= 2 and not amounts(texts[label])
+            and bool(amounts(texts[label + 1])) and _letters(texts[label + 1]) == 0)
+
+
+def _whole_tax(texts: list[str], index: int) -> bool:
+    """Line [index] is the receipt's whole tax: its total tax line, or its only tax line. One of several tax lines
+    (state and city, "TAX 1" and "TAX 3") is never the bill's tax."""
+    taxes, whole = [], []
+    for i, text in enumerate(texts):
+        if not TAX.search(text) or (TOTAL.search(text) and not TOTAL_TAX.search(text)):
+            continue
+        # A tax line's amount is on it, or alone on the next line ("TAX" / "0.54").
+        at = i if amounts(text) else i + 1 if _amount_below(texts, i) else None
+        if at is not None:
+            taxes.append(at)
+            if TOTAL_TAX.search(text):
+                whole.append(at)
+    return index in whole if whole else taxes == [index]
+
+
+def _two_lines(texts: list[str], name: int, priced: int) -> bool:
+    """[name] and [priced] are one item over two lines: the name alone, then its amounts alone on the next line."""
+    return (priced == name + 1 and _name_only(texts[name]) and bool(amounts(texts[priced]))
+            and _name_before_amounts(texts[priced]) is None)
 
 
 def by_words(lines: list[dict]) -> dict:
@@ -244,6 +308,9 @@ def by_words(lines: list[dict]) -> dict:
 
     totals = [(i, cents) for i, text in enumerate(texts) if TOTAL.search(text) and not NOT_TOTAL.search(text)
               for _, cents in amounts(text)[-1:] if cents is not None]
+    # "TOTAL" alone, its amount alone on the next line.
+    totals += [(i + 1, cents) for i, text in enumerate(texts) if TOTAL.search(text) and not NOT_TOTAL.search(text)
+               and _amount_below(texts, i) for _, cents in amounts(texts[i + 1])[-1:] if cents is not None]
     found["total_cents"] = _line(lines, *max(totals, key=lambda t: t[1])) if totals else None
 
     taxes = [(i, cents) for i, text in enumerate(texts) if TAX.search(text) and (TOTAL_TAX.search(text) or
@@ -260,20 +327,28 @@ def by_words(lines: list[dict]) -> dict:
                  and not re.match(r"\s*\d", text)), None)
     found["merchant"] = _line(lines, shop, texts[shop].strip()) if shop is not None else None
 
-    end = next((i for i, text in enumerate(texts) if SUMMARY.search(text)), len(texts))
-    start = max([shop if shop is not None else -1] + [i for i, _ in dates if i < end]) + 1
+    summary = next((i for i, text in enumerate(texts) if SUMMARY.search(text)), len(texts))
+    # Some shops print a subtotal part-way through the items (Walmart: two items, SUBTOTAL, one more, SUBTOTAL, TAX):
+    # the items then go on to the last subtotal before the tax or total.
+    closing = next((i for i, text in enumerate(texts) if SUMMARY.search(text) and not SUBTOTAL.search(text)),
+                   len(texts))
+    subtotals = [i for i in range(summary, closing) if SUBTOTAL.search(texts[i])]
+    end = subtotals[-1] if len(subtotals) > 1 else summary
+    start = max([shop if shop is not None else -1] + [i for i, _ in dates if i < summary]) + 1
     items = []
     for i in range(start, end):
         text = texts[i]
         priced = amounts(text)
-        if not priced or len(re.findall(r"[A-Za-z]", text)) < 2:
+        if not priced or (i >= summary and (SUMMARY.search(text) or TAKEN_OFF.search(text))):
             continue
-        quantity, at = quantity_of(text)
-        cut = at if at is not None else MONEY.search(text).start()
-        description = text[:cut].strip(" -:$")
-        if not description:
-            continue
-        items.append({"description": description, "total_cents": priced[-1][1], "quantity": quantity, "line": i})
+        quantity, _ = quantity_of(text)
+        description, line = _name_before_amounts(text), i
+        if description is None:
+            # An item over two lines: its name alone on the line above, its amounts alone on this one.
+            if i - 1 < start or not _name_only(texts[i - 1]):
+                continue
+            description, line = item_name(texts[i - 1]), i - 1
+        items.append({"description": description, "total_cents": priced[-1][1], "quantity": quantity, "line": line})
     found["items"] = items[:MAX_ITEMS]
     found["summary"] = end  # payment words count only from here on: "Greeting card" is an item, not a payment
 
@@ -294,7 +369,8 @@ Reply with one JSON object only, no other text:
  "items": [{"line": n, "description": "the item, exactly as printed", "quantity": "the count bought, a number only (2 for '2 x 3.49'), or null",
             "amount": "the line's own amount (its last one, not a unit price), exactly as printed"}]}
 Use null for anything the receipt does not print. Give text and amounts exactly as printed: never compute, round,
-convert or reword them. Subtotal, tax, total, tender (cash or card) and change lines are not items."""
+convert or reword them. Subtotal, tax, total, tender (cash or card) and change lines are not items, but items may go
+on after a subtotal line: list every item. When several tax lines print and none is their total, tax is null."""
 
 
 def picked_by_model(lines: list[dict]) -> dict | None:
@@ -330,7 +406,16 @@ def _printed_on(lines: list[dict], pick, key: str) -> tuple[int, str] | None:
     printed = " ".join(str(lines[index].get("text", "")).split())
     wanted = " ".join(said.split())
     at = printed.lower().find(wanted.lower()) if len(printed.lower()) == len(printed) else printed.find(wanted)
-    return (index, printed[at:at + len(wanted)]) if at >= 0 else None
+    if at < 0:
+        return None
+    hit = printed[at:at + len(wanted)]
+    if key == "amount":
+        if at > 0 and printed[at - 1] == "$" and not hit.startswith("$"):
+            hit = "$" + hit  # "$25" printed, "25" said: the sign is part of the amount
+        # A whole amount as printed, never a piece of one ("2.50" out of "12.50", "$1" out of "$10").
+        if re.sub(r"[\s$]", "", hit) not in {re.sub(r"[\s$]", "", shown) for shown, _ in amounts(printed)}:
+            return None
+    return index, hit
 
 
 def checked(lines: list[dict], picked: dict | None) -> dict:
@@ -342,20 +427,40 @@ def checked(lines: list[dict], picked: dict | None) -> dict:
         found["merchant"] = _line(lines, hit[0], hit[1])
     if (hit := _printed_on(lines, picked.get("date"), "text")) and (day := day_of(hit[1])):
         found["date"] = _line(lines, hit[0], day)
+    texts = [spaced(str(line.get("text", ""))) for line in lines]
     for key, name in (("total_cents", "total"), ("tax_cents", "tax")):
-        hit = _printed_on(lines, picked.get(name), "amount")
+        pick = picked.get(name)
+        hit = _printed_on(lines, pick, "amount")
+        if not hit and isinstance(pick, dict) and isinstance(pick.get("line"), int) and not isinstance(
+                pick.get("line"), bool) and 0 <= pick["line"] < len(lines) and _amount_below(texts, pick["line"]):
+            hit = _printed_on(lines, {**pick, "line": pick["line"] + 1}, "amount")  # named the label's line
+        if hit and key == "tax_cents" and not _whole_tax(texts, hit[0]):
+            continue
         if hit and (value := cents_of(hit[1])) is not None:
             found[key] = _line(lines, hit[0], value)
     items = []
-    for pick in picked.get("items") if isinstance(picked.get("items"), list) else []:
-        described, priced = _printed_on(lines, pick, "description"), _printed_on(lines, pick, "amount")
-        if not described or not priced or described[0] != priced[0]:
+    picks = picked.get("items") if isinstance(picked.get("items"), list) else []
+    held = 0  # picks that hold up: kept, or the same printed item named again
+    for pick in picks:
+        described = _printed_on(lines, pick, "description")
+        priced = _printed_on(lines, pick, "amount")
+        if described and not priced and isinstance(pick, dict):
+            # An item over two lines: the model names the name's line; its amount is on the next one.
+            priced = _printed_on(lines, {**pick, "line": described[0] + 1}, "amount")
+        elif priced and not described and isinstance(pick, dict) and priced[0] > 0:
+            # ... or names the amount's line; the name is then on the line before.
+            described = _printed_on(lines, {**pick, "line": priced[0] - 1}, "description")
+        if not described or not priced or _letters(described[1]) < 2:  # "x" is not an item's name
+            continue
+        if described[0] != priced[0] and not _two_lines(texts, described[0], priced[0]):
             continue
         # The line's own amount is its last one: "2 @ 8.99  17.98" costs 17.98, never the unit price.
-        last = amounts(str(lines[priced[0]].get("text", "")))[-1:]
+        last = amounts(texts[priced[0]])[-1:]
+        # A unit price given for it means the model misread the line: its pick is dropped, never mended (E4), so a
+        # reply that does not hold up leaves the draft to the words.
         if not last or re.sub(r"[\s$]", "", last[0][0]) != re.sub(r"[\s$]", "", priced[1]):
             continue
-        text = str(lines[described[0]].get("text", ""))
+        text = " ".join(str(lines[n].get("text", "")) for n in sorted({described[0], priced[0]}))
         quantity = pick.get("quantity")
         quantity = str(quantity).strip() if isinstance(quantity, (str, int, float)) and not isinstance(quantity, bool) else None
         if quantity is not None:
@@ -367,10 +472,17 @@ def checked(lines: list[dict], picked: dict | None) -> dict:
         # The count as the words read it on this line, when the model gave none it could stand by.
         quantity = quantity or quantity_of(spaced(text))[0]
         # A count run into the name ("Cough drops2x") is the count, not part of the name.
-        description = TRAILING_COUNT.sub("", described[1]) or described[1]
+        # The count and unit price given with the name ("T-Shirt 2x 7.99") are not part of the name either.
+        description = _name_before_amounts(described[1]) or item_name(described[1])
+        description = TRAILING_COUNT.sub("", description) or description
+        held += 1
+        if any(item["line"] == described[0] for item in items):
+            continue  # one printed item is one item, however often the model names it
         items.append({"description": description, "total_cents": cents_of(priced[1]), "quantity": quantity,
                       "line": described[0]})
-    if items:
+    # One pick that does not hold up and the model's list is not used: kept, it would leave that item out of the
+    # draft without a word. The words' items stand instead.
+    if items and held == len(picks):
         found["items"] = items[:MAX_ITEMS]
     if isinstance(picked.get("receipts"), int) and not isinstance(picked.get("receipts"), bool):
         found["receipts"] = picked["receipts"]
@@ -418,6 +530,8 @@ def draft_fields(result: dict, vendors: list[dict] | None = None) -> dict:
     values: dict = {key: (pick["value"] if pick else None) for key, pick in picks.items()}
     confidence = {key: (round(pick["confidence"], 3) if pick else 0) for key, pick in picks.items()}
     if isinstance(values["merchant"], str):
+        # A logo's star between letters is no part of the name: "WAL*MART" is Walmart, not "Wal Mart".
+        values["merchant"] = re.sub(r"(?<=[A-Za-z])[*★☆](?=[A-Za-z])", "", values["merchant"])
         values["merchant"] = PAN.sub("[redacted]", values["merchant"])[:200]
     text = PAN.sub("[redacted]", content(result))
     codes = set(CURRENCY.findall(text))

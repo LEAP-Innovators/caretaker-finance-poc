@@ -70,6 +70,18 @@ def test_off_without_all_three_settings(monkeypatch):
         assert tracing.gateway_ids() == {}
 
 
+def test_cached_input_is_counted_apart_so_the_cost_is_right():
+    reply = {"usage": {"prompt_tokens": 3273, "completion_tokens": 77, "total_tokens": 3350,
+                       "prompt_tokens_details": {"cached_tokens": 3072}}}
+    assert tracing.usage(reply) == {"input": 201, "input_cached_tokens": 3072, "output": 77, "total": 3350}
+    assert tracing.usage({"usage": {"prompt_tokens": 323, "completion_tokens": 119, "total_tokens": 442,
+                                    "prompt_tokens_details": {"cached_tokens": 0}}}) == {
+        "input": 323, "output": 119, "total": 442}
+    for odd in (None, "x", True, 9999):  # not a count, or more than the input: left out
+        assert tracing.usage({"usage": {"prompt_tokens": 10, "completion_tokens": 1, "total_tokens": 11,
+                                        "prompt_tokens_details": {"cached_tokens": odd}}})["input"] == 10
+
+
 def test_a_question_is_one_trace_with_its_look_ups_and_model_calls(client, azure, spans):
     result = service.ask("ch_trace", "How did November go?", "p_a", "c_1", "2026-12-03")
     assert result["answer"].startswith("Here is November")
