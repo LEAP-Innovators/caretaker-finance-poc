@@ -151,6 +151,17 @@ def test_the_anomaly_colour_lists_missing_bills_too(client):
     assert client.get(url + "everything").status_code == 422
 
 
+def test_a_missing_receipt_names_the_merchant_on_the_statement(client):
+    """Live, 8 Dec: the chat said "The transaction of $52.73 on Nov 15 has no receipt" and never which merchant; the
+    Reconciliation page did. The chat names it too, for exceptions kept before this as well (their words are stored)."""
+    statement(client)
+    said = [i["detail"] for i in items(client.get("/anomalies/review?person_id=p_a&month=2026-11").json())
+            if i["what"] == "Missing receipt"]
+    assert ("The WAL-MART #5521 transaction of $52.73 on Nov 15 has no receipt. Upload the receipt if you have it."
+            in said), said
+    assert all(" transaction of $" in text and not text.startswith("The transaction of") for text in said), said
+
+
 def test_a_reader_can_open_but_not_clear(client):
     statement(client)
     a_copy(client)

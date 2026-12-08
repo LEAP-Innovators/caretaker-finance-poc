@@ -57,8 +57,14 @@ def _js(path: Path):
     code = re.sub(r"(?m)(^|[^:\\'\"])//[^\n]*", lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), code)
     for m in LITERAL.finditer(code):
         value = next(g for g in m.groups() if g is not None)
-        for part in re.split(r"\$\{[^}]*\}", value):  # template text around each ${...}
-            yield code.count("\n", 0, m.start()) + 1, part
+        line = code.count("\n", 0, m.start()) + 1
+        parts = re.split(r"\$\{[^}]*\}", value)  # template text around each ${...}
+        for part in parts:
+            yield line, part
+        # One word beside a ${...} is part of a sentence, not a key: `${shop} bill${total}` once named a chat. Read
+        # again with a word standing in for each ${...}, unless the template is an address or a key ("bills/${id}").
+        if m.group(3) is not None and len(parts) > 1 and not any(bad(p) for p in parts) and not re.search(r"[/_=#.:-]\$\{|\}[/_=#.-]|^[\w-]+\$\{", value):
+            yield line, " Value ".join(parts)
 
 
 def _html(path: Path):
@@ -104,6 +110,11 @@ def test_the_scan_catches_an_old_word_coming_back(tmp_path):
         assert expected in found, found
     assert "comment" not in found and "docstring" not in found and "select" not in found and "Detector" not in found
     assert len(found.splitlines()) == 6, found
+    # One old word beside a ${...} is caught too (a chat was once named "CVS Pharmacy bill · $23.10"); an address is not.
+    (tmp_path / "title.js").write_text('const t = `${shop || "A"} bill${total}`;\nconst u = `bills/${id}/photo`;\n'
+                                       "const k = `bill-${id}`;\n", encoding="utf-8")
+    assert [f for f in findings(tmp_path) if "title.js" in f] == [
+        "title.js:1: 'bill' in 'Value  bill Value'"], findings(tmp_path)
 
 
 def test_the_model_is_told_the_terms_and_agents_can_read_them(client):

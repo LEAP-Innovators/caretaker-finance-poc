@@ -299,10 +299,23 @@ def tasks(rows: list[dict], month: str | None, writable: bool, limit: int = MAX_
                                shop=row.get("shop"), total_cents=row.get("bill_total_cents")))
         if kind in LINE_KINDS or kind not in KINDS:
             acts.append(action("Review", "review", month=review_month))
-        items.append({"what": what, "detail": row.get("detail") or "", "bill_id": row.get("bill_id"),
+        items.append({"what": what, "detail": _said(row), "bill_id": row.get("bill_id"),
                       "month": review_month, "actions": acts})
     more = f"and {len(rows) - limit} more in Reconciliation" if len(rows) > limit else None
     return items, more
+
+
+NO_MERCHANT = "The transaction of "
+
+
+def _said(row: dict) -> str:
+    """The exception's words. A missing receipt's words name no merchant (there is no receipt to name it), so the
+    merchant on the statement is put in: "The WAL-MART #5521 transaction of $52.73 on Nov 15 has no receipt." Done
+    here, not where the words are stored, so exceptions kept earlier say it too."""
+    detail, merchant = row.get("detail") or "", (row.get("description") or "").strip()
+    if row.get("kind") == "missing_receipt" and merchant and detail.startswith(NO_MERCHANT):
+        return f"The {merchant} transaction of {detail[len(NO_MERCHANT):]}"
+    return detail
 
 
 KINDS = {"duplicate_bill": "Possible duplicate", "missing_receipt": "Missing receipt",

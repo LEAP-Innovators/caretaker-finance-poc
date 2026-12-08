@@ -294,7 +294,8 @@ SAME = {"haircut": "hair", "haircuts": "hair", "barber": "hair", "salon": "hair"
         "phone": "telephone", "cellphone": "telephone", "tv": "television", "present": "gifts", "presents": "gifts",
         "clothes": "clothing", "money": "funds", "allowance": "personal needs", "bank": "account",
         "loan": "lend", "borrow": "lend", "died": "death", "passed": "death", "leaves": "discharge",
-        "private": "general", "statement": "statements quarterly", "often": "quarterly"}
+        "private": "general", "statement": "statements quarterly", "often": "quarterly",
+        "mix": "commingling", "mixed": "commingling", "mixing": "commingling"}
 ONLY_MEANT = {"often"}  # "how often" asks for a schedule; the word itself would match any section that says "often"
 
 
@@ -444,6 +445,7 @@ def _by_model(question: str, found: dict, caller_id: str) -> str | None:
 # quote. "42 CFR 483.10" and "(f)(11)" never end a sentence; a run of marks after a full stop stays with its sentence.
 SENTENCE_END = re.compile(r"(?<=[.!?])[\"”']?\s+(?=[\"“A-Z])")
 WORD = re.compile(r"[a-z]{4,}")
+SHORT_WORD = re.compile(r"\b[a-z]{3}\b")  # a policy's three-letter words ("mix", "pay"), matched whole only
 # Words that carry no claim of their own, so they are not looked for in the source.
 PLAIN = {"this", "that", "these", "those", "they", "their", "them", "there", "with", "from", "into", "also", "must",
          "should", "shall", "will", "would", "could", "have", "been", "being", "does", "done", "each", "only", "such",
@@ -474,11 +476,12 @@ def _cited_throughout(text: str, sources: list[dict]) -> bool:
         # A section's title is part of what the model read ("... residents whose care is funded by Medicaid").
         source = " ".join(f"{by_number[int(m)].get('title') or ''} {by_number[int(m)]['text']}"
                           for m in marks if int(m) in by_number).casefold()
-        stems = {word[:5] for word in WORD.findall(source)}
-        # A word is found as written or as the policies say it ("kept" is "retain" there).
-        own = [(word[:5], SAME.get(word, word).split()[0][:5]) for word in WORD.findall(sentence.casefold())
+        stems = {word[:5] for word in WORD.findall(source)} | {_stem(word) for word in SHORT_WORD.findall(source)}
+        # A word is found as written, as the policies say it ("kept" is "retain" there), or in another form of the
+        # policy's own word ("mixed" where it says "mix").
+        own = [(word[:5], SAME.get(word, word).split()[0][:5], _stem(word)) for word in WORD.findall(sentence.casefold())
                if word not in PLAIN]
-        if not marks or (own and sum(a in stems or b in stems for a, b in own) / len(own) < SUPPORTED):
+        if not marks or (own and sum(any(form in stems for form in forms) for forms in own) / len(own) < SUPPORTED):
             return False
     return True
 

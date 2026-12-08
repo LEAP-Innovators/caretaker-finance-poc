@@ -119,12 +119,19 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     saw_data = False  # a look-up found something (not refused, not empty)
     steps = trace if trace is not None else []  # what each look-up found, refusals included
     lookups = 0
+    sent_back = False
     reply = Reply()
     try:
         while True:
             offer = [t.spec() for t in tools] if lookups < max_lookups else None
             reply = complete(messages, offer)
             if not reply.calls or offer is None:
+                # An answer from memory that the guards would replace: sent back once to be looked up.
+                if offer and not lookups and not sent_back and from_memory(reply.text, tuple(by_name), cents):
+                    sent_back = True
+                    messages += [{"role": "assistant", "content": (reply.text or "")[:900]},
+                                 {"role": "system", "content": LOOK_UP_FIRST}]
+                    continue
                 break
             messages.append({"role": "assistant", "content": reply.text or None, "tool_calls": [
                 {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
@@ -185,6 +192,20 @@ def answer(question: str, tools: list[Tool], *, person_id: str | None = None, to
     if text.startswith(CANT_SEE):
         return {"answer": text, "figures": [], "bill_ids": [], "tools_used": used}
     return {"answer": text, "figures": figures, "bill_ids": bill_ids, "tools_used": used}
+
+
+LOOK_UP_FIRST = ("You answered without a look-up. Call the look-up that fits this question now, then answer only from "
+                 "what it returns.")
+
+
+def from_memory(text: str, tool_names: tuple[str, ...], known_cents: set[int]) -> bool:
+    """An answer given with no look-up that would be replaced by "I can't see that yet": it names a dollar amount no
+    earlier answer gave, or says itself that it cannot see. Off topic and a change request are answers already."""
+    marks = (text or "").upper()
+    if OFF_TOPIC_MARK in marks or CHANGE_MARK in marks:
+        return False
+    said = plain(text, tool_names).replace("’", "'")
+    return said.startswith("I can't see that") or any(c not in known_cents for c in dollars_in(said))
 
 
 def run(tool: Tool | None, call: Call, cents: set[int], bill_ids: list[str], used: list[str],

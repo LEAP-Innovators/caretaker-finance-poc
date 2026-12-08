@@ -220,3 +220,29 @@ def test_a_question_runs_as_a_workflow_through_the_gateway_into_langfuse(live_en
             return
         time.sleep(1)
     pytest.fail("the chat's model call never reached Langfuse")
+
+
+@temporal_up
+def test_a_graph_that_cannot_be_written_ends_the_whole_sync_without_a_failed_run():
+    """Live, 8 Dec: the hosted database had no Apache AGE yet, so every start of the app left a red failed
+    graph-sync-all run in Temporal. The graph is optional (answers use meaning and words without it), so the whole
+    sync ends the way a saved receipt's does: completed, saying the graph is behind."""
+    import asyncio
+    from temporalio import activity
+    from temporalio.client import Client
+    from temporalio.exceptions import ApplicationError
+    from temporalio.worker import Worker
+    from app.flows.workflows import SyncGraph, SyncRequest
+
+    @activity.defn(name="graph.sync")
+    async def no_graph(request: SyncRequest) -> dict:
+        raise ApplicationError("graph_unavailable", 503, type="graph_unavailable", non_retryable=True)
+
+    async def run() -> dict:
+        client = await Client.connect("localhost:7233", namespace="default")
+        queue = f"test-{uuid.uuid4().hex[:8]}-flows"
+        async with Worker(client, task_queue=queue, workflows=[SyncGraph], activities=[no_graph]):
+            return await client.execute_workflow(SyncGraph.run, SyncRequest(), id=f"{queue}-graph-sync-all",
+                                                 task_queue=queue)
+
+    assert asyncio.run(run()) == {"graph": "behind"}

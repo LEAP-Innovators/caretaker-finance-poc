@@ -353,6 +353,29 @@ def test_every_sentence_of_a_policy_answer_must_cite_a_source(policies, client, 
     assert body["by"] == "words"
 
 
+def test_a_true_opening_line_in_another_form_of_the_policys_word_is_shown(policies, client, monkeypatch):
+    """Live, 8 Dec: "Can resident money be mixed with the facility's own money?" got one quoted line, not the model's
+    answer. Its opening line ("... cannot be mixed ...") was turned down because the policies say "mix" and
+    "commingling"; and the section that forbids commingling was not among the sources."""
+    from app import access, llm
+    from app.safe import service
+    question = "Can resident money be mixed with the facility's own money?"
+    found = {service.cite(s): s["n"] for s in service.search(access.caller("c_1"), question, meaning=False)["sources"]}
+    assert {"42 CFR 483.10 (f)(10)(iii)", "SSA payee guide, Collective Accounts"} <= set(found), found
+    marks = f"[{found['42 CFR 483.10 (f)(10)(iii)']}][{found['SSA payee guide, Collective Accounts']}]"
+    monkeypatch.setattr(llm, "on", lambda: True)
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {
+        "content": "Resident money cannot be mixed with the facility's own money. The facility's system must preclude "
+                   f"any commingling of resident funds with facility funds {marks}."})
+    body = client.post("/safe/ask", json={"question": question}, headers={"X-Caller": "c_1"}).json()
+    assert body["by"] == "model"
+    assert {s["cite"] for s in body["sources"]} == {"42 CFR 483.10 (f)(10)(iii)", "SSA payee guide, Collective Accounts"}
+    # An opening line the sources do not hold is still turned down.
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {
+        "content": f"Families always decide where the money goes. The system must preclude any commingling {marks}."})
+    assert client.post("/safe/ask", json={"question": question}, headers={"X-Caller": "c_1"}).json()["by"] == "words"
+
+
 def test_a_starting_policy_that_was_removed_stays_removed_when_the_app_starts_again(policies, client):
     """Preserve deletion of bundled policies across restart."""
     from app.safe import service
