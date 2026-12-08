@@ -50,6 +50,17 @@ def covered(text: str) -> str:
     return NAMED_DIGITS.sub(lambda m: m.group(1) + m.group(2) + COVER, text)[:200]
 
 
+# Until 8 Dec 2026 every run of five or more digits was covered, a store number too. Lines kept then (and in backups
+# from then) read "CVS/PHARMACY #••••", and the digits are gone for good.
+EVERY_LONG_NUMBER = re.compile(r"(?<!\d)(?:\d[ -]?){4,}\d(?!\d)")
+
+
+def compared(description: str) -> str:
+    """A kept description as two uploads of one transaction are compared: with every long number covered, so a line
+    kept under the earlier rule and the same line uploaded now are one transaction, not two."""
+    return EVERY_LONG_NUMBER.sub(COVER, description)
+
+
 def read(csv_text: str, month: str) -> list[dict]:
     """The statement's lines, in file order: {"position", "line_date", "description", "amount_cents"}.
     Money out is negative, as in the file."""

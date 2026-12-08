@@ -64,6 +64,25 @@ def test_a_transaction_already_in_is_never_added_again(client):
     assert client.get(url).json()["lines"] == after["lines"]
 
 
+def test_a_transaction_kept_with_its_store_number_covered_is_not_added_again(client):
+    """Until 8 Dec every long number in a description was covered, the store's too ("CVS/PHARMACY #••••"). Those
+    lines are still in the data (and in the backups), so the same month uploaded now, with store numbers left
+    readable, must still find them: the demo's first step would otherwise add three of the 13 again."""
+    statement = (db.ROOT / "seed/statements/p_a_2026-11.csv").read_text(encoding="utf-8")
+    send = lambda: client.post(  # noqa: E731
+        "/reconcile/statements", data={"person_id": "p_a", "month": "2026-11"},
+        files={"file": ("p_a_2026-11.csv", statement.encode(), "text/csv")}).json()
+    assert send()["lines"] == 13
+    old_names = {"SHELL OIL 57442": "SHELL OIL ••••", "CVS/PHARMACY #08812": "CVS/PHARMACY #••••"}
+    with db.session() as conn:
+        for now, then in old_names.items():
+            changed = conn.execute("update card_lines set description=? where person_id='p_a' and description=?",
+                                   (then, now))
+            assert changed.rowcount >= 1, f"the seed statement no longer has {now}"
+    again = send()
+    assert (again["lines"], again["already_in"]) == (0, 13)
+
+
 def test_a_refund_is_not_money_paid_by_card(client):
     url = "/reconcile/workspace?person_id=p_a&month=2026-11"
     statement = (db.ROOT / "seed/statements/p_a_2026-11.csv").read_text(encoding="utf-8").rstrip("\n")

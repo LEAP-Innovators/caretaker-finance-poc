@@ -3,7 +3,7 @@ from collections import Counter
 from temporalio import activity
 
 from .. import db, graph, tracing
-from . import checks, matching
+from . import checks, matching, statements
 from .workflows import TASK_QUEUE, WORKFLOWS, StatementRequest
 
 
@@ -39,7 +39,7 @@ def read_lines(request: StatementRequest) -> None:
 
 
 def _line_key(row) -> tuple:
-    return row["line_date"], row["description"], row["amount_cents"]
+    return row["line_date"], statements.compared(row["description"]), row["amount_cents"]
 
 
 def new_rows(conn, request: StatementRequest) -> list[dict]:
