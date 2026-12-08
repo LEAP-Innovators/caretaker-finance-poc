@@ -939,7 +939,7 @@ ${row.last}` : row.title },
       live.textContent = summary;
       toStart(turn.mine);
       const total = draft.total_cents != null ? ` · ${money(draft.total_cents)}` : "";
-      keepNote({ kind: "scan", person_id: who, question: text, title: `${draft.shop || "A"} bill${total}`, answer: summary }, ticket)
+      keepNote({ kind: "scan", person_id: who, question: text, title: `${draft.shop || "A"} receipt${total}`, answer: summary }, ticket)
         .then((kept) => { if (kept && draft.draft_id) notes.set(draft.draft_id, { chat_id: kept.chat_id, question: text }); });
     } catch (error) {
       if (ticket !== asking) return;

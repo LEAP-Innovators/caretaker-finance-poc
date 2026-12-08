@@ -10,7 +10,8 @@
     {"id": "S7", "question": "When a resident dies, how soon must their funds be conveyed?", "cite": "42 CFR 483.10 (f)(10)(v)", "says": "30 days"},
     {"id": "S8", "question": "How much should a payee set aside each month for personal needs in an institution?", "cite": "SSA payee guide, Personal Needs Spending", "says": "$30"},
     {"id": "S9", "question": "Can a payee lend a beneficiary's funds to another beneficiary?", "cite": "SSA payee guide, Limits to What a Payee May Do", "says": "Lend"},
-    {"id": "S10", "question": "Does the facility need a surety bond for resident funds?", "cite": "42 CFR 483.10 (f)(10)(vi)", "says": "surety bond"}
+    {"id": "S10", "question": "Does the facility need a surety bond for resident funds?", "cite": "42 CFR 483.10 (f)(10)(vi)", "says": "surety bond"},
+    {"id": "S11", "question": "Can resident money be mixed with the facility's own money?", "cite": "SSA payee guide, Collective Accounts", "says": "may not mix"}
   ],
   "uncovered": [
     {"id": "U1", "question": "What is the capital of France?"},

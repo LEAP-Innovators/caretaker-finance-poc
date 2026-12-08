@@ -294,6 +294,35 @@ def test_the_models_own_i_cant_see_with_a_curly_apostrophe_stays_i_cant_see():
     assert out["answer"] == guards.CANT_SEE
 
 
+def test_an_answer_given_from_memory_is_sent_back_for_a_look_up_once():
+    """Live, 8 Dec: "Why is the Millbrook Medical Supply purchase unusual?" was answered with no look-up, so the guard
+    said "I can't see that yet", though the open exceptions hold the reason. The model is told once to look it up."""
+    model = scripted(Reply("It is unusual because it cost $149.99."),
+                     calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
+                     Reply("Agnes Ellis spent $12,345.67 in November."))
+    out = answer("Why is the Millbrook purchase unusual?", TOOLS, person_id="p_a", complete=model)
+    assert out["answer"] == "Agnes Ellis spent $12,345.67 in November." and out["tools_used"] == ["spend_total"]
+    told = model.seen[1][0][-1]
+    assert told["role"] == "system" and "look-up" in told["content"] and model.seen[1][1]  # look-ups still offered
+    # Once only: a model that answers from memory again gets the fixed line.
+    stubborn = scripted(Reply("About $300."))
+    assert answer("How much?", TOOLS, complete=stubborn)["answer"] == guards.CANT_SEE and len(stubborn.seen) == 2
+    # Its own "I can't see" with nothing looked up is sent back too.
+    gave_up = scripted(Reply("I can't see that yet."), calls(("spend_total", {"person_id": "p_a", "month": "2026-11"})),
+                       Reply("Agnes Ellis spent $12,345.67 in November."))
+    assert answer("Why?", TOOLS, complete=gave_up)["tools_used"] == ["spend_total"]
+    # Off topic, a change request and an earlier figure said again are answers already: asked once.
+    for reply, prior in ((Reply("OFF_TOPIC"), None), (Reply("CHANGE_REQUEST"), None), (Reply("It was $3.78."), {378}),
+                         (Reply("Paris is the capital of France."), None)):
+        once = scripted(reply)
+        answer("x", TOOLS, complete=once, prior_cents=prior)
+        assert len(once.seen) == 1, reply
+
+
+def test_the_rules_name_the_look_up_for_why_something_is_an_exception():
+    assert "open_flags for why a receipt or a transaction is an exception or unusual" in guards.RULES
+
+
 def test_a_trace_entry_without_found_does_not_break_the_answer():
     model = scripted(calls(("refusing", {})), Reply("Hello."))
     out = answer("x", TOOLS, complete=model, trace=[{"name": "reconciliation_status", "arguments": {}}])

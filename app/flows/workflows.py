@@ -4,7 +4,8 @@
       1. reconcile.rematch_bill          card lines still waiting for a bill are matched again (reconcile/rematch.py)
       2. graph.sync                      the person's part of the graph is written again (app/graph.py). A graph that
                                          is off or down never fails the flow: the next sync catches up.
-    SyncGraph(person_id or None)         the whole graph (when the app starts), or one person's part
+    SyncGraph(person_id or None)         the whole graph (when the app starts), or one person's part; a graph that
+                                         is off or down ends it as "behind", never as a failed run
     ScanViaNexus(endpoint, request)      reads a bill through the receipts Nexus endpoint, the way any other part or
                                          team asks for it: the caller knows the endpoint name, not the receipts queue
 
@@ -67,10 +68,16 @@ class BillSaved:
 class SyncGraph:
     @workflow.run
     async def run(self, request: SyncRequest) -> dict:
-        return await workflow.execute_activity(
-            "graph.sync", request, result_type=dict, summary="Load all receipts and transactions into the graph",
-            start_to_close_timeout=timedelta(seconds=120),
-            retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=5))
+        # A graph that is off or cannot be written (a database without Apache AGE) never fails the run, as in
+        # BillSaved: the app answers without it, and the next sync catches up.
+        try:
+            written = await workflow.execute_activity(
+                "graph.sync", request, result_type=dict, summary="Load all receipts and transactions into the graph",
+                start_to_close_timeout=timedelta(seconds=120),
+                retry_policy=RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=5))
+        except ActivityError as error:
+            return {"graph": _graph_outcome(error)}
+        return {**written, "graph": "synced"}
 
 
 @workflow.defn(name="ScanViaNexus")

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -22,6 +23,7 @@ import httpx
 from fastapi import HTTPException
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import PlainTextResponse
@@ -151,7 +153,13 @@ class Mount:
     @asynccontextmanager
     async def running(self):
         server = self.builder()
-        self.app = server.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True)
+        # The MCP library takes only this machine's own name (its guard against a page elsewhere reaching a local
+        # server by another name). Hosted, the app is reached through a gateway by a name it never knows, and the
+        # sign-in stands in front of every MCP call, so the name is not checked there.
+        hosted = bool(os.environ.get("DEMO_SESSION_SECRET"))
+        self.app = server.streamable_http_app(
+            streamable_http_path="/", stateless_http=True, json_response=True,
+            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False) if hosted else None)
         try:
             async with server.session_manager.run():
                 yield

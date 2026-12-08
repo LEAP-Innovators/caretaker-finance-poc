@@ -118,3 +118,25 @@ def test_ask_gives_the_same_guarded_answer_as_the_page(served, monkeypatch):
     assert answer["answer"] == "It comes to $59.38." and answer["figures"] == [{"label": "$59.38", "cents": 5938}]
     assert len(answer["bill_ids"]) == 5 and {b["person_id"] for b in answer["bills"]} == {"p_a"}
     assert refusal(call(served, "c_1", "ask", question="x", person_id="p_b")) == "person_not_allowed"
+
+
+def test_a_hosted_app_answers_mcp_under_its_own_address_behind_the_sign_in(fresh, monkeypatch):
+    """Live, 8 Dec: on the hosted address every MCP call got 421 "Invalid Host header". The MCP library takes only
+    this machine's own name unless told; hosted, the app is reached by a name it never knows, and the sign-in stands
+    in front of it."""
+    from app import login
+    monkeypatch.setenv("DEMO_SESSION_SECRET", "s" * 32)
+    until = str(int(time.time()) + 600)
+    signed_in = {login.COOKIE: f"{until}.{login.signature(until)}"}
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    headers = {"Host": "assist.example.org", "Accept": "application/json, text/event-stream", "X-Caller": "c_1"}
+    with running_app() as url:
+        for address, tool in ((url, "list_bills"), (url.replace("/mcp/", "/safe/mcp/"), "ask_policy")):
+            assert httpx2.post(address, json=listing, headers=headers).status_code == 401  # not signed in
+            reply = httpx2.post(address, json=listing, headers=headers, cookies=signed_in)
+            assert reply.status_code == 200, reply.text
+            assert tool in reply.text
+    # On a laptop (no sign-in) the library's guard stays: a page elsewhere cannot reach the tools by another name.
+    monkeypatch.delenv("DEMO_SESSION_SECRET")
+    with running_app() as url:
+        assert httpx2.post(url, json=listing, headers=headers).status_code == 421
