@@ -213,3 +213,9 @@ create table if not exists safe_rules (           -- one rule a section states, 
   amount_cents integer                             -- the dollar figure the sentence states, when it states one
 );
 create index if not exists safe_rules_topic on safe_rules (topic);
+
+create table if not exists safe_removed_seed (     -- a starting policy someone removed: never added again at start
+  sha256      text primary key,
+  removed_by  text not null,
+  removed_at  text not null
+);

@@ -43,16 +43,30 @@ def _tidy(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
+def _pieces(paragraph: str) -> list[str]:
+    """A paragraph in pieces of at most MAX_SECTION_CHARS, cut after a sentence where one ends in the second half of
+    the piece, else after a word: every word is kept (a long paragraph is never cut short)."""
+    pieces = []
+    while len(paragraph) > MAX_SECTION_CHARS:
+        window = paragraph[:MAX_SECTION_CHARS]
+        cut = max(window.rfind(". "), window.rfind("; "))
+        cut = cut + 1 if cut > MAX_SECTION_CHARS // 2 else window.rfind(" ")
+        cut = cut if cut > 0 else MAX_SECTION_CHARS
+        pieces.append(paragraph[:cut].strip())
+        paragraph = paragraph[cut:].strip()
+    return pieces + ([paragraph] if paragraph else [])
+
+
 def _split_long(section: dict) -> list[dict]:
     text = section["text"]
     if len(text) <= MAX_SECTION_CHARS:
         return [section]
     parts, current = [], ""
-    for paragraph in text.split("\n\n"):
+    for paragraph in (piece for block in text.split("\n\n") for piece in _pieces(block)):
         if current and len(current) + len(paragraph) + 2 > MAX_SECTION_CHARS:
             parts.append(current)
             current = ""
-        current = f"{current}\n\n{paragraph}" if current else paragraph[:MAX_SECTION_CHARS]
+        current = f"{current}\n\n{paragraph}" if current else paragraph
     parts.append(current)
     return [{**section, "ref": section["ref"] if n == 1 else f"{section['ref']} (part {n})", "text": part}
             for n, part in enumerate(parts, 1)]

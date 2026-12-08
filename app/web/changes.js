@@ -7,7 +7,8 @@
 (function (root) {
   const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   const MONTH = String.raw`(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?`;
-  const AMOUNT = String.raw`\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)`;
+  // A whole amount only: "$52.735" or "52,7" is not read as $52.73 or $52 (the change is not understood instead).
+  const AMOUNT = String.raw`\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d|[.,]\d)`;
   // Between a field and its value only small words ("the total is $5", "tax should be 2.26"), so "paid by card on Nov 15"
   // never reads 15 as an amount.
   const GAP = String.raw`[\s:=]*(?:(?:is|was|to|of|should|be|now|actually|amount)\b[\s:=]*)*`;
@@ -124,8 +125,22 @@
   function parse(text, draft, categories = []) {
     const out = { fields: [], items: [], unclear: null };
     if (QUESTION.test(String(text ?? "")) && !ASK.test(String(text ?? ""))) return out;  // a question goes to the questions
-    const parts = String(text ?? "").split(/\s*(?:;|,\s+(?!\d{4}\b)|\.\s+(?=[a-z])|\band\b|\balso\b)\s*/i).filter((part) => part.trim());
-    for (const part of parts) clause(part, draft ?? {}, categories, out);
+    // Split into clauses, keeping what split them: a merchant's name may hold "and" or a comma ("Barnes and Noble",
+    // "Bed Bath and Beyond"), so the clauses after a merchant name that are no change of their own stay in the name.
+    const pieces = String(text ?? "").split(/(\s*(?:;|,\s+(?!\d{4}\b)|\.\s+(?=[a-z])|\band\b|\balso\b)\s*)/i);
+    const understood = (words) => clause(words, draft ?? {}, categories, { fields: [], items: [], unclear: null });
+    for (let i = 0; i < pieces.length; i += 2) {
+      let part = pieces[i];
+      if (!part.trim()) continue;
+      const alone = { fields: [], items: [], unclear: null };
+      if (clause(part, draft ?? {}, categories, alone) && alone.fields.some((change) => change.field === "shop")) {
+        while (i + 2 < pieces.length && pieces[i + 2].trim() && !understood(pieces[i + 2])) {
+          part += pieces[i + 1] + pieces[i + 2];
+          i += 2;
+        }
+      }
+      clause(part, draft ?? {}, categories, out);
+    }
     // The last word on a field or an item wins.
     const fields = new Map(out.fields.map((change) => [change.field, change]));
     const items = new Map(out.items.map((change) => [change.index, change]));

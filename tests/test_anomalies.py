@@ -191,7 +191,9 @@ def test_not_a_copy_counts_the_bill_again_once(client):
 def test_not_a_copy_matches_the_card_payment_still_waiting_for_that_bill(client):
     statement(client)
     space = client.get("/reconcile/workspace?person_id=p_a&month=2026-11").json()
-    missing = next(f for f in space["flags"] if f["kind"] == "missing_receipt")
+    # The CVS payment (the month has another payment with no receipt, at Walmart: a CVS receipt of the same amount
+    # would be offered for it to confirm, never matched by itself).
+    missing = next(f for f in space["flags"] if f["kind"] == "missing_receipt" and f["description"].startswith("CVS"))
     with db.session() as conn:  # the missing bill was saved, but marked as a copy of another bill
         other = conn.execute("select id from bills where person_id = 'p_a' limit 1").fetchone()["id"]
         conn.execute("""insert into bills (id, person_id, caretaker_id, shop, bill_date, total_cents, tax_cents, status,

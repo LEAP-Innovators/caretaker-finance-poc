@@ -16,9 +16,16 @@ from decimal import Decimal
 MAX_BYTES = 1_000_000
 MAX_ROWS = 5000
 COLUMNS = ["date", "description", "amount"]
-AMOUNT = re.compile(r"[+-]?\d{1,9}(?:\.\d{1,2})?")
-LONG_DIGITS = re.compile(r"(?<!\d)(?:\d[ -]?){4,}\d(?!\d)")
-MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+# An amount as printed: a sign before or after an optional dollar sign, thousands grouped by commas in threes (or none),
+# up to two decimals. "12,34" (a decimal comma) or "1,2,3" is refused, never read as 1234 or 123.
+AMOUNT = re.compile(r"(?:[+-]\$?|\$[+-]?)?(?:\d{1,3}(?:,\d{3})+|\d{1,9})(?:\.\d{1,2})?")
+# A card number (12 or more digits, spaced or not) is always covered. A shorter run is covered only after a word that
+# says it is an account, card or reference number ("ACCT 12345", "REF 98-76-54-32"): a store number stays, as the bank
+# prints it ("TARGET 00021847", "CVS/PHARMACY #08812"), so a person can tell which shop it was.
+CARD_DIGITS = re.compile(r"(?<!\d)(?:\d[ -]?){11,}\d(?!\d)")
+NAMED_DIGITS = re.compile(r"(?i)\b(acct|account|a/c|card|ref|reference|member|mbr|id|routing|iban|ending|no|nbr|number)"
+                          r"(\.?\s*[#:]?\s*(?:x+|\*+)?)(?:\d[ -]?){4,}\d(?!\d)")
+MONTH = re.compile(r"20\d{2}-(0[1-9]|1[0-2])")
 
 
 class Refused(Exception):
@@ -38,8 +45,9 @@ COVER = "••••"  # every digit hidden, the last four too, as banks show a
 
 
 def covered(text: str) -> str:
-    """The description with card and account numbers covered."""
-    return LONG_DIGITS.sub(COVER, " ".join(text.split()))[:200]
+    """The description with card and account numbers covered; store numbers stay."""
+    text = CARD_DIGITS.sub(COVER, " ".join(text.split()))
+    return NAMED_DIGITS.sub(lambda m: m.group(1) + m.group(2) + COVER, text)[:200]
 
 
 def read(csv_text: str, month: str) -> list[dict]:
@@ -68,8 +76,9 @@ def read(csv_text: str, month: str) -> list[dict]:
             except ValueError:
                 raise Refused("invalid_statement_date") from None
             insist(first <= on <= last, "statement_row_outside_month")
-            amount = row["amount"].strip().replace("$", "").replace(",", "")
+            amount = row["amount"].strip()
             insist(AMOUNT.fullmatch(amount) is not None, "invalid_statement_amount")
+            amount = amount.replace("$", "").replace(",", "")
             cents = int(Decimal(amount) * 100)
             insist(cents != 0, "invalid_statement_amount")
             lines.append({"position": position, "line_date": on.isoformat(), "description": covered(row["description"]),

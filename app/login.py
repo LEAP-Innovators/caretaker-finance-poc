@@ -64,7 +64,8 @@ def install(app):
         body = body if isinstance(body, dict) else {}
         username, password = body.get("username"), body.get("password")
         correct = isinstance(username, str) and isinstance(password, str) and len(password.encode()) <= 72
-        correct = correct and hmac.compare_digest(username, os.environ.get("DEMO_USERNAME", "demo"))
+        # As bytes: compare_digest refuses a str with letters outside ASCII ("José"), which would be a server error.
+        correct = correct and hmac.compare_digest(username.encode(), os.environ.get("DEMO_USERNAME", "demo").encode())
         correct = correct and bcrypt.checkpw(password.encode(), os.environ["DEMO_PASSWORD_HASH"].encode())
         if not correct:
             return JSONResponse({"detail": "Check your username and password."}, status_code=401)

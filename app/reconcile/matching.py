@@ -3,7 +3,8 @@
 For one card line of money out, the candidates are the person's saved bills, not matched yet, with the same amount,
 dated 0 to 5 days before the line (a card often settles a day or more after the shop prints the bill).
 
-    exactly one candidate     match it (method auto)
+    exactly one candidate     match it (method auto) when the merchants agree (same_shop); when the card line names
+                              another merchant, choose_match with that one receipt: a person confirms it
     two or three              choose_match: a person picks; never guess
     more than three           leave it for a person, no flag, no match
     none                      amount_mismatch when a bill from the same shop and day differs by under $5
@@ -45,6 +46,24 @@ def candidates(line: dict, bills: list[dict]) -> list[dict]:
     return sorted(found, key=lambda b: (days_before(b, line), b["id"]))
 
 
+# Words that name no shop by themselves, so sharing one is not agreement.
+COMMON = {"the", "and", "inc", "llc", "ltd", "co", "store", "stores", "shop", "market", "mkt", "online", "www", "com",
+          "us", "usa", "pharmacy", "clinic", "center", "services", "service"}
+
+
+def same_shop(description: str | None, shop: str | None) -> bool:
+    """True unless the card line and the receipt clearly name different merchants: they share no naming word, and
+    neither's name, run together, holds the other's first word. Either one unreadable counts as agreeing (the amount
+    and day still have to agree)."""
+    line_key, bill_key = shop_key(description), shop_key(shop)
+    if not line_key or not bill_key:
+        return True
+    line_words, bill_words = line_key.split(), bill_key.split()
+    if {w for w in line_words if len(w) > 1 and w not in COMMON} & {w for w in bill_words if len(w) > 1 and w not in COMMON}:
+        return True
+    return bill_words[0] in "".join(line_words) or line_words[0] in "".join(bill_words)
+
+
 def mismatch(line: dict, bills: list[dict]) -> dict | None:
     """A bill from the same shop on the same day whose total is under $5 away from the card line."""
     key = shop_key(line["description"])
@@ -61,7 +80,7 @@ def decide(line: dict, bills: list[dict]) -> Decision:
         return Decision(line, "money_in")
     found = candidates(line, bills)
     if len(found) == 1:
-        return Decision(line, "match", found)
+        return Decision(line, "match" if same_shop(line["description"], found[0]["shop"]) else "choose_match", found)
     if 2 <= len(found) <= CHOOSE_MAX:
         return Decision(line, "choose_match", found)
     if found:
@@ -97,6 +116,10 @@ def detail(decision: Decision) -> str:
     """The flag's words for a caretaker: shop, day and amount, never an id."""
     line = decision.line
     paid = f"{money(line['amount_cents'])} on {day(line['line_date'])}"
+    if decision.outcome == "choose_match" and len(decision.bills) == 1:
+        bill = decision.bills[0]
+        return (f"The transaction of {paid} has the same amount as the {bill['shop']} receipt from "
+                f"{day(bill['bill_date'])}, but the merchant on the statement is different. Confirm it is that receipt.")
     if decision.outcome == "choose_match":
         by_date = sorted(decision.bills, key=lambda b: b["bill_date"])
         options = ", ".join(f"{b['shop']} {day(b['bill_date'])}" for b in by_date)

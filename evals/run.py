@@ -93,8 +93,10 @@ def e4_reader_regressions() -> tuple[bool, str]:
     return ok, lines[-1]
 
 
+# A value of lower-case words joined by hyphens ("caretaker-upstream-api-key") is the name of a secret kept
+# elsewhere (a Key Vault entry in deploy/values), not a key: a real key has digits or capitals.
 SECRET = re.compile(r"\b(LITELLM_KEY|[A-Z_]*(?:API_KEY|SECRET_KEY|PASSWORD|_SECRET|_SALT|ENCRYPTION_KEY))"
-                    r"[\"']?[ \t]*[=:][ \t]*(?![$\"'{])\S{8,}"
+                    r"[\"']?[ \t]*[=:][ \t]*(?![$\"'{])(?![a-z]+(?:-[a-z]+)+(?:\s|$))\S{8,}"
                     r"|sk-[A-Za-z0-9]{20,}|(?<![0-9a-fA-F])[0-9a-f]{32}(?![0-9a-fA-F])")
 SKIP = {".venv", "data", "__pycache__", ".pytest_cache", "drafts", ".worktrees"}  # .worktrees: local copies of the repo
 

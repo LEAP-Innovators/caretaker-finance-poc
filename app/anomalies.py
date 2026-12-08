@@ -47,7 +47,7 @@ from . import access, db
 router = APIRouter()
 READ = access.require("reconcile:read")
 COPY_WRITE = access.require("receipts:write")
-MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+MONTH = r"^20\d{2}-(0[1-9]|1[0-2])$"
 MAX_REVIEW = 20
 
 LABELS = {"saved": "Reconciled", "anomaly": "Exception"}

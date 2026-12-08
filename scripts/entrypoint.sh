@@ -3,4 +3,4 @@
 if [ "${RunMigrations:-}" = "true" ]; then
   exit 0
 fi
-exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips='*'
+exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers  # trusted proxies: FORWARDED_ALLOW_IPS (Dockerfile)

@@ -104,3 +104,18 @@ def test_a_guess_left_as_it_was_is_not_taken_as_checked():
     unread = {**DRAFT, "items": [{**DRAFT["items"][0], "category": None}, *DRAFT["items"][1:]]}
     assert picked([{"index": 0, "category": ["groceries"]}], unread) == [{"index": 0, "category": "groceries"}]
     assert picked([{"index": 0, "category": []}]) == []
+
+
+def test_a_merchant_name_with_and_in_it_is_kept_whole():
+    """Review 8 Dec: preserve merchant names (a name holding "and" was cut at it)."""
+    assert fields(run("merchant is Barnes and Noble")) == {"shop": "Barnes and Noble"}
+    assert fields(run("the shop is Bed Bath and Beyond")) == {"shop": "Bed Bath and Beyond"}
+    assert fields(run("merchant is Barnes and Noble and the total is $5")) == {"shop": "Barnes and Noble", "total_cents": 500}
+    assert fields(run("shop is Target, total $12.50")) == {"shop": "Target", "total_cents": 1250}
+
+
+def test_an_amount_with_more_digits_than_cents_is_not_read_in_part():
+    """Review 8 Dec: reject partial amount edits ("$52.735" was read as $52.73)."""
+    assert fields(run("change the total to $52.735")) == {}
+    assert fields(run("tax is 2,2")) == {}
+    assert fields(run("the total is $52.73.")) == {"total_cents": 5273}

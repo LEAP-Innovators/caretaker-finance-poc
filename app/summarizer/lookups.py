@@ -79,7 +79,7 @@ def _dollars(value: Any, name: str) -> int | None:
 
 def _month_days(month: Any, name: str) -> tuple[str, str]:
     """The first and last day of a YYYY-MM month."""
-    if not isinstance(month, str) or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+    if not isinstance(month, str) or not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", month):
         raise Refusal(f"{name} must be a month like 2026-11")
     return f"{month}-01", f"{month}-{calendar.monthrange(int(month[:4]), int(month[5:]))[1]:02}"
 

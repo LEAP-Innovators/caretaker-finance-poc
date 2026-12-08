@@ -34,6 +34,8 @@ Plain settings:
 | `GRAPH_NAME` | `caretaker_graph` (the image's default): the graph's name in the database. Empty turns the graph off |
 | `DB_SCHEMA` | optional; the schema the tables live in (default `public`) |
 | `SAFE_CONTAINER_URL` | SAFE's policy files: a Blob container, `https://<account>.blob.core.windows.net/<container>`, reached with the pod's managed identity (`AZURE_CLIENT_ID`, role Storage Blob Data Contributor on the container). Empty keeps them on the pod's disk, lost on restart |
+| `RECEIPT_CONTAINER_URL` | the reviewed receipt photos: a Blob container, reached the same way (`AZURE_CLIENT_ID`). Empty keeps them on the pod's disk (`PHOTO_DIR`), lost on restart: on a host without a lasting volume, set it. `/health` says which (`photos`) |
+| `FORWARDED_ALLOW_IPS` | optional; the proxies whose `X-Forwarded-For` is believed. The image trusts private addresses only (an ingress in the cluster); set it when the ingress has a public address |
 | `LANGFUSE_HOST` | the Langfuse address, for traces (optional: without it, or without its keys, nothing is traced) |
 | `LANGFUSE_ENVIRONMENT` | optional label on every trace, for example `live` |
 | `LANGFUSE_CONTENT` | optional; `off` keeps questions, answers and model messages out of Langfuse |

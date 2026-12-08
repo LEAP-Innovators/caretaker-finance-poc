@@ -579,6 +579,18 @@ def draft_fields(result: dict, vendors: list[dict] | None = None) -> dict:
             "by": "model" if any(model.get(key) for key in (*PLACED, "items")) else "words"}
 
 
+def without_card_numbers(result: dict) -> dict:
+    """The reader's answer as it may be kept on disk: a line with a possible full card number keeps its place but not
+    the number ("[redacted]"), and is marked card_number, so private_image still blacks it out on the photo."""
+    lines = []
+    for line in result.get("lines") or []:
+        text = str(line.get("text", ""))
+        if isinstance(line, dict) and (line.get("card_number") or PAN.search(text)):
+            line = {**line, "text": PAN.sub("[redacted]", text), "card_number": True}
+        lines.append(line)
+    return {**result, "lines": lines}
+
+
 def private_image(image: bytes, result: dict) -> bytes:
     """Black out lines with possible full card numbers, before the photo is stored.
 
@@ -588,7 +600,7 @@ def private_image(image: bytes, result: dict) -> bytes:
         draw = ImageDraw.Draw(picture)
         width, height = float(result.get("width") or 0), float(result.get("height") or 0)
         for line in result.get("lines") or []:
-            if not PAN.search(str(line.get("text", ""))):
+            if not (line.get("card_number") or PAN.search(str(line.get("text", "")))):
                 continue
             try:
                 left, top, right, bottom = (float(n) for n in line["box"])

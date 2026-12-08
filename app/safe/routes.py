@@ -13,6 +13,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from urllib.parse import quote
 from starlette.concurrency import run_in_threadpool
 
 from .. import access
@@ -41,8 +42,10 @@ async def upload(file: UploadFile = File(...), title: str = Form(""), caller: ac
                                       declared_type=file.content_type)
     except service.Refused as refused:
         raise _refused(refused) from None
-    if row["again"] and row["status"] != "failed":
+    if row["again"] and row["status"] == "ready":
         return {**await run_in_threadpool(flow._current, row["id"]), "again": True}
+    # New, failed, or still 'reading' (a reading cut off by a restart): read it now. A reading still running is
+    # joined, not started twice (one workflow per document).
     return {**await flow.read_now(row["id"], row["title"]), "again": row["again"]}
 
 
@@ -62,9 +65,12 @@ def original(document_id: str, caller: access.Caller = Depends(READ)):
         raise _refused(refused) from None
     except FileNotFoundError:
         raise HTTPException(404, {"reason": "file_missing", "message": "The original file is not in storage."})
-    safe_name = "".join(c for c in name if c.isalnum() or c in "._- ")[:100] or "policy"
-    return Response(data, media_type=kind, headers={"Content-Disposition": f'inline; filename="{safe_name}"',
-                                                       "X-Content-Type-Options": "nosniff"})
+    # Headers are Latin-1: an ASCII name for every browser, and the real name (any language) as filename*.
+    plain_name = "".join(c for c in name if c.isascii() and (c.isalnum() or c in "._- "))[:100].strip() or "policy"
+    real_name = quote(name[:100], safe="")
+    return Response(data, media_type=kind, headers={
+        "Content-Disposition": f"inline; filename=\"{plain_name}\"; filename*=UTF-8''{real_name}",
+        "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/documents/{document_id}")

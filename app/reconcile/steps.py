@@ -141,12 +141,13 @@ RECONCILED = """m.id is not null and not exists (select 1 from flags f where f.s
 
 
 def month_review(conn, person_id, month):
-    """({"lines", "matched", "reconciled"}, the month's open exceptions). matched: has a receipt; reconciled: has a
+    """({"lines", "matched", "reconciled"}, the month's open exceptions). lines: money out only (a refund or a deposit
+    has no receipt to match), the same count reports.py and the chat use; matched: has a receipt; reconciled: has a
     receipt and no open exception (what people are shown)."""
     counts = conn.execute(f"""select count(*) as lines, count(m.id) as matched,
             coalesce(sum(case when {RECONCILED} then 1 else 0 end), 0) as reconciled
         from card_lines l left join matches m on m.card_line_id=l.id
-        where l.person_id=? and substr(l.line_date,1,7)=?""", (person_id, month)).fetchone()
+        where l.person_id=? and substr(l.line_date,1,7)=? and l.amount_cents < 0""", (person_id, month)).fetchone()
     flags = [f for f in list_flags(conn, person_id)
              if (f["line_date"] or f["bill_date"] or "").startswith(month + "-")]
     return counts, flags

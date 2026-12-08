@@ -9,7 +9,10 @@ from .images import images
 
 import hashlib
 import json
+import os
 import re
+import secrets
+import time
 from datetime import date
 
 from .. import db
@@ -50,15 +53,27 @@ def read_photo(photo: bytes, reader=None) -> tuple[bytes, dict]:
     (or sent to the model) twice; a new photo needs the reader."""
     image = reading.normalized_image(photo)
     name = f"{hashlib.sha256(photo).hexdigest()}.json"
-    for cache in (db.draft_cache(), db.read_cache()):  # the seed's answers, then bills read on this machine
-        if (cache / name).exists():
-            return image, json.loads((cache / name).read_text(encoding="utf-8"))
+    seed = db.draft_cache() / name
+    if seed.exists():  # the seed's answers: part of the repo
+        return image, json.loads(seed.read_text(encoding="utf-8"))
+    kept = db.read_cache() / name  # bills read on this machine
+    if kept.exists():
+        try:
+            found = json.loads(kept.read_text(encoding="utf-8"))
+            if isinstance(found, dict) and isinstance(found.get("lines"), list):
+                return image, found
+        except (ValueError, UnicodeError):
+            pass
+        kept.unlink(missing_ok=True)  # a damaged answer (a stopped write, a full disk) is read again, not trusted
     reader = reader if reader is not None else reading.reader_from_env()
     if reader is None:
         raise Refused("reader_off", 503)
     result = reader.analyze(image)
     db.read_cache().mkdir(parents=True, exist_ok=True)  # git-ignored: a real bill's full text stays off GitHub
-    (db.read_cache() / name).write_text(json.dumps(result), encoding="utf-8")
+    # Kept without full card numbers (reading.without_card_numbers): written in full first, then put in place.
+    part = kept.with_name(f"{name}.{os.getpid()}.{secrets.token_hex(4)}.part")  # two scans at once never share one
+    part.write_text(json.dumps(reading.without_card_numbers(result)), encoding="utf-8")
+    os.replace(part, kept)
     return image, result
 
 
@@ -71,14 +86,30 @@ def check_person(person_id: str) -> dict:
         return person(conn, person_id)
 
 
+UPLOAD_HOURS = 24
+
+
 def keep_upload(photo: bytes) -> str:
-    """Keeps the photo as sent, under its hash, for the scan workflow's steps. Returns the key."""
-    key = hashlib.sha256(photo).hexdigest()
+    """Keeps the photo as sent, for the scan workflow's steps, until its draft is made (scan_upload then deletes it).
+    Returns its key: one per scan, so two scans of the same photo never delete each other's. Uploads left by scans
+    that never finished go after UPLOAD_HOURS."""
+    key = secrets.token_hex(32)
     folder = db.photo_dir() / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
-    if not (folder / key).exists():
-        (folder / key).write_bytes(photo)
+    old = time.time() - UPLOAD_HOURS * 3600
+    for left in folder.iterdir():
+        try:
+            if left.name != key and left.stat().st_mtime < old:
+                left.unlink(missing_ok=True)
+        except OSError:
+            pass
+    (folder / key).write_bytes(photo)
     return key
+
+
+def forget_upload(key: str) -> None:
+    if isinstance(key, str) and UPLOAD_KEY.fullmatch(key):
+        (db.photo_dir() / "uploads" / key).unlink(missing_ok=True)
 
 
 def upload(key: str) -> bytes:
@@ -100,8 +131,13 @@ def scan_upload(key: str, person_id: str, draft_id: str, reader=None) -> dict:
     with db.session() as conn:
         made = conn.execute("select body from drafts where id = ?", (draft_id,)).fetchone()
     if made:
+        forget_upload(key)
         return json.loads(made["body"])
-    return scan(upload(key), person_id, reader, draft_id=draft_id)
+    draft = scan(upload(key), person_id, reader, draft_id=draft_id)
+    # The photo as sent (a full card number, its location data) is not kept once its draft is made: the draft keeps
+    # the cleaned, blacked-out photo.
+    forget_upload(key)
+    return draft
 
 
 NAMES = {"merchant": "shop", "date": "bill_date", "total_cents": "total_cents", "tax_cents": "tax_cents",
@@ -130,7 +166,13 @@ def scan(photo: bytes, person_id: str, reader=None, draft_id: str | None = None)
     with db.session() as conn:
         bills = saved_bills(conn, person_id)
         shop = known_shop(fields["merchant"], bills)
-        items = categories.categorize(fields["items"], shop, saved_items(conn), model_categorizer())
+        # No item rows read (a receipt with only a total): one row for the whole receipt, so it can still be given a
+        # category and saved. Its amount is the total less tax, set when it is saved.
+        whole = not fields["items"]
+        rows = fields["items"] or [{"description": None, "quantity": None, "total_cents": None}]
+        items = categories.categorize(rows, shop, saved_items(conn), model_categorizer())
+        if whole:
+            items = [{**items[0], "description": WHOLE_RECEIPT, "needs_check": True}]
         bill = {"person_id": person_id, "shop": shop, "bill_date": fields["date"], "total_cents": fields["total_cents"]}
         copies = duplicates.possible_copies(bill, bills) if all(bill.values()) else []
         needs_check = [NAMES[key] for key in read["needs_review"] if key in NAMES]
@@ -140,10 +182,14 @@ def scan(photo: bytes, person_id: str, reader=None, draft_id: str | None = None)
                  "total_cents": fields["total_cents"], "tax_cents": fields["tax_cents"],
                  "items": [{key: item.get(key) for key in ("description", "quantity", "total_cents", "category",
                                                            "method", "needs_check")} for item in items],
-                 "possible_duplicate_of": [copy["id"] for copy in copies], "needs_check": needs_check}
+                 "possible_duplicate_of": [copy["id"] for copy in copies], "needs_check": needs_check,
+                 "whole_receipt": whole}
         conn.execute("insert into drafts (id, person_id, photo_key, body, created_at) values (?, ?, ?, ?, ?)",
                      (draft_id, person_id, photo_key, json.dumps(draft), db.now()))
     return draft
+
+
+WHOLE_RECEIPT = "Whole receipt"
 
 
 def _cents(value, name: str, allow_none: bool = False) -> int | None:
@@ -216,15 +262,28 @@ def _unclear(draft: dict, values: dict) -> str | None:
     # be trusted where the reader was sure, either: one read "$116.00" for $12.16 and a garbled merchant, both with
     # full confidence. What was kept as read is checked against the photo.
     unread = [UNCLEAR[key] for key in ("shop", "bill_date", "total_cents") if draft.get(key) is None]
-    unread += [] if draft.get("items") else ["items"]
+    unread += [] if draft.get("items") and not draft.get("whole_receipt") else ["items"]
     kept = [UNCLEAR[key] for key in ("shop", "total_cents")
             if draft.get(key) is not None and values.get(key) == draft.get(key)]
     if not kept or not (unread or "currency" in needs):
         return None
     what = f"Part of this receipt could not be read (the {_listed(unread)})" if unread else \
-        "This receipt was hard to read"
+        "This receipt may not be in US dollars" if "currency" in needs else "This receipt was hard to read"
     return (f"{what}. Check the {_listed(kept)} against the photo, then mark {'it' if len(kept) == 1 else 'them'} "
             "as reviewed.")
+
+
+def _adds_up(values: dict) -> str | None:
+    """The unclear_bill words when the items (each with its amount) and the tax do not come to the total: a misread
+    or mistyped amount would otherwise count as it stands. The bill is saved; a person checks it against the photo."""
+    amounts = [item["total_cents"] for item in values["items"]]
+    if not amounts or any(cents is None for cents in amounts):
+        return None
+    listed = sum(amounts) + (values["tax_cents"] or 0)
+    if abs(listed - values["total_cents"]) <= 1:  # a cent of rounding
+        return None
+    return (f"The items{' and tax' if values['tax_cents'] else ''} add up to ${listed / 100:,.2f}, but the total is "
+            f"${values['total_cents'] / 100:,.2f}. Check the amounts against the photo, then mark it as reviewed.")
 
 
 def save(draft_id: str, body: dict) -> dict:
@@ -237,6 +296,13 @@ def save(draft_id: str, body: dict) -> dict:
             raise Refused("draft_not_found", 404)
         if draft["saved_bill_id"]:
             raise Refused("draft_already_saved", 409)
+        made = json.loads(draft["body"])
+        # A receipt that may not be in US dollars is saved only once a person said its amounts are dollars.
+        if "currency" in (made.get("needs_check") or []) and body.get("currency_confirmed") is not True:
+            raise Refused("currency_unconfirmed", 422)
+        if made.get("whole_receipt") and len(values["items"]) == 1 and values["items"][0]["total_cents"] is None:
+            rest = values["total_cents"] - (values["tax_cents"] or 0)
+            values["items"][0]["total_cents"] = rest if rest >= 0 else None
         owner = person(conn, draft["person_id"])
         bill_id = db.new_id("b")
         bill = {"id": bill_id, "person_id": owner["id"], **values}
@@ -261,7 +327,7 @@ def save(draft_id: str, body: dict) -> dict:
             conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
                             values (?, 'duplicate_bill', ?, ?, 'open', ?)""", (flag["id"], bill_id, detail, db.now()))
             flags.append(flag)
-        unclear = _unclear(json.loads(draft["body"]), values)
+        unclear = " ".join(part for part in (_unclear(made, values), _adds_up(values)) if part)
         if unclear:
             flag = {"id": db.new_id("f"), "kind": "unclear_bill", "bill_id": bill_id, "detail": unclear}
             conn.execute("""insert into flags (id, kind, bill_id, detail, status, created_at)
@@ -272,7 +338,7 @@ def save(draft_id: str, body: dict) -> dict:
     return {**bill, "status": "saved", "duplicate_of": copies[0]["id"] if copies else None, "flags": flags}
 
 
-MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+MONTH = re.compile(r"20\d{2}-(0[1-9]|1[0-2])")
 
 
 def draft_person(draft_id: str) -> str:
