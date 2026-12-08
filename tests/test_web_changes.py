@@ -85,3 +85,22 @@ def test_a_card_payment_date_is_not_read_as_an_amount():
 def test_a_change_not_understood_is_still_known_as_a_change():
     result = run("change something")
     assert (result["fields"], result["items"], result["asks"]) == ([], [], True)
+
+
+def picked(picks: list, draft: dict = DRAFT) -> list:
+    script = (f"const c = require({json.dumps(str(CHANGES))});"
+              f"console.log(JSON.stringify(c.picked({json.dumps(picks)}, {json.dumps(draft)})));")
+    done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20, check=True)
+    return json.loads(done.stdout)
+
+
+def test_a_guess_left_as_it_was_is_not_taken_as_checked():
+    # The card's picker starts on the model's guess: leaving it there is not a person's check, so a typed change to
+    # the total keeps the item marked for review; only a category the person changed carries over as checked.
+    shown = [{"index": 0, "category": ["groceries"]}]
+    assert picked(shown) == []
+    changed = [{"index": 0, "category": ["household"]}]
+    assert picked(changed) == [{"index": 0, "category": "household"}]
+    unread = {**DRAFT, "items": [{**DRAFT["items"][0], "category": None}, *DRAFT["items"][1:]]}
+    assert picked([{"index": 0, "category": ["groceries"]}], unread) == [{"index": 0, "category": "groceries"}]
+    assert picked([{"index": 0, "category": []}]) == []

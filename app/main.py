@@ -61,6 +61,21 @@ async def lifespan(_app):
 app = FastAPI(title="NDC Assist", lifespan=lifespan)
 from .login import install
 install(app)
+
+# Every answer, the sign-in page and refusals included: no other site may frame the app (clickjacking), a file is
+# never run as some other type than it is served as, and links out do not carry the app's addresses.
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN",
+                    "Content-Security-Policy": "frame-ancestors 'self'", "Referrer-Policy": "same-origin"}
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
 app.include_router(receipts_router)
 app.include_router(reconcile_router)
 app.include_router(summarizer_router)

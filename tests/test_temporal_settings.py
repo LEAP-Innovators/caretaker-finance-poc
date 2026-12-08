@@ -131,6 +131,27 @@ def test_runs_on_a_shared_server_carry_this_machines_scope(monkeypatch):
     assert fake.ids == ["pushkar-chat-ch_1", "pushkar-graph-sync-all"]
 
 
+def test_a_run_already_going_counts_as_started_so_the_work_is_not_done_twice(monkeypatch):
+    """After an app restart the seed's policies are started again while their runs from before still go on (Temporal
+    retries a step the stopped app left). Reading them in the app as well would read each policy twice."""
+    from temporalio.exceptions import WorkflowAlreadyStartedError
+    from app.safe import flow as safe_flow
+
+    class Running(FakeClient):
+        async def start_workflow(self, workflow, request, *, id, **options):  # noqa: A002 (the SDK's own name)
+            self.ids.append(id)
+            raise WorkflowAlreadyStartedError(id, "ReadPolicy")
+
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
+    monkeypatch.setattr(temporal, "_client", Running())
+    read_here = []
+    monkeypatch.setattr(safe_flow.service, "ingest", read_here.append)
+    assert asyncio.run(temporal.start(object(), None, workflow_id="read-policy-safe_1", task_queue="safe"))
+    asyncio.run(safe_flow.read_later(["safe_1"]))
+    asyncio.run(safe_flow.wait_for_reading())
+    assert read_here == []
+
+
 def test_the_worker_leaves_endpoints_to_the_servers_owner_when_told(monkeypatch):
     monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
     made = []

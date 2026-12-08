@@ -144,7 +144,13 @@
     return next;
   }
 
-  const api = { parse, apply, asksForChange: (text) => ASK.test(String(text ?? "")) };
+  // The categories a person picked on a card, as item changes. A picker starts on the model's guess, so a pick still
+  // on that guess is not a person's check: the item stays marked for review when the card is changed or reopened.
+  const picked = (picks, draft) => (picks ?? [])
+    .filter((pick) => pick.category?.length && pick.category[0] !== draft?.items?.[pick.index]?.category)
+    .map((pick) => ({ index: pick.index, category: pick.category[0] }));
+
+  const api = { parse, apply, picked, asksForChange: (text) => ASK.test(String(text ?? "")) };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.billChanges = api;
 })(typeof window === "undefined" ? globalThis : window);

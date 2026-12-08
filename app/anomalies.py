@@ -15,6 +15,7 @@ is left out of the amounts (never counted twice, as on the home screen) and coun
     GET /anomalies?person_id=p_a&month=2026-11
     {"over": "card" | "bills", "total_cents": 45584, "count": 13,
      "groups": [{"key": "saved", "label": "Reconciled", "cents": 34912, "count": 10, "open": 0}, ...],
+     (with no card statement the "saved" group's label is "Recorded": nothing is reconciled yet)
      "kinds": {"choose_match": 1, "amount_mismatch": 1, "missing_receipt": 1, "duplicate_bill": 1},
      "other_bills": 1,
      "spikes": [{"category": "medical", "label": "Medical", "cents": 17499, "usual_cents": 2500}]}
@@ -50,10 +51,12 @@ MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 MAX_REVIEW = 20
 
 LABELS = {"saved": "Reconciled", "anomaly": "Exception"}
+# With no transactions for the month nothing is reconciled yet: a receipt with nothing to review is only recorded.
+LABELS_NO_STATEMENT = {**LABELS, "saved": "Recorded"}
 
 
-def _group(key: str, rows: list[dict]) -> dict:
-    return {"key": key, "label": LABELS[key], "cents": sum(r["cents"] for r in rows), "count": len(rows),
+def _group(key: str, rows: list[dict], labels: dict = LABELS) -> dict:
+    return {"key": key, "label": labels[key], "cents": sum(r["cents"] for r in rows), "count": len(rows),
             "open": sum(1 for r in rows if r.get("waiting"))}
 
 
@@ -127,7 +130,7 @@ def _payments(conn, person_id: str, month: str) -> dict:
     counted = [{**b, "cents": b["cents"] or 0, "waiting": b["flagged"]} for b in bills if not b["copy"]]  # never twice
     groups = {"saved": [b for b in counted if not b["flagged"]], "anomaly": [b for b in counted if b["flagged"]]}
     return {"over": "bills", "total_cents": sum(b["cents"] for b in counted), "count": len(counted),
-            "groups": [_group(key, rows) for key, rows in groups.items()], "kinds": kinds,
+            "groups": [_group(key, rows, LABELS_NO_STATEMENT) for key, rows in groups.items()], "kinds": kinds,
             "other_bills": sum(1 for b in bills if b["copy"] and b["flagged"])}
 
 

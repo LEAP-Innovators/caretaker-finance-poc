@@ -24,6 +24,8 @@ def test_without_a_statement_the_saved_bills_are_sorted_and_add_up(client):
     assert data["total_cents"] == sum(b["total_cents"] for b in bills) == sum(g["cents"] for g in data["groups"])
     flagged = [b for b in bills if b["open_flags"]]
     assert groups(data)["anomaly"]["count"] == len(flagged)
+    # No transactions yet, so nothing is reconciled: the receipts with nothing to review are only recorded.
+    assert [g["label"] for g in data["groups"]] == ["Recorded", "Exception"]
 
 
 def test_every_card_payment_is_in_exactly_one_group_and_they_add_up_to_the_card_total(client):
