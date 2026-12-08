@@ -65,7 +65,10 @@ def install(app):
         username, password = body.get("username"), body.get("password")
         correct = isinstance(username, str) and isinstance(password, str) and len(password.encode()) <= 72
         correct = correct and hmac.compare_digest(username, os.environ.get("DEMO_USERNAME", "demo"))
-        correct = correct and bcrypt.checkpw(password.encode(), os.environ["DEMO_PASSWORD_HASH"].encode())
+        hash_ = os.environ.get("DEMO_PASSWORD_HASH")
+        if not hash_:
+            return JSONResponse({"detail": "Demo sign-in is not configured (missing DEMO_PASSWORD_HASH)."}, status_code=503)
+        correct = correct and bcrypt.checkpw(password.encode(), hash_.encode())
         if not correct:
             return JSONResponse({"detail": "Check your username and password."}, status_code=401)
         attempts.pop(address, None)
