@@ -1,0 +1,44 @@
+name: Deploy Cloudflare (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      dry_run:
+        description: Run wrangler deploy --dry-run only
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: qa
+    defaults:
+      run:
+        working-directory: deploy/cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo "::error::Add CLOUDFLARE_API_TOKEN to the qa environment (Workers Scripts Edit + Zone DNS on nxleap.com)."; exit 1; }
+          [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID to the qa environment."; exit 1; }
+          ARGS=(deploy)
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          npx --yes wrangler@4 "${ARGS[@]}"
+      - name: Verify team URL
+        if: inputs.dry_run != true
+        run: |
+          curl -fsS --retry 8 --retry-delay 3 --retry-all-errors \
+            "https://primitives.nxleap.com/health/ready"

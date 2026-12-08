@@ -15,6 +15,11 @@ The app (HTML, API, MCP) still runs in the cluster; this is only the public edge
 
 ## Deploy
 
+**Team (preferred):** GitHub Actions → **Deploy Caretaker QA (team)** or **Deploy Cloudflare (primitives.nxleap.com)**.
+See `docs/DEPLOY-TEAM.md`.
+
+**Local** (emergency only):
+
 ```bash
 cd deploy/cloudflare
 npx wrangler@4 deploy
