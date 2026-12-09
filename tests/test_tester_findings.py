@@ -151,6 +151,61 @@ def test_a_question_the_policies_do_not_cover_gets_no_unrelated_rule(policies, c
     assert body["by"] == "words" and "mayor" not in body["answer"]
 
 
+def test_a_policy_answer_gets_a_second_try_before_one_quoted_rule(policies, client, monkeypatch):
+    """On live, 1 haircut question in 15 was answered with one quoted rule in place of the full cited answer: the
+    model's first answer failed the citation check (or its call failed once, right after a restart), and nothing
+    asked it again."""
+    from app import llm
+    from app.safe import service
+    monkeypatch.setattr(llm, "on", lambda: True)
+    question = {"question": "How much petty cash for a Medicaid resident?"}
+    good = "No more than $50 for a Medicaid resident. [1]"
+
+    # The first answer makes a claim with no source; the second is right, and is the one shown.
+    asked = []
+
+    def unsupported_then_good(messages, **_):
+        asked.append(messages)
+        return {"content": "Parking tickets are paid by the mayor." if len(asked) == 1 else good}
+    monkeypatch.setattr(llm, "chat", unsupported_then_good)
+    body = client.post("/safe/ask", json=question).json()
+    assert (body["by"], body["answer"], len(asked)) == ("model", good, 2), body
+    # The second try is told the first was not shown, and sees it.
+    assert asked[1][:2] == asked[0] and "mayor" in asked[1][2]["content"] and asked[1][3]["content"] == service.AGAIN
+
+    # The model's call fails once (a brief fault): asked again, the same question, nothing added.
+    calls = []
+
+    def fails_once(messages, **_):
+        calls.append(messages)
+        if len(calls) == 1:
+            raise llm.ModelOff()
+        return {"content": good}
+    monkeypatch.setattr(llm, "chat", fails_once)
+    body = client.post("/safe/ask", json=question).json()
+    assert (body["by"], body["answer"], len(calls)) == ("model", good, 2) and calls[1] == calls[0], body
+
+    # Two tries and no more: a model that stays wrong still ends in the quoted rule.
+    count = []
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: count.append(1) or {"content": "Paid by the mayor."})
+    body = client.post("/safe/ask", json=question).json()
+    assert body["by"] == "words" and "mayor" not in body["answer"] and len(count) == 2
+
+    # A slow first try is not followed by a second: the person asking has waited long enough.
+    count.clear()
+    with monkeypatch.context() as slow:
+        slow.setattr(service, "AGAIN_WITHIN", -1)  # any first try took longer than this
+        assert client.post("/safe/ask", json=question).json()["by"] == "words" and len(count) == 1
+
+    # A good first answer, or "the policies do not say", is not asked again.
+    count.clear()
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: count.append(1) or {"content": good})
+    assert client.post("/safe/ask", json=question).json()["by"] == "model" and len(count) == 1
+    count.clear()
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: count.append(1) or {"content": "The policies do not say."})
+    assert client.post("/safe/ask", json=question).json()["answer"] == service.NOT_COVERED and len(count) == 1
+
+
 def test_a_transaction_with_no_receipt_is_looked_up_as_an_exception(client):
     """"Which transactions have no receipt?" was answered with the receipts that have no transaction (16 of them): the
     only look-up that named the pair was the one for the reverse question."""
