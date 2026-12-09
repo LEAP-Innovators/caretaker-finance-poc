@@ -118,6 +118,9 @@ def detail(decision: Decision) -> str:
     paid = f"{money(line['amount_cents'])} on {day(line['line_date'])}"
     if decision.outcome == "choose_match" and len(decision.bills) == 1:
         bill = decision.bills[0]
+        if same_shop(line["description"], bill["shop"]):  # the other receipts it could have been are taken now
+            return (f"The transaction of {paid} fits the {bill['shop']} receipt from {day(bill['bill_date'])}. "
+                    "Confirm it is that receipt.")
         return (f"The transaction of {paid} has the same amount as the {bill['shop']} receipt from "
                 f"{day(bill['bill_date'])}, but the merchant on the statement is different. Confirm it is that receipt.")
     if decision.outcome == "choose_match":

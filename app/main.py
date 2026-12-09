@@ -141,3 +141,19 @@ def index():
 app.mount("/web", StaticFiles(directory=WEB), name="web")
 app.mount("/mcp", mcp_server.mount, name="mcp")
 app.mount("/safe/mcp", safe_mcp.mount, name="safe-mcp")
+
+
+class McpWithoutTheLastSlash:
+    """An agent is usually given /mcp or /safe/mcp with no slash at the end. Answered there, not with a redirect:
+    behind a gateway the redirect names an http:// address under the name the app sees, which no client can follow."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] in ("/mcp", "/safe/mcp"):
+            scope = {**scope, "path": scope["path"] + "/", "raw_path": scope["path"].encode() + b"/"}
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(McpWithoutTheLastSlash)

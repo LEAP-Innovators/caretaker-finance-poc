@@ -107,6 +107,19 @@ def list_flags(conn, person_id):
     return rows
 
 
+def refresh_choices(conn, person_id):
+    """After a receipt is reconciled, the other open "multiple possible receipts" exceptions name only the receipts
+    still free: one that named the receipt just taken would offer a choice that is refused."""
+    free = free_bills(conn, person_id)
+    for flag in conn.execute("""select f.id as flag_id, f.detail, l.* from flags f join card_lines l
+            on l.id = f.card_line_id where f.status = 'open' and f.kind = 'choose_match' and l.person_id = ?""",
+                             (person_id,)).fetchall():
+        left = matching.candidates(flag, free)
+        said = matching.detail(matching.Decision(flag, "choose_match", left)) if left else flag["detail"]
+        if said != flag["detail"]:
+            conn.execute("update flags set detail = ? where id = ?", (said, flag["flag_id"]))
+
+
 def sync_person(person_id):
     try:
         graph.sync(person_id)
