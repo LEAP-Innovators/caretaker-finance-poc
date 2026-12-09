@@ -62,7 +62,10 @@ def answer_surface(chat_id: str, answer: str, bills: list[dict], steps: list[str
     components = [{"id": "answer", "component": "Text", "text": {"@path": "/answer"}, "variant": "body",
                    "@metadata": answer_meta, "@accessibility": {"live": "polite"}}]
     children = ["answer"]
-    card = _summary(summary, components) if summary else None  # the ids inside the summary Card, in order
+    # The ids inside the summary Card, in order; a picture with nothing to draw (a report being made: only its "go")
+    # gets no Card.
+    drawn = summary and any(summary.get(key) for key in ("tiles", "meter", "bars", "flags", "links"))
+    card = _summary(summary, components) if drawn else None
     if card is not None:
         data["summary"] = summary
         children.append("summary")

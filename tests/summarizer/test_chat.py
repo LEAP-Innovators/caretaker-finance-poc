@@ -193,7 +193,8 @@ def test_the_model_is_told_who_it_may_ask_about(client, scripted):
         seen.append(messages)
         return Reply("Hello.")
     scripted["model"] = complete
-    client.post("/chat", json={"question": "Hi"}, headers={"X-Caller": "c_1"})
+    # Any question for the model ("Hi" is answered by the chat itself, app/summarizer/pages.py).
+    client.post("/chat", json={"question": "How much did we spend?"}, headers={"X-Caller": "c_1"})
     context = json.loads(seen[0][1]["content"].split(": ", 1)[1])
     assert {p["id"] for p in context["people"]} == set(C1_PEOPLE)
 
