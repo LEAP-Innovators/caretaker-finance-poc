@@ -169,7 +169,14 @@ class Hosted:
             time.sleep(3)
 
     def get(self, path, **kwargs):
-        return self.http.get(self.base + path, timeout=60, **kwargs)
+        import requests
+
+        # The app closes a connection left idle for a few seconds, and a read sent as it closes fails once ("Remote
+        # end closed connection without response"). A read changes nothing, so it is sent again; a change never is.
+        try:
+            return self.http.get(self.base + path, timeout=60, **kwargs)
+        except requests.ConnectionError:
+            return self.http.get(self.base + path, timeout=60, **kwargs)
 
     def post(self, path, **kwargs):
         return self.http.post(self.base + path, timeout=300, **kwargs)
@@ -258,7 +265,7 @@ def policies_ready(http, wait_seconds: int = 240) -> list[str]:
             states = ", ".join(f"{d['title']}: {d['status']}" for d in documents) or "there are none"
             raise SystemExit(f"Stopped: the starting policies are not ready ({states}). Restart the app, then build "
                              "again.")
-        time.sleep(5)
+        time.sleep(2)
 
 
 def main(argv: list[str]) -> None:

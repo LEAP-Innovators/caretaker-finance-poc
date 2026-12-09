@@ -119,3 +119,41 @@ def test_set_aside_refuses_a_database_whose_residents_are_not_the_seeds(client, 
         demo_reset.set_aside()
 
     assert counts()["people"] == 10 and kept_schemas() == set()
+
+
+def test_a_read_that_meets_a_closing_connection_is_sent_again():
+    """The second reset on live built the demo state, then stopped while waiting for the policies: the app closes a
+    connection left idle for 5 seconds, the wait asked every 5 seconds, and one read met the closing connection."""
+    import requests
+
+    class Answer:
+        status_code = 200
+
+    http = demo_reset.Hosted("http://app.test")
+    asked = []
+
+    def closes_once(url, **_):
+        asked.append(url)
+        if len(asked) == 1:
+            raise requests.ConnectionError("Remote end closed connection without response")
+        return Answer()
+    http.http.get = closes_once
+    assert http.get("/safe/documents").status_code == 200 and asked == ["http://app.test/safe/documents"] * 2
+
+    # A connection that stays closed is still reported: one more try, no more.
+    asked.clear()
+
+    def stays_closed(url, **_):
+        asked.append(url)
+        raise requests.ConnectionError("refused")
+    http.http.get = stays_closed
+    with pytest.raises(requests.ConnectionError):
+        http.get("/safe/documents")
+    assert len(asked) == 2
+
+    # A change is never sent twice.
+    http.http.post = stays_closed
+    asked.clear()
+    with pytest.raises(requests.ConnectionError):
+        http.post("/statements/import")
+    assert len(asked) == 1

@@ -191,6 +191,24 @@ def test_a_policy_answer_gets_a_second_try_before_one_quoted_rule(policies, clie
     body = client.post("/safe/ask", json=question).json()
     assert body["by"] == "words" and "mayor" not in body["answer"] and len(count) == 2
 
+    # Asked again, the model sometimes gives up ("The policies do not say") on a question its first answer partly
+    # answered: "Can the fund pay for gift cards?" lost its quoted gifts rule on live. The rule is quoted, as before.
+    replies = iter(["Gift cards are paid by the mayor.", "The policies do not say."])
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": next(replies)})
+    body = client.post("/safe/ask", json=question).json()
+    assert body["by"] == "words" and body["sources"] and body["answer"] != service.NOT_COVERED, body
+    # A failed call is no answer: "the policies do not say" after it is the model's first word, and stands.
+    count.clear()
+
+    def fails_then_silent(*_, **__):
+        count.append(1)
+        if len(count) == 1:
+            raise llm.ModelOff()
+        return {"content": "The policies do not say."}
+    monkeypatch.setattr(llm, "chat", fails_then_silent)
+    assert client.post("/safe/ask", json=question).json()["answer"] == service.NOT_COVERED
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: count.append(1) or {"content": "Paid by the mayor."})
+
     # A slow first try is not followed by a second: the person asking has waited long enough.
     count.clear()
     with monkeypatch.context() as slow:

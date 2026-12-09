@@ -417,7 +417,7 @@ TRIES = 2
 AGAIN_WITHIN = 8  # seconds: a second try starts only when the first took less than this
 AGAIN =("That answer cannot be shown: a sentence said something the sources do not say, or cited no source that is "
          "there, or gave a dollar figure no source states. Answer again from the sources only, each sentence followed "
-         "by its source number(s).")
+         "by its source number(s). Keep what the sources do say and leave the rest out.")
 SILENT = "The policies do not say"
 NOT_COVERED = "The policies do not say. No policy in SAFE covers that."
 DOLLAR = re.compile(r"\$\s?\d[\d,]*(?:\.\d{2})?")
@@ -453,6 +453,10 @@ def _by_model(question: str, found: dict, caller_id: str) -> str | None:
             continue
         said = " ".join(str(reply.get("content") or "").split())
         if said.startswith(SILENT):
+            if len(messages) > 2:
+                # Its first answer said something of the sources and was turned down; asked again, it gave up
+                # ("Can the fund pay for gift cards?"). The rule itself is quoted, as when there was one try.
+                return None
             # The model read the nearest sections and found no answer in them. That is the answer, said one way and
             # with no source: a section shown beside it, or quoted in its place, would read as the answer.
             return NOT_COVERED
