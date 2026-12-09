@@ -1,0 +1,92 @@
+name: Reset demo data (QA)
+
+# Puts the hosted demo (bloomos-qa) back to the state the demo script starts from (scripts/demo_reset.py):
+#   1. moves the app's own tables aside into a schema of their own (kept_<time>) and loads the seed again
+#   2. restarts the app, which reads the starting policies in again
+#   3. imports the seed's statements, records the Walmart receipt of Nov 14 and picks the Great Clips receipt of
+#      Nov 12, then checks the numbers the demo script expects
+# Nothing is deleted: what people did in the demo stays in the kept schema, whose name the run prints. To bring it
+# back, run this again with that name in "put_back". Runs only by hand, with the word typed.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RESET. The demo's data is set aside (kept, not deleted) and the demo starts again from the seed
+        required: true
+        type: string
+      put_back:
+        description: Only to undo a reset. The kept schema to bring back into use, for example kept_20261209t031500z
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-aks-qa  # never while a deploy runs
+  cancel-in-progress: false
+
+env:
+  RG: bloom-corp-rg
+  AKS: bloomos-aks
+  NAMESPACE: bloomos-qa
+  SERVICE: caretaker
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash  # named, so a step that pipes its output still fails when its first command fails (pipefail)
+    steps:
+      - name: Check the word
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$CONFIRM" = "RESET" ] || { echo "::error::Type RESET to run this. Nothing changed."; exit 1; }
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/use-kubelogin@v1
+        with: { kubelogin-version: v0.1.6 }
+      - name: Connect to the cluster
+        run: |
+          az aks get-credentials -g "$RG" -n "$AKS" --overwrite-existing
+          kubelogin convert-kubeconfig -l azurecli
+      # Before anything is moved: this run must be able to do every later step, and the app must hold the script.
+      - name: Check this run can do every step
+        run: |
+          kubectl -n "$NAMESPACE" auth can-i create pods/exec
+          kubectl -n "$NAMESPACE" auth can-i patch deployments.apps
+          kubectl -n "$NAMESPACE" rollout status "deploy/$SERVICE" --timeout=3m
+          kubectl -n "$NAMESPACE" exec "deploy/$SERVICE" -c api -- python -c "import scripts.demo_reset"
+      - name: Set the demo's data aside and load the seed again
+        if: inputs.put_back == ''
+        run: |
+          kubectl -n "$NAMESPACE" exec "deploy/$SERVICE" -c api -- python -m scripts.demo_reset set-aside \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Bring the kept data back into use
+        if: inputs.put_back != ''
+        env:
+          KEPT: ${{ inputs.put_back }}
+        run: |
+          kubectl -n "$NAMESPACE" exec "deploy/$SERVICE" -c api -- python -m scripts.demo_reset put-back "$KEPT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Restart the app
+        run: |
+          kubectl -n "$NAMESPACE" rollout restart "deploy/$SERVICE"
+          kubectl -n "$NAMESPACE" rollout status "deploy/$SERVICE" --timeout=8m
+      - name: Make the demo's starting state and check it
+        if: inputs.put_back == ''
+        run: |
+          kubectl -n "$NAMESPACE" exec "deploy/$SERVICE" -c api -- python -m scripts.demo_reset build \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ready via APIM
+        run: |
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://api.thebloom.farm/qa/caretaker/health/ready"
