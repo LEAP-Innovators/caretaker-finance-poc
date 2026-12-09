@@ -315,7 +315,7 @@
       onAction: ({ action }, node) => {
         if (action.name === "open_bill") app.showPhoto(action.context);
         else if (action.name === "open_page" && action.context.page === "print") printAnswer(node);
-        else if (action.name === "open_page") app.open(action.context.page, action.context.month);
+        else if (action.name === "open_page") goTo(action.context.page, action.context.month);
         else if (action.name === "flag_action") flagAction(action.context, node);
       },
     });
@@ -428,6 +428,18 @@
     if (reply.chat_id && !reply.note) turn.body.append(feedbackRow(reply.chat_id, reply.feedback));
     live.textContent = reply.answer;
     if (animate && turn.mine) toStart(turn.mine);
+    // "Open the policies page", "take me home", "make a family statement" (app/summarizer/pages.py): done as the
+    // answer arrives. A chat opened again shows its links only.
+    const go = reply.summary?.go;
+    if (animate && go) setTimeout(() => goTo(go, reply.summary.links?.[0]?.month ?? ""), 600);
+  }
+
+  // A page, home, the + menu's pickers, or a report: what a link or a "go" in an answer asks for.
+  function goTo(page, month = "") {
+    if (page === "scan") pickPhoto();
+    else if (page === "statement") pickStatement();
+    else if (page.startsWith("report:")) openReport(page.slice("report:".length));
+    else app.open(page, month);
   }
 
   // Feedback, the first half of the feedback loop: under each answer a person says whether it helped, why (one tap on

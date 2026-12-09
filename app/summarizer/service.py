@@ -24,7 +24,7 @@ from functools import partial
 from fastapi import HTTPException
 
 from .. import access, db, feedback, tracing
-from . import a2ui, lookups, turn, visual
+from . import a2ui, lookups, pages, turn, visual
 from .guards import CANT_SEE, CANT_SEE_START, NO_CHANGE, dollars_in, off_topic, other_resident
 
 MAX_QUESTION = 500
@@ -412,8 +412,13 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
                 month = f"{named[2]}-{list(calendar.month_name).index(named[1]):02}"
         allowed = caller.may("reconcile:read")
         names = {p["id"]: p["name"] for p in people}
+        # A greeting, a page, a how-to or a report: the chat's own reply (pages.py), and the model is never asked.
+        own = None if elsewhere else pages.respond(question, names.get(person_id), screen_month, caller.may)
+        opened = own[1] if own else None  # its picture: links, and what to do as it arrives
         if elsewhere:  # another resident by name: one fixed line, and the model is never asked
             result = {"answer": other_resident(names[person_id]), "figures": [], "tools_used": [], "bill_ids": []}
+        elif own:
+            result = {"answer": own[0], "figures": [], "tools_used": [], "bill_ids": []}
         elif month and person_id and allowed:
             summary = lookups.Ledger(caller.people).reconciliation_status(person_id, month)
             name = next(p["name"] for p in people if p["id"] == person_id)
@@ -435,8 +440,18 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
             result = offline_example(question, person_id, names[person_id], caller.people, trace) or result
         if result["answer"] == CANT_SEE:
             result["answer"] = no_match(trace, names, person_id) or CANT_SEE
+        refused = result["answer"] == NO_CHANGE or result["answer"].startswith("I can only help with")
+        named = pages.named(question) if refused and not opened else None
+        if named and pages.allowed(named, caller.may):
+            # The model turned away "can I see the policies?" (off topic, or a change): it asks for the page.
+            text, opened = pages.answer(named, screen_month)
+            result = {"answer": text, "figures": [], "tools_used": [], "bill_ids": []}
         steps = [step_text(cited_first(step, result["answer"]), names, person_id) for step in trace]
-        summary = _picture(result, trace, names, person_id, caller)
+        summary = opened or _picture(result, trace, names, person_id, caller)
+        if result["answer"] == NO_CHANGE:
+            # "Use the Receipts or Reconciliation page": pages the first screen has no tabs for. Their links.
+            shown = [p for p in pages.CHANGE_LINKS if pages.allowed(p, caller.may)]
+            summary = {"title": "Where to make a change", "links": pages.links(shown, screen_month)} if shown else None
         with db.session() as conn:
             bills = _bills(conn, result["bill_ids"], caller)
             bill_ids = [b["bill_id"] for b in bills]
