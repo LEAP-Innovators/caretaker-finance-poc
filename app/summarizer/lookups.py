@@ -45,6 +45,7 @@ WHOLE_CATEGORY = ("This is the whole {category} category, every item in it. Give
                   "figure: call search_items for that thing.")
 INCOMPLETE = ("Some items on these receipts have no amount, so there is no exact total. Say the total can't be "
               "given because of that, how many items have no amount, and that the receipt can be reviewed on the Receipts tab.")
+WITH_EXCEPTION = "has a transaction and an open exception"  # not reconciled until the exception is closed
 NOTHING = ("No recorded receipts match these filters, so there is no figure to give. Answer: I can't see that yet, "
            "and suggest another person, month or merchant.")
 KINDS = {"duplicate_bill": "possible duplicate", "missing_receipt": "missing receipt: a transaction with no receipt",
@@ -164,12 +165,31 @@ class Ledger:
                       else {"amount": "not known: an item has no amount on the receipt"})} for b in bills[:MAX_BILLS]]
         return {"bills": listed, **({"bills_not_listed": len(bills) - MAX_BILLS} if len(bills) > MAX_BILLS else {})}
 
+    @staticmethod
+    def covers(bills: list[dict]) -> dict:
+        """The first and last month the receipts found are from: a page shows one month, a look-up with no dates
+        counts every month, and the answer has to say which it is."""
+        months = [b["bill_date"][:7] for b in bills]
+        return {"first_month": min(months), "last_month": max(months)}
+
+    @staticmethod
+    def count_said(bills: list[dict]) -> str:
+        """The count with its months, ready to say: "27 receipts from August 2026 to November 2026, 12 of them in
+        November 2026". The Receipts page shows one month, so a bare "27" beside its "12" reads as a mistake."""
+        months = sorted(b["bill_date"][:7] for b in bills)
+        count = f"{len(bills)} {'receipt' if len(bills) == 1 else 'receipts'}"
+        if months[0] == months[-1]:
+            return f"{count} in {_month_said(months[0])}"
+        return (f"{count} from {_month_said(months[0])} to {_month_said(months[-1])}, {months.count(months[-1])} of "
+                f"them in {_month_said(months[-1])}")
+
     def spend_total(self, person_id=None, category=None, shop=None, date_from=None, date_to=None) -> dict:
         bills = self.bills(person_id, category, shop, date_from, date_to)
         if not bills:
             return {"found": "nothing", "note": NOTHING}
         out = {"for": self._who(person_id), "category": category or "all", "shop": shop or "all",
-               "date_from": date_from, "date_to": date_to, "bill_count": len(bills), **self.behind(bills)}
+               "date_from": date_from, "date_to": date_to, "covers": self.covers(bills), "bill_count": len(bills),
+               **self.behind(bills)}
         unread = sum(b["items_without_amount"] for b in bills)
         if unread:  # a total with an unknown part is not a total: no figure, and the model is told why
             return {"found": "incomplete", **out, "items_without_amount": unread, "note": INCOMPLETE}
@@ -236,10 +256,15 @@ class Ledger:
             ids = [b["id"] for b in bills]
             paid = {r["bill_id"] for r in conn.execute(
                 f"select bill_id from matches where bill_id in ({', '.join('?' * len(ids)) or 'null'})", ids)}
+            # Reconciled as the Reconciliation page counts it: a transaction, and no open exception on either.
+            unsettled = {r["bill_id"] for r in conn.execute(
+                f"""select m.bill_id from matches m join card_lines l on l.id = m.card_line_id
+                    where m.bill_id in ({', '.join('?' * len(ids)) or 'null'}) and not ({reconcile.RECONCILED})""", ids)}
             imported = {(r["person_id"], r["month"]) for r in conn.execute(
                 "select distinct person_id, substr(line_date, 1, 7) as month from card_lines")}
         for b in bills:
-            b["transaction"] = ("reconciled with a transaction" if b["id"] in paid
+            b["transaction"] = (WITH_EXCEPTION if b["id"] in unsettled
+                                else "reconciled with a transaction" if b["id"] in paid
                                 else "no transaction matched" if (b["person_id"], b["bill_date"][:7]) in imported
                                 else "no transactions imported for that month")
         if without_transaction:
@@ -251,13 +276,18 @@ class Ledger:
                            "items": [{"item": " ".join((i["description"] or "").split()), "category": i["category"],
                                       **({"amount_cents": i["total_cents"]} if i["total_cents"] is not None else {})}
                                      for i in b["items"][:12]]} for b in bills[:limit]],
-                "bill_count": len(bills),
+                "bill_count": len(bills), "count_said": self.count_said(bills), "covers": self.covers(bills),
+                "by_month": {month: sum(b["bill_date"][:7] == month for b in bills)
+                             for month in sorted({b["bill_date"][:7] for b in bills})},
                 **({"bills_not_listed": len(bills) - limit} if len(bills) > limit else {}),
                 "by_transaction": {state: sum(b["transaction"] == state for b in bills) for state in
                                    sorted({b["transaction"] for b in bills})},
                 "note": "bill_count is the number of receipts that match, listed or not: give that number, never "
-                        "the number listed. by_transaction counts them by whether a transaction was reconciled "
-                        "with them. Each receipt lists the items bought."}
+                        "the number listed, and say it with its months as count_said has it. covers gives the "
+                        "first and last month they are from and by_month the number in each month. "
+                        "by_transaction counts them by whether a transaction was reconciled "
+                        "with them: reconciled means it has a transaction and no open exception, the count the "
+                        "Reconciliation page shows. Each receipt lists the items bought."}
 
     def open_flags(self, person_id=None) -> dict:
         person_id = self._person(person_id)
@@ -270,7 +300,8 @@ class Ledger:
             args.extend(sorted(self.people))
         with db.session() as conn:
             rows = conn.execute(f"""select f.kind, f.detail, f.bill_id, b.total_cents as bill_total_cents,
-                                    l.amount_cents as card_cents, l.line_date, p.name as person
+                                    l.amount_cents as card_cents, l.line_date, l.description as card_merchant,
+                                    p.name as person
                                     from flags f left join bills b on b.id = f.bill_id
                                     left join card_lines l on l.id = f.card_line_id
                                     join people p on p.id = coalesce(b.person_id, l.person_id)
@@ -292,7 +323,8 @@ class Ledger:
             if row["bill_id"]:
                 flag.update(bill_id=row["bill_id"], bill_total_cents=row["bill_total_cents"])
             if row["card_cents"] is not None:
-                flag.update(card_payment_cents=abs(row["card_cents"]), card_date=row["line_date"])
+                flag.update(card_payment_cents=abs(row["card_cents"]), card_date=row["line_date"],
+                            card_merchant=" ".join((row["card_merchant"] or "").split()))
             flags.append(flag)
         # How many of each kind are open, the kinds with none included: "any duplicates?" has its answer as a number,
         # so a kind that sounds alike (multiple possible receipts) is never taken for another (possible duplicate).
@@ -573,7 +605,9 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
                       "min_total": {"type": "number", "description": "Only receipts of at least this many dollars"},
                       "max_total": {"type": "number", "description": "Only receipts of at most this many dollars"},
                       "without_transaction": {"type": "boolean",
-                                              "description": "Only receipts no transaction was reconciled with"}}),
+                                              "description": "Only receipts no transaction was reconciled with. "
+                                                             "The reverse, a transaction with no receipt, is "
+                                                             "open_flags."}}),
              _safe(ledger.list_bills)),
         Tool("compare_spending",
              "Compare expenses in two months for a resident (or everyone), optionally one expense category or "
@@ -622,6 +656,7 @@ def tools(people: frozenset[str] | None, *, reconciliation=True, picked: str | N
             Tool("open_flags",
                  "Open exceptions to review, with their amounts: possible duplicates, missing receipts, amount mismatches, "
                  "unusual amounts, unclear receipts, multiple possible receipts. A kind that is not listed has none open. "
+                 "A transaction with no receipt is a missing receipt: look it up here, with its merchant, day and amount. "
                  "Leave person_id out to count every resident at once (by_resident), for 'which residents have the most'.",
                  _schema(only=("person_id",)), _safe(ledger.open_flags)),
             Tool("account_balance",

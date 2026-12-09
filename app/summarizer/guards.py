@@ -54,11 +54,15 @@ Rules:
 13. Use the look-up made for the question: compare_spending to compare two months (it gives the change),
    month_summary for a summary or overview of a month, list_bills for what was bought, receipts over or under an
    amount, or receipts with no transaction, account_balance without person_id for every resident's balance,
-   open_flags for why a receipt or a transaction is an exception or unusual.
+   open_flags for why a receipt or a transaction is an exception or unusual. A transaction with no receipt is a
+   missing receipt (open_flags); a receipt with no transaction is list_bills. They are not the same question.
 14. Never predict or forecast. A question about later (the balance at the end of the month, next month's
    expenses) still gets a look-up: call it for the figure known now (account_balance for a balance), give that
    figure as of its day, and say later amounts are not known yet.
-15. Say "none" only when a look-up returned none for exactly what was asked.""".replace("VOCABULARY_NOTE", vocabulary.model_note()).replace(
+15. Say "none" only when a look-up returned none for exactly what was asked.
+16. A count or a total for a question that names no month or dates covers every month on record: say the months it
+   covers (covers), and when by_month is given also the number for month_on_page, or for the last month when there
+   is none. Name the merchant of a transaction when the look-up gives it.""".replace("VOCABULARY_NOTE", vocabulary.model_note()).replace(
     "VOCABULARY_EXAMPLE", vocabulary.model_example())
 
 CANT_SEE_START = "I can't see that yet"  # every no-data answer starts so (E12), with no figure

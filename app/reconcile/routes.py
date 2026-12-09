@@ -107,6 +107,7 @@ def choose(flag_id: str, choice: Choice, caller: access.Caller = Depends(WRITE))
         conn.execute("insert into matches values (?,?,?,?,?)",
                      (match_id, choice.bill_id, line["id"], "person", db.now()))
         conn.execute("update flags set status='closed' where card_line_id=? and kind='choose_match'", (line["id"],))
+        steps.refresh_choices(conn, line["person_id"])
     return {"match_id": match_id, "bill_id": choice.bill_id, "card_line_id": line["id"],
             "graph": steps.sync_person(line["person_id"])}
 
@@ -132,6 +133,7 @@ def resolve(flag_id: str, caller: access.Caller = Depends(WRITE)):
                     raise HTTPException(409, "bill_not_eligible")
                 conn.execute("insert into matches values (?,?,?,?,?)",
                              (db.new_id("m"), flag["bill_id"], flag["card_line_id"], "person", db.now()))
+                steps.refresh_choices(conn, flag["person_id"])
             conn.execute("insert into flag_reviews values (?,?,?)", (flag_id, caller.id, db.now()))
             conn.execute("update flags set status='closed' where id=?", (flag_id,))
         elif not conn.execute("select 1 from flag_reviews where flag_id=?", (flag_id,)).fetchone():
@@ -154,7 +156,13 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
             from card_lines l left join matches m on m.card_line_id = l.id
             where l.person_id = ? and substr(l.line_date, 1, 7) = ? and l.amount_cents < 0""",
                              (person_id, month)).fetchone()
-    links = []
+        # Which transaction paid for which receipt, from the records: shown when the graph cannot answer. The
+        # records are the source of truth; the graph is built from them.
+        recorded = conn.execute("""select l.line_date as date, b.shop, b.id as bill_id, b.bill_date, l.amount_cents
+            from card_lines l join matches m on m.card_line_id = l.id join bills b on b.id = m.bill_id
+            where l.person_id = ? and substr(l.line_date, 1, 7) = ? order by l.line_date, b.id""",
+                                (person_id, month)).fetchall()
+    links = None
     graph_state = "off"
     if graph.on():
         try:
@@ -168,7 +176,8 @@ def workspace(person_id: str, month: str, caller: access.Caller = Depends(READ))
             graph_state = "available"
         except graph.GraphOff:
             graph_state = "unavailable"
-    return {**counts, **money, "flags": flags, "links": links, "graph": graph_state,
+    return {**counts, **money, "flags": flags, "links": recorded if links is None else links,
+            "links_from": "records" if links is None else "graph", "graph": graph_state,
             "workflow": "Temporal" if temporal.on() else "Local", "rules": policy_sections(caller)}
 
 

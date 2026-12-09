@@ -128,7 +128,8 @@ def test_every_matching_receipt_is_counted_not_only_the_ones_listed(client):
     assert every["bill_count"] > 2 and every["bills_not_listed"] == every["bill_count"] - 2
     assert sum(every["by_transaction"].values()) == every["bill_count"]
     loose = ledger().list_bills("p_a", without_transaction=True, limit=1)
-    assert loose["bill_count"] == every["bill_count"] - every["by_transaction"].get("reconciled with a transaction", 0)
+    paid = sum(every["by_transaction"].get(state, 0) for state in ("reconciled with a transaction", lookups.WITH_EXCEPTION))
+    assert loose["bill_count"] == every["bill_count"] - paid
 
 
 def test_the_amount_a_look_up_filtered_by_may_be_said_back_but_is_not_a_figure(client, scripted):  # noqa: F811

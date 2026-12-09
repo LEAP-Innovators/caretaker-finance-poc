@@ -124,8 +124,7 @@
       }
       if(!data.rules.length) rules.append(node("p","secondary","No policies yet. Add them on the Policies page."));
       const links=node("details","recon-resource",node("summary","","Linked transactions"));
-      links.append(node("p","secondary",data.graph==="available"?data.links.length+(data.links.length===1?" transaction linked to a receipt":" transactions linked to receipts"):
-        "Linked transactions are unavailable right now."));
+      links.append(node("p","secondary",data.links.length+(data.links.length===1?" transaction linked to a receipt":" transactions linked to receipts")));
       for(const link of data.links) links.append(billLink({...link,person_id:person()},link.shop+" · "+paid(link.amount_cents)+" · "+day(link.date)));
       evidence.replaceChildren(node("h2","title","Evidence"),rules,links);
     } catch { if(id===version) queue.replaceChildren(node("p","","Could not load these transactions."),el("button",{className:"btn outline sm",onclick:load},"Try again")); }
