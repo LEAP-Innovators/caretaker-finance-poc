@@ -84,6 +84,17 @@ Without AGE the app still works: saving, matching and the chat read the tables, 
 Moving the data of an app that ran on the earlier SQLite file: `python -m scripts.copy_sqlite_to_postgres <poc.db>`
 with `DATABASE_URL` set copies every row once, into empty tables (it refuses tables that already hold rows).
 
+## Put the demo back to its starting state
+
+The **Reset demo data (QA)** workflow (run by hand, with the word RESET typed) runs `scripts/demo_reset.py` in the pod:
+it moves the app's own tables aside into a schema of their own (`kept_<time>`) and loads the seed again, restarts the
+app, imports the seed's statements, records the Walmart receipt of Nov 14 and picks the Great Clips receipt of Nov 12,
+then checks the numbers the demo script starts from (Agnes Ellis, November 2026: 9 of 13 reconciled, 4 exceptions,
+12 receipts). Nothing is deleted: what people did in the demo stays in the kept schema, whose name the run prints, and
+running the workflow again with that name in `put_back` brings it back into use (what it replaces is kept the same
+way). It refuses a database whose residents are not the seed's made-up ones. Receipt photos and policy files already
+in storage are left alone. A kept schema that is no longer wanted is dropped by hand.
+
 ## Check it after a deploy
 
 ```
