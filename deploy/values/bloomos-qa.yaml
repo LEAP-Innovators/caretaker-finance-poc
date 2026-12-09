@@ -36,5 +36,5 @@ env:
   GRAPH_NAME: caretaker_graph
   RECEIPT_CONTAINER_URL: https://bloomqavmjaest.blob.core.windows.net/receipts
   SAFE_CONTAINER_URL: https://bloomqavmjaest.blob.core.windows.net/receipts
-  LANGFUSE_HOST: http://langfuse.platform-langfuse.svc.cluster.local:3000
+  LANGFUSE_HOST: http://langfuse-web.platform-langfuse.svc.cluster.local:3000
   LANGFUSE_ENVIRONMENT: caretaker-qa
