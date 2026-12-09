@@ -6,7 +6,8 @@ of the app between them (the Reset demo data workflow does all three):
                                                policies in again)
     python -m scripts.demo_reset build         imports every seed statement, records the Walmart receipt of Nov 14 for
                                                Agnes Ellis, picks the Great Clips receipt of Nov 12 for the Nov 12
-                                               transaction, and checks the numbers the demo script expects
+                                               transaction, marks her Medical spending variance as reviewed, and
+                                               checks the numbers the demo script expects
 
 Nothing is deleted: what people did in the demo (receipts they scanned, reconciliations, chats, feedback, policies they
 added) stays in the kept schema, and comes back with
@@ -37,7 +38,7 @@ WALMART = {"milk": "groceries", "bread": "groceries", "snack": "groceries", "ibu
 # What the demo script starts from, for Agnes Ellis in November 2026: its "home screen must show" line.
 EXPECTED = {"lines": 13, "matched": 10, "reconciled": 9, "card_cents": 45584, "reconciled_cents": 21713,
             "flags": ["amount_mismatch", "choose_match", "missing_receipt", "unusual_amount"], "receipts": 12,
-            "balance_cents": 79416, "pharmacy": (5690, 899)}
+            "balance_cents": 79416, "variances": [("pharmacy", 5690, 899)]}
 
 
 def seed_people() -> dict[str, str]:
@@ -224,13 +225,21 @@ def build(http) -> dict:
                           json={"bill_id": pick["bill_id"]}))
             print("Picked the Great Clips receipt of Nov 12 for the Nov 12 transaction")
 
+    # The demo script shows one spending variance, Pharmacy: the Medical one (the Millbrook Medical Supply receipt,
+    # which stays open as an exception) was marked as reviewed before the demo.
+    anomalies = f"/anomalies?person_id={PERSON}&month={MONTH}"
+    if any(s["category"] == "medical" for s in _ok(http.get(anomalies, headers=as_caretaker))["spikes"]):
+        _ok(http.post("/anomalies/spikes/clear", headers=as_caretaker,
+                      json={"person_id": PERSON, "month": MONTH, "category": "medical"}))
+        print("Marked the Medical spending variance as reviewed")
+
     space = _ok(http.get(workspace, headers=as_caretaker))
     found = {key: space[key] for key in ("lines", "matched", "reconciled", "card_cents", "reconciled_cents")}
     found["flags"] = sorted(f["kind"] for f in space["flags"])
     found["receipts"] = len(_ok(http.get(f"/bills?person_id={PERSON}&month={MONTH}", headers=as_caretaker)))
     found["balance_cents"] = _ok(http.get(f"/balance?person_id={PERSON}", headers=as_caretaker))["balance_cents"]
-    spikes = _ok(http.get(f"/anomalies?person_id={PERSON}&month={MONTH}", headers=as_caretaker))["spikes"]
-    found["pharmacy"] = next(((s["cents"], s["usual_cents"]) for s in spikes if s["category"] == "pharmacy"), None)
+    found["variances"] = [(s["category"], s["cents"], s["usual_cents"])
+                          for s in _ok(http.get(anomalies, headers=as_caretaker))["spikes"]]
     if found != EXPECTED:
         raise SystemExit(f"Stopped: Agnes Ellis's November is {found}, the demo script expects {EXPECTED}")
     print(f"Agnes Ellis, November 2026: {found['reconciled']} of {found['lines']} reconciled, "

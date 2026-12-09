@@ -41,6 +41,10 @@ def test_build_makes_the_state_the_demo_script_starts_from(client):
 
     assert (space["lines"], space["reconciled"], len(space["flags"])) == (13, 9, 4)
     assert space["card_cents"] - space["reconciled_cents"] == 23871  # the four exceptions: $238.71
+    # The script's step 2: "4 exceptions and 1 spending variance to review", the variance being Pharmacy.
+    review = client.get("/anomalies/review?person_id=p_a&month=2026-11").json()
+    assert review["answer"].startswith("4 exceptions and 1 spending variance to review")
+    assert [s["category"] for s in client.get("/anomalies?person_id=p_a&month=2026-11").json()["spikes"]] == ["pharmacy"]
 
 
 def test_build_can_run_again(client):
