@@ -94,6 +94,50 @@ def test_a_greeting_says_what_the_chat_does_and_links_the_pages(question):
     assert "go" not in picture
 
 
+@pytest.mark.parametrize("question, opens", [
+    # On live "Hii there" was turned away: "I can only help with Agnes Ellis's expenses ...". A doubled letter, a
+    # typo or a "there" after the hello must still be a hello.
+    ("Hii there", "Hi, I'm NDC Assist."), ("heyyy", "Hi, I'm NDC Assist."), ("Helloooo!!", "Hi, I'm NDC Assist."),
+    ("Good morninggg", "Hi, I'm NDC Assist."), ("hey there, what can you do?", "Hi, I'm NDC Assist."),
+    ("Hi Agnes", "Hi, I'm NDC Assist."), ("hello NDC Assist", "Hi, I'm NDC Assist."),
+    ("\U0001f44b", "Hi, I'm NDC Assist."), ("hi there, I need help", "Hi, I'm NDC Assist."),
+    ("Hii, can you help me?", "Hi, I'm NDC Assist."), ("could you help me please", "Hi, I'm NDC Assist."),
+    ("Nice to meet you", "Nice to meet you too."),
+    ("Are you a bot?", "I'm NDC Assist, an AI assistant"), ("what's your name", "I'm NDC Assist, an AI assistant"),
+])
+def test_small_talk_gets_a_friendly_reply_that_says_what_the_chat_does(question, opens):
+    text, picture = pages.respond(question, "Agnes Ellis", "2026-11", ALL)
+    assert text.startswith(opens) and "Agnes Ellis's" in text and "Tap +" in text
+    assert [link["page"] for link in picture["links"]] == ["receipts", "reconcile", "policies"]
+
+
+@pytest.mark.parametrize("question, reply", [
+    ("thank u so much", "You're welcome."), ("Thanks NDC Assist!", "You're welcome."), ("ty", "You're welcome."),
+    ("hi how are you?", "I'm well, thanks for asking."), ("How r u", "I'm well, thanks for asking."),
+    ("whats up", "I'm well, thanks for asking."),
+    ("bye", "Goodbye."), ("good night", "Goodbye."), ("thats all for now", "Goodbye."), ("thanks, bye!", "Goodbye."),
+    ("ok", "Ask me anything"), ("ok cool", "Ask me anything"), ("got it", "Ask me anything"), ("good", "Ask me anything"),
+])
+def test_thanks_goodbye_and_ok_are_answered_kindly(question, reply):
+    text, picture = pages.respond(question, "Agnes Ellis", "2026-11", ALL)
+    assert text.startswith(reply) and picture is None and "only help" not in text
+
+
+@pytest.mark.parametrize("question", [
+    "hello what needs my attention", "hi, any missing receipts?", "Hi Bernard", "yes", "no", "tell me a joke",
+    "how are the groceries this month", "Is it good?", "thanks, and what about October?",
+])
+def test_small_talk_with_a_question_in_it_still_goes_to_the_model(question):
+    assert pages.small_talk(question, "Agnes Ellis") is None
+    assert pages.respond(question, "Agnes Ellis", "2026-11", ALL) is None
+
+
+def test_the_off_topic_reply_suggests_a_question_to_ask():
+    from app.summarizer.guards import off_topic
+    assert off_topic("Agnes Ellis").startswith("I can only help with Agnes Ellis's expenses")
+    assert off_topic("Agnes Ellis").endswith('Try asking "What needs my attention?"')
+
+
 @pytest.mark.parametrize("question, page, words", [
     # The + menu's own words, so the person finds what the answer names.
     ("How do I scan a receipt?", "scan", "choose Scan a receipt photo"),

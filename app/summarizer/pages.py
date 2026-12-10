@@ -45,7 +45,76 @@ GREETING = re.compile(r"^(?:hi|hello|hey|hiya|good\s+(?:morning|afternoon|evenin
                       r"what\s+do\s+you\s+do|what\s+can\s+i\s+ask(?:\s+you)?|who\s+are\s+you|what\s+are\s+you|"
                       r"what\s+is\s+this(?:\s+app)?|how\s+does\s+this\s+(?:app\s+)?work|"
                       r"how\s+do\s+i\s+use\s+(?:this(?:\s+app)?|it|ndc\s+assist)|help(?:\s+me)?|i\s+need\s+help|"
-                      r"get\s+started|start)(?:\s+(?:there|ndc\s+assist))?" + END, re.I)
+                      r"(?:can|could)\s+you\s+help(?:\s+me)?(?:\s+please)?|i\s+need\s+(?:some\s+)?help|get\s+started|start)(?:\s+(?:there|ndc\s+assist))?" + END, re.I)
+# Small talk, read word by word so a typo or a stretched word still counts: "Hii there", "heyyy", "Good morninggg!",
+# "thank u so much", "ok cool", "bye for now". Letters said twice or more count once ("hii" is "hi", "hello" is "helo"),
+# so every word list below is squeezed the same way. A message with any other word (a merchant, a month, a question)
+# is not small talk and goes on as before: "Hi, how much did Agnes spend at Walmart?" is a question.
+SQUEEZE = re.compile(r"([a-z])\1+")
+_squeezed = lambda words: {SQUEEZE.sub(r"\1", w) for w in words.split()}  # noqa: E731
+HELLO = _squeezed("hi hello helo hellow hallo hey heya heyo hiya hai hy hie howdy yo hola namaste greetings morning "
+                  "afternoon evening gm welcome")
+FRIENDLY = _squeezed("there all everyone everybody team folks guys ndc assist assistant bot friend dear buddy again good "
+                     "and oh well so ok okay")
+_phrases = lambda src: re.compile("^(?:" + SQUEEZE.sub(r"\1", src) + ")$")  # noqa: E731
+HOW_ARE = _phrases(r"how are you(?: doing| today)?|how r u|how are u|how r you|hows it going|how is it going|"
+                   r"how are things|how do you do|whats up|wassup|sup|how have you been|hows your day|how is your day|"
+                   r"hows you")
+MEET = _phrases(r"nice to meet you|pleased to meet you|good to meet you")
+WHO = _phrases(r"whats your name|what is your name|are you (?:a |an )?(?:bot|robot|ai|human|real person|person)|"
+               r"are you real|is this (?:a )?(?:bot|robot|ai|human|real person|person)")
+THANK = _squeezed("thanks thank thanku thankyou thx ty tq cheers appreciate appreciated")
+THANKS_TOO = _squeezed("you u so much a lot very many ok okay great perfect awesome nice cool brilliant lovely that thats "
+                       "was it helps helped helpful really for the help again all good got")
+BYE = _squeezed("bye byebye goodbye cya later night farewell ttyl")
+BYE_TOO = _squeezed("good see you u then for now ok okay thanks thank thats all it for today done im i am finished have "
+                    "a nice great day take care no that is nothing else")
+BYE_SAID = {SQUEEZE.sub(r"\1", s) for s in ("thats all", "that is all", "thats all for now", "thats all for today",
+                                             "im done", "i am done", "all done", "nothing else", "no thanks",
+                                             "no thank you", "im finished", "i am finished")}
+OKAY = _squeezed("ok okay k alright sure cool great nice good fine noted understood got it perfect awesome right "
+                 "i see makes sense lol haha hmm wow oh great")
+
+
+def _words(text: str) -> list[str]:
+    """Lower case, letters only, each letter said twice or more said once: "Hiii there!!" -> ["hi", "there"]."""
+    text = text.casefold().replace("’", "").replace("'", "")
+    return [SQUEEZE.sub(r"\1", w) for w in re.findall(r"[a-z]+", text)]
+
+
+def small_talk(text: str, name: str | None = None) -> str | None:
+    """"hello", "how are you", "thanks", "bye" or "ok", or None when the message is anything else. The resident's own
+    name may be in it ("Hi Agnes"). A message with no letters or digits at all (an emoji, "?") counts as hello."""
+    if not re.search(r"[0-9a-z]", text, re.I):
+        return "hello"
+    words = _words(text)
+    friendly = FRIENDLY | _squeezed((name or "").casefold())
+    if len(words) > 10:
+        return None
+    rest = [w for w in words if w not in HELLO and w not in friendly]
+    for kind, phrase in (("how are you", HOW_ARE), ("meet", MEET), ("who", WHO)):
+        if phrase.match(" ".join(rest)) or phrase.match(" ".join(words)):
+            return kind
+    if words and not rest and any(w in HELLO for w in words):
+        return "hello"
+    # "Hey there, what can you do?": a hello in front of a question about the chat itself.
+    raw = re.findall(r"[a-z]+", text.casefold().replace("’", "").replace("'", ""))
+    lead = next((n for n, w in enumerate(raw) if SQUEEZE.sub(r"\1", w) not in HELLO | friendly), len(raw))
+    if 0 < lead < len(raw) and any(SQUEEZE.sub(r"\1", w) in HELLO for w in raw[:lead]) \
+            and GREETING.match(" ".join(raw[lead:])):
+        return "hello"
+    said = " ".join(words)
+    if any(w in THANK for w in words) and all(w in THANK or w in THANKS_TOO or w in friendly for w in words) \
+            and not any(w in BYE for w in words):
+        return "thanks"
+    if (any(w in BYE for w in words) or said in BYE_SAID or said.endswith(tuple(BYE_SAID))) \
+            and all(w in BYE or w in BYE_TOO or w in friendly for w in words):
+        return "bye"
+    if words and all(w in OKAY for w in words):
+        return "ok"
+    return None
+
+
 THANKS = re.compile(r"^(?:thanks?|thank\s+you|thx|ok(?:ay)?\s+thanks?|great,?\s+thanks?|cheers)(?:\s+(?:so\s+much|a\s+lot))?" + END, re.I)
 HOME = re.compile(r"^(?:please\s+)?(?:(?:go|take\s+me|bring\s+me|get\s+me)\s+)?(?:back\s+)?(?:to\s+)?(?:the\s+)?"
                   r"(?:home|start|main)(?:\s+(?:page|screen))?" + END + r"|^go\s+back" + END, re.I)
@@ -119,8 +188,20 @@ def respond(question: str, name: str | None, month: str | None, may) -> tuple[st
         return None
     whose = f"{name}'s" if name else "your residents'"
     shown = lambda pages: [p for p in pages if allowed(p, may)]
-    if GREETING.match(text):
-        return (f"Hi, I'm NDC Assist. Ask me about {whose} expenses, receipts, card transactions, exceptions and the "
+    chat = small_talk(text, name)
+    if chat == "thanks":
+        return f"You're welcome. Ask me anything else about {whose} money.", None
+    if chat == "bye":
+        return "Goodbye. This chat stays here for when you come back.", None
+    if chat == "ok":
+        return f"Ask me anything about {whose} expenses, receipts, transactions or the policies whenever you're ready.", None
+    if chat == "how are you":  # often mid-chat, after the hello: no second introduction
+        return (f"I'm well, thanks for asking. What would you like to know about {whose} expenses, receipts or the "
+                "policies?", None)
+    if chat in ("hello", "meet", "who") or GREETING.match(text):
+        hi = {"meet": "Nice to meet you too. I'm NDC Assist.",
+              "who": "I'm NDC Assist, an AI assistant for the Business Office."}.get(chat, "Hi, I'm NDC Assist.")
+        return (f"{hi} Ask me about {whose} expenses, receipts, card transactions, exceptions and the "
                 "company policies, in your own words. For example: \"What needs my attention?\", \"What were the "
                 "grocery expenses this month?\" or \"Can the fund pay for gift cards?\". Tap + to scan a receipt, "
                 "import a card statement or make a report. I can also open any page.",
