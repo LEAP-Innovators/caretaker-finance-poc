@@ -413,7 +413,9 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
         allowed = caller.may("reconcile:read")
         names = {p["id"]: p["name"] for p in people}
         # A greeting, a page, a how-to or a report: the chat's own reply (pages.py), and the model is never asked.
-        own = None if elsewhere else pages.respond(question, names.get(person_id), screen_month, caller.may)
+        own = None if elsewhere else pages.respond(question, names.get(person_id), screen_month, caller.may,
+                                                    earlier=bool(history),
+                                                    last=history[-1]["answer"] if history else None)
         opened = own[1] if own else None  # its picture: links, and what to do as it arrives
         if elsewhere:  # another resident by name: one fixed line, and the model is never asked
             result = {"answer": other_resident(names[person_id]), "figures": [], "tools_used": [], "bill_ids": []}
@@ -430,7 +432,7 @@ def ask(chat_id: str, question: str, person_id: str | None, caller_id: str, toda
             trace.append({"name": "reconciliation_status", "arguments": {"person_id": person_id, "month": month},
                           "seen": summary})
         else:
-            result = turn.answer(question, lookups.tools(caller.people, reconciliation=allowed, picked=person_id,
+            result = turn.answer(pages.for_model(question, bool(history)), lookups.tools(caller.people, reconciliation=allowed, picked=person_id,
                                                          caller=caller if caller.may("safe:read") else None),
                                  person_id=person_id, today=today,
                                  people=[p for p in people if p["id"] == person_id] if person_id else people,

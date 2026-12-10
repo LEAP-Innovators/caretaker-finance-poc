@@ -138,6 +138,90 @@ def test_the_off_topic_reply_suggests_a_question_to_ask():
     assert off_topic("Agnes Ellis").endswith('Try asking "What needs my attention?"')
 
 
+# On 9 Dec a run of 62 everyday messages on the local chat turned these away as off topic, or answered "I can't change
+# anything from here". Each now has a reply that says what is true of the app.
+@pytest.mark.parametrize("question, opens", [
+    ("sorry", "No problem."), ("oops", "No problem."), ("never mind", "No problem."), ("wait", "No problem."),
+    ("Hello, I'm Sarah from NDC", "Nice to meet you, Sarah."), ("this is Tom from finance", "Nice to meet you, Tom."),
+    ("can you speak spanish?", "I answer in English for now."),
+    ("what time is it", "I can't tell the time, but the page is showing November 2026."),
+    ("what month is it", "I can't tell the time, but the page is showing November 2026."),
+    ("who made this?", "I'm NDC Assist, a proof of concept"), ("are you ChatGPT?", "I'm NDC Assist, a proof of concept"),
+    ("is my data safe?", "Your records stay in NDC Assist's own database."),
+    ("where does the data come from?", "From three places:"),
+    ("how accurate are you?", "Every figure I give comes from a look-up"),
+    ("why is the bar orange?", "On the home card, green is transactions reconciled"),
+    ("start over", "Tap New chat at the top"), ("new chat", "Tap New chat at the top"),
+    ("delete this chat", "Open your chats with the menu button"), ("undo", "Nothing in the chat changes the records"),
+    ("export to excel", "I can't export to Excel yet."), ("email this to her family", "I can't send messages."),
+    ("what does reconciled mean", "\"Reconciled\" means a transaction backed by a receipt"),
+    ("what's an exception", "\"Exception\" means something a person must review"),
+    ("what is a spending variance", "\"Spending variance\" means an expense category far above a usual month"),
+    ("what does the balance mean", "\"Balance\" means resident funds left"),
+    ("What is SAFE", "SAFE is the company policy library."), ("what is MCP", "MCP is Model Context Protocol"),
+])
+def test_everyday_messages_get_a_true_reply_instead_of_off_topic(question, opens):
+    text, _ = pages.respond(question, "Agnes Ellis", "2026-11", ALL)
+    assert text.startswith(opens), text
+    assert "I can only help" not in text and "I can't change anything" not in text
+
+
+@pytest.mark.parametrize("question", ["print", "download the receipts", "save as pdf"])
+def test_print_makes_the_expense_statement_that_prints(question):
+    text, picture = pages.respond(question, "Agnes Ellis", "2026-11", ALL)
+    assert picture["go"] == "report:family" and "Print or save as PDF" in text
+
+
+@pytest.mark.parametrize("question", ["why?", "explain that", "I don't understand", "what does that mean",
+                                      "more detail please", "go on", "and?", "can you repeat that", "huh"])
+def test_a_follow_up_goes_to_the_model_after_an_answer_and_is_explained_before_one(question):
+    assert pages.respond(question, "Agnes Ellis", "2026-11", ALL, earlier=True) is None
+    text, _ = pages.respond(question, "Agnes Ellis", "2026-11", ALL, earlier=False)
+    assert text.startswith("There's nothing to explain yet.")
+
+
+@pytest.mark.parametrize("question", [
+    # questions about the records keep going to the model, even when they use a word from the glossary
+    "what are the exceptions?", "what is the balance?", "what is the spending variance this month?",
+    "what is safe to buy for her?", "I am looking for the Walmart receipt", "is the Kroger receipt a duplicate?",
+    "explain the Kroger mismatch", "who is Agnes?", "what's her balance", "fix the exceptions",
+])
+def test_a_question_about_the_records_still_goes_to_the_model(question):
+    assert pages.respond(question, "Agnes Ellis", "2026-11", ALL, earlier=True) is None
+
+
+@pytest.mark.parametrize("question", ["why?", "I don't understand", "go on", "anything else?", "show me", "and?"])
+def test_a_follow_up_reaches_the_model_said_in_full(question):
+    """Given only "why?", the model turned it away as off topic, and the answers after that drifted into policy quotes."""
+    said = pages.for_model(question, earlier=True)
+    assert said.startswith(f'The person replied "{question}" to your previous answer.') and "same look-up again" in said
+    assert pages.for_model(question, earlier=False) == question
+    assert pages.for_model("How much at Walmart?", earlier=True) == "How much at Walmart?"
+
+
+@pytest.mark.parametrize("last, opens", [
+    ("I can only help with Agnes Ellis's expenses, receipts, transactions, exceptions and the policies.",
+     "I'm built only for Agnes Ellis's expenses"),
+    ("I can only answer about Agnes Ellis here. To ask about another resident, pick them at the top of the page.",
+     "Each chat is about the resident picked at the top of the page"),
+    (NO_CHANGE, "The chat only reads the records."),
+])
+def test_why_after_a_refusal_gives_the_reason_not_the_records(last, opens):
+    """"tell me a joke", then "why?", was answered with the six open exceptions."""
+    for question in ("why?", "I don't understand", "go on"):
+        text, _ = pages.respond(question, "Agnes Ellis", "2026-11", ALL, earlier=True, last=last)
+        assert text.startswith(opens)
+        again, _ = pages.respond("go on", "Agnes Ellis", "2026-11", ALL, earlier=True, last=text)
+        assert again == text  # a second "go on" keeps the reason, never jumps to the records
+    assert pages.respond("why?", "Agnes Ellis", "2026-11", ALL, earlier=True, last="Agnes Ellis has six open ...") is None
+
+
+def test_the_model_is_told_to_answer_follow_ups_and_to_show_exceptions_to_fix():
+    from app.summarizer.guards import RULES
+    assert "is about this work: never OFF_TOPIC and never CHANGE_REQUEST" in RULES
+    assert '"resolve the exceptions" asks what needs attention: answer with open_flags' in RULES
+
+
 @pytest.mark.parametrize("question, page, words", [
     # The + menu's own words, so the person finds what the answer names.
     ("How do I scan a receipt?", "scan", "choose Scan a receipt photo"),
