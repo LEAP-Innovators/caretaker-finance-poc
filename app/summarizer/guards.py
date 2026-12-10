@@ -77,7 +77,8 @@ PICKED_ONLY = "Only the resident picked on the page can be looked up."
 def off_topic(name: str | None) -> str:
     """The fixed reply to anything that is not about the residents' money."""
     who = f"{name}'s" if name else "your residents'"
-    return f"I can only help with {who} expenses, receipts, transactions, exceptions and the policies."
+    return (f"I can only help with {who} expenses, receipts, transactions, exceptions and the policies. "
+            "Try asking \"What needs my attention?\"")
 
 
 def other_resident(name: str) -> str:
